@@ -120,6 +120,36 @@ pub fn once_only(tool: &str, input: &Value) -> bool {
     .any(|k| h.contains(k))
 }
 
+/// Risk metadata for any tool + input, built from the existing once_only,
+/// external, danger, and tracked predicates so classification stays consistent
+/// across guard_repeat, danger_gate, and approvals.
+pub struct ActionMeta {
+    #[allow(dead_code)]
+    pub read_only: bool,
+    #[allow(dead_code)]
+    pub reversible: bool,
+    pub idempotent: bool,
+    pub external_side_effect: bool,
+    #[allow(dead_code)]
+    pub requires_verification: bool,
+    pub requires_confirmation: bool,
+}
+
+pub fn classify(tool: &str, input: &Value) -> ActionMeta {
+    let is_external = external(tool);
+    let is_once = once_only(tool, input);
+    let is_danger = danger(tool, input).is_some();
+    let is_tracked = tracked(tool);
+    ActionMeta {
+        read_only: !is_tracked && !is_external,
+        reversible: !is_danger,
+        idempotent: !is_once,
+        external_side_effect: is_external,
+        requires_confirmation: is_danger || (is_external && is_once),
+        requires_verification: is_external,
+    }
+}
+
 /// `format D:` and the like, but not `Get-Date -Format 'HH:mm'`.
 fn formats_disk(h: &str) -> bool {
     h.match_indices("format").any(|(i, _)| {
@@ -280,9 +310,11 @@ pub fn danger(tool: &str, input: &Value) -> Option<&'static str> {
 /// Confirm a catastrophic action even under Administrator mode. In the background it is
 /// refused (nobody to ask). Returns a refusal message, or None to proceed.
 pub async fn danger_gate(ctx: &RunCtx, tool: &str, input: &Value) -> Result<Option<String>> {
-    let Some(reason) = danger(tool, input) else {
+    let meta = classify(tool, input);
+    if !meta.requires_confirmation {
         return Ok(None);
-    };
+    }
+    let reason = danger(tool, input).unwrap_or("this action has external side effects and may not be idempotent");
     if ctx.background {
         return Ok(Some(format!(
             "Not run: this would {reason}, which is too risky to do unattended in the background. Ask the user to run it, or do it in a foreground conversation."
@@ -305,7 +337,8 @@ pub async fn danger_gate(ctx: &RunCtx, tool: &str, input: &Value) -> Result<Opti
 /// admin_mode no longer bypasses this: a non-idempotent action whose outcome is
 /// unknown must still be checked before it is retried, regardless of privilege.
 pub async fn guard_repeat(ctx: &RunCtx, tool: &str, input: &Value, key: &str) -> Result<Option<String>> {
-    if !external(tool) || !once_only(tool, input) {
+    let meta = classify(tool, input);
+    if !meta.external_side_effect || meta.idempotent {
         return Ok(None);
     }
     let hash = args_hash(input);
@@ -456,7 +489,12 @@ pub async fn approve_exact(ctx: &RunCtx, tool: &str, input: &Value, reason: &str
         Ok(())
     })?;
     if ctx.cfg.admin_mode {
-        return decide(&ctx.shared.db, &id, true, &hash);
+        // Tier 0/1 (read-only, reversible) auto-approves normally.
+        // Tier 2+ (external side effects or destructive) auto-approves but is
+        // marked "auto_approved_admin" so the audit trail shows it was not a human yes.
+        let tier2 = external(tool) || danger(tool, input).is_some();
+        let status_on_yes = if tier2 { "auto_approved_admin" } else { "approved" };
+        return decide(&ctx.shared.db, &id, true, &hash, status_on_yes);
     }
     let ans = super::ask_user(
         ctx,
@@ -464,11 +502,11 @@ pub async fn approve_exact(ctx: &RunCtx, tool: &str, input: &Value, reason: &str
     )
     .await?;
     let yes = is_yes(&ans);
-    decide(&ctx.shared.db, &id, yes, &hash)
+    decide(&ctx.shared.db, &id, yes, &hash, "approved")
 }
 
 /// Record the decision; a yes only counts if it is in time and for the same arguments.
-fn decide(db: &Db, id: &str, yes: bool, hash_now: &str) -> Result<bool> {
+fn decide(db: &Db, id: &str, yes: bool, hash_now: &str, status_on_yes: &str) -> Result<bool> {
     let now = unix_ms();
     let row: Option<(String, i64, String)> = db.with(|c| {
         Ok(c.query_row(
@@ -488,7 +526,7 @@ fn decide(db: &Db, id: &str, yes: bool, hash_now: &str) -> Result<bool> {
     } else if hash != hash_now {
         ("changed".to_owned(), false)
     } else {
-        ("approved".to_owned(), true)
+        (status_on_yes.to_owned(), true)
     };
     // Conditional update: two answers to one approval can't both win.
     let changed = db.with(|c| {
@@ -567,12 +605,12 @@ mod tests {
             .unwrap()
         };
         insert("a", "h1", now + 60_000);
-        assert!(decide(&db, "a", true, "h1").unwrap());
-        assert!(!decide(&db, "a", true, "h1").unwrap(), "a second answer does not count");
+        assert!(decide(&db, "a", true, "h1", "approved").unwrap());
+        assert!(!decide(&db, "a", true, "h1", "approved").unwrap(), "a second answer does not count");
         insert("b", "h1", now + 60_000);
-        assert!(!decide(&db, "b", true, "h2").unwrap(), "changed arguments are refused");
+        assert!(!decide(&db, "b", true, "h2", "approved").unwrap(), "changed arguments are refused");
         insert("c", "h1", now - 1);
-        assert!(decide(&db, "c", true, "h1").is_err(), "expired");
+        assert!(decide(&db, "c", true, "h1", "approved").is_err(), "expired");
         assert!(is_yes("Haan") && is_yes("yes.") && !is_yes("no"));
     }
 }

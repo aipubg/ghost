@@ -24,7 +24,7 @@ pub fn capture_screen() -> Result<PathBuf> {
 /// Capture a specific region [x, y, w, h] in logical pixels.
 pub fn capture_region(region: Option<[i32; 4]>) -> Result<PathBuf> {
     let (w, h, pixels) = capture_rgba(region)?;
-    let out_path = std::env::temp_dir().join("ghost_screen.png");
+    let out_path = std::env::temp_dir().join(format!("ghost_screen_{}.png", uuid::Uuid::new_v4().simple()));
     encode_png(&pixels, w, h, &out_path)?;
     Ok(out_path)
 }

@@ -23,7 +23,7 @@ pub struct Logs {
     /// sessionId → recent console lines, errors and dialogs.
     pub by_session: HashMap<String, VecDeque<String>>,
     /// Sessions Chrome reported as detached (closed tab, crash).
-    pub detached: Vec<String>,
+    pub detached: VecDeque<String>,
     /// Newly created page targets `(opener_target_id, new_target_id)` observed via `Target.targetCreated`.
     pub created: Vec<(Option<String>, String)>,
 }
@@ -140,6 +140,10 @@ impl Conn {
             Ok(Ok(Err(e))) => bail!("{method}: {e}"),
             Ok(Err(_)) => bail!("{method}: the browser connection closed"),
             Err(_) => {
+                // The browser may still execute this command after the timeout, so a retry
+                // of a non-idempotent action (Page.navigate, Runtime.evaluate with side
+                // effects) could run it twice. Callers should check browser state before
+                // retrying, or use idempotent commands only.
                 self.pending.lock().unwrap().remove(&id);
                 bail!("{method} took longer than {}s", CALL_TIMEOUT.as_secs())
             }
@@ -157,6 +161,8 @@ impl Conn {
 
     pub fn take_detached(&self) -> Vec<String> {
         std::mem::take(&mut self.logs.lock().unwrap().detached)
+            .into_iter()
+            .collect()
     }
 
     pub fn take_created(&self) -> Vec<(Option<String>, String)> {
@@ -244,21 +250,30 @@ fn handle_event(
         }
         "Page.javascriptDialogOpening" => {
             let kind = p["type"].as_str().unwrap_or("dialog");
-            push(
-                logs,
-                session,
-                format!(
-                    "[dialog:{kind}] {} (accepted automatically)",
-                    p["message"].as_str().unwrap_or("")
-                ),
-            );
-            // Accept so the page never blocks; prompts get their default text.
+            let text = p["message"].as_str().unwrap_or("");
+            let default_prompt = p["defaultPrompt"].as_str().unwrap_or("");
+            let accept = matches!(kind, "alert" | "beforeunload");
+            if accept {
+                push(
+                    logs,
+                    session,
+                    format!("[dialog:{kind}] {text} (accepted)"),
+                );
+            } else {
+                push(
+                    logs,
+                    session,
+                    format!("[dialog:{kind}] \"{text}\" (dismissed — {kind} dialogs are not auto-accepted)"),
+                );
+            }
+            // Alerts and beforeunload are accepted so navigation/info isn't blocked.
+            // Confirm and prompt are dismissed: destructive confirmations must not be blindly accepted.
             send_fire_and_forget(
                 out,
                 next,
                 session,
                 "Page.handleJavaScriptDialog",
-                json!({ "accept": true, "promptText": p["defaultPrompt"].as_str().unwrap_or("") }),
+                json!({ "accept": accept, "promptText": default_prompt }),
             );
         }
         "Target.attachedToTarget" => {
@@ -335,7 +350,11 @@ fn handle_event(
         }
         "Target.detachedFromTarget" => {
             if let Some(s) = p["sessionId"].as_str() {
-                logs.lock().unwrap().detached.push(s.to_owned());
+                let mut l = logs.lock().unwrap();
+                l.detached.push_back(s.to_owned());
+                if l.detached.len() > 64 {
+                    l.detached.pop_front();
+                }
             }
         }
         _ => {}
