@@ -472,7 +472,11 @@ pub fn execute(
         stack.push(function_name.to_owned());
         Ok(())
     })?;
-    let _stack = scopeguard::guard((), |_| EXECUTION_STACK.with(|s| { s.borrow_mut().pop(); }));
+    let _stack = scopeguard::guard((), |_| {
+        EXECUTION_STACK.with(|s| {
+            s.borrow_mut().pop();
+        })
+    });
     let func = func_get(db, function_name)?
         .ok_or_else(|| anyhow::anyhow!("function '{}' not found", function_name))?;
 
@@ -538,7 +542,15 @@ fn dispatch_triggers(db: &Db, triggering: &str, output: &Value, log_id: i64) {
         }
         let tp = json!({"action": "completed", "triggered_by": triggering, "output": output});
         if let Err(e) = execute(db, &tname, tp.clone(), Some(log_id), Some(log_id)) {
-            let _ = log_add(db, &tname, &format!("Trigger failed: {e}"), &tp, "error", Some(log_id), Some(log_id));
+            let _ = log_add(
+                db,
+                &tname,
+                &format!("Trigger failed: {e}"),
+                &tp,
+                "error",
+                Some(log_id),
+                Some(log_id),
+            );
         }
     }
 }
@@ -657,7 +669,10 @@ pub fn self_build(db: &Db, persona: &str, count: usize) -> SelfBuildReport {
             .collect::<String>()
             .to_lowercase();
         let func_name = format!("gen_{}", slug);
-        let desc = format!("Unimplemented draft requiring implementation and validation: {}", q);
+        let desc = format!(
+            "Unimplemented draft requiring implementation and validation: {}",
+            q
+        );
         let code = format!(
             "// Ghost function draft: not implemented or validated\n// Goal: {}\npub fn {}() -> Result<String, String> {{\n    Err(\"Draft only: implement and validate before use\".to_string())\n}}",
             q, func_name
@@ -998,35 +1013,43 @@ mod audit_tests {
     use super::*;
     #[test]
     fn trigger_cycles_terminate_and_leave_stack_reusable() {
-        let db=Db::in_memory().unwrap();
+        let db = Db::in_memory().unwrap();
         ensure_tables(&db).unwrap();
-        let calls=Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        for name in ["audit_cycle_a","audit_cycle_b"] {
-            func_define(&db,name,"",None,vec![],vec![],vec![],vec![],None).unwrap();
-            let calls=calls.clone();
-            register_native(name,move |_,_,_| { calls.fetch_add(1,std::sync::atomic::Ordering::SeqCst);Ok(json!({"done":true})) });
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        for name in ["audit_cycle_a", "audit_cycle_b"] {
+            func_define(&db, name, "", None, vec![], vec![], vec![], vec![], None).unwrap();
+            let calls = calls.clone();
+            register_native(name, move |_, _, _| {
+                calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                Ok(json!({"done":true}))
+            });
         }
-        trigger_add(&db,"audit_cycle_b",Some("audit_cycle_a")).unwrap();
-        trigger_add(&db,"audit_cycle_a",Some("audit_cycle_b")).unwrap();
-        execute(&db,"audit_cycle_a",json!({}),None,None).unwrap();
-        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst),2);
-        assert!(log_get(&db,None,20).unwrap().iter().any(|l| l.log_type=="error" && l.message.contains("cycle")));
-        execute(&db,"audit_cycle_a",json!({}),None,None).unwrap();
-        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst),4);
+        trigger_add(&db, "audit_cycle_b", Some("audit_cycle_a")).unwrap();
+        trigger_add(&db, "audit_cycle_a", Some("audit_cycle_b")).unwrap();
+        execute(&db, "audit_cycle_a", json!({}), None, None).unwrap();
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 2);
+        assert!(log_get(&db, None, 20)
+            .unwrap()
+            .iter()
+            .any(|l| l.log_type == "error" && l.message.contains("cycle")));
+        execute(&db, "audit_cycle_a", json!({}), None, None).unwrap();
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 4);
     }
     #[test]
     fn unimplemented_functions_and_plugins_never_report_success() {
-        let db=Db::in_memory().unwrap();
+        let db = Db::in_memory().unwrap();
         ensure_tables(&db).unwrap();
-        let report=self_build(&db,"audit reliability",1);
-        assert_eq!(report.total_added,1);
-        let name=&report.synthesized[0].name;
-        assert!(execute(&db,name,json!({}),None,None).is_err());
-        assert_eq!(log_get(&db,Some(name),10).unwrap()[0].log_type,"error");
-        let ctx=ExecCtx{log_id:0};
-        assert!(get_native("gpt_call").unwrap()(json!({"prompt":"test"}),&ctx,&db).is_err());
-        for plugin in ["serpapi","firecrawl","e2b","airtable"] {
-            assert!(get_native("plugin_runner").unwrap()(json!({"plugin":plugin}),&ctx,&db).is_err());
+        let report = self_build(&db, "audit reliability", 1);
+        assert_eq!(report.total_added, 1);
+        let name = &report.synthesized[0].name;
+        assert!(execute(&db, name, json!({}), None, None).is_err());
+        assert_eq!(log_get(&db, Some(name), 10).unwrap()[0].log_type, "error");
+        let ctx = ExecCtx { log_id: 0 };
+        assert!(get_native("gpt_call").unwrap()(json!({"prompt":"test"}), &ctx, &db).is_err());
+        for plugin in ["serpapi", "firecrawl", "e2b", "airtable"] {
+            assert!(
+                get_native("plugin_runner").unwrap()(json!({"plugin":plugin}), &ctx, &db).is_err()
+            );
         }
     }
 }

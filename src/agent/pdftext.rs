@@ -32,10 +32,18 @@ enum Obj {
 
 impl Obj {
     fn num(&self) -> Option<f64> {
-        if let Obj::Num(n) = self { Some(*n) } else { None }
+        if let Obj::Num(n) = self {
+            Some(*n)
+        } else {
+            None
+        }
     }
     fn name(&self) -> Option<&str> {
-        if let Obj::Name(n) = self { Some(n) } else { None }
+        if let Obj::Name(n) = self {
+            Some(n)
+        } else {
+            None
+        }
     }
     fn dict(&self) -> Option<&Dict> {
         match self {
@@ -57,7 +65,10 @@ fn white(c: u8) -> bool {
 }
 
 fn delimiter(c: u8) -> bool {
-    matches!(c, b'(' | b')' | b'<' | b'>' | b'[' | b']' | b'{' | b'}' | b'/' | b'%')
+    matches!(
+        c,
+        b'(' | b')' | b'<' | b'>' | b'[' | b']' | b'{' | b'}' | b'/' | b'%'
+    )
 }
 
 impl<'a> Lex<'a> {
@@ -129,14 +140,20 @@ impl<'a> Lex<'a> {
                 if digits.len() % 2 == 1 {
                     digits.push(0);
                 }
-                Some(Obj::Str(digits.chunks(2).map(|p| p[0] << 4 | p[1]).collect()))
+                Some(Obj::Str(
+                    digits.chunks(2).map(|p| p[0] << 4 | p[1]).collect(),
+                ))
             }
             b'(' => Some(Obj::Str(self.literal())),
             b'/' => {
                 self.i += 1;
                 let mut name = Vec::new();
-                while self.i < self.b.len() && !white(self.b[self.i]) && !delimiter(self.b[self.i]) {
-                    let hex = (char::from(self.at(1)).to_digit(16), char::from(self.at(2)).to_digit(16));
+                while self.i < self.b.len() && !white(self.b[self.i]) && !delimiter(self.b[self.i])
+                {
+                    let hex = (
+                        char::from(self.at(1)).to_digit(16),
+                        char::from(self.at(2)).to_digit(16),
+                    );
                     match (self.b[self.i], hex) {
                         (b'#', (Some(h), Some(l))) => {
                             name.push((h << 4 | l) as u8);
@@ -164,7 +181,9 @@ impl<'a> Lex<'a> {
                     }
                     let before = self.i;
                     match self.obj(depth + 1) {
-                        Some(Obj::Op(o)) if matches!(o.as_str(), "endobj" | "endstream" | "stream") => {
+                        Some(Obj::Op(o))
+                            if matches!(o.as_str(), "endobj" | "endstream" | "stream") =>
+                        {
                             self.i = before;
                             break;
                         }
@@ -178,7 +197,9 @@ impl<'a> Lex<'a> {
             c if c.is_ascii_digit() || matches!(c, b'+' | b'-' | b'.') => {
                 let start = self.i;
                 self.i += 1;
-                while self.i < self.b.len() && (self.b[self.i].is_ascii_digit() || matches!(self.b[self.i], b'.' | b'-')) {
+                while self.i < self.b.len()
+                    && (self.b[self.i].is_ascii_digit() || matches!(self.b[self.i], b'.' | b'-'))
+                {
                     self.i += 1;
                 }
                 let word = std::str::from_utf8(&self.b[start..self.i]).unwrap_or("0");
@@ -198,7 +219,9 @@ impl<'a> Lex<'a> {
                     if self.i > g && self.i - g <= 5 {
                         self.skip();
                         let end = self.at(1);
-                        if self.at(0) == b'R' && (white(end) || delimiter(end) || self.i + 1 >= self.b.len()) {
+                        if self.at(0) == b'R'
+                            && (white(end) || delimiter(end) || self.i + 1 >= self.b.len())
+                        {
                             self.i += 1;
                             return Some(Obj::Ref(n as u32));
                         }
@@ -213,7 +236,8 @@ impl<'a> Lex<'a> {
             }
             _ => {
                 let start = self.i;
-                while self.i < self.b.len() && !white(self.b[self.i]) && !delimiter(self.b[self.i]) {
+                while self.i < self.b.len() && !white(self.b[self.i]) && !delimiter(self.b[self.i])
+                {
                     self.i += 1;
                 }
                 Some(match &self.b[start..self.i] {
@@ -286,7 +310,10 @@ fn find(b: &[u8], what: &[u8], from: usize) -> Option<usize> {
     if from >= b.len() {
         return None;
     }
-    b[from..].windows(what.len()).position(|w| w == what).map(|p| p + from)
+    b[from..]
+        .windows(what.len())
+        .position(|w| w == what)
+        .map(|p| p + from)
 }
 
 // ── Streams ──────────────────────────────────────────────────────────────────
@@ -294,9 +321,13 @@ fn find(b: &[u8], what: &[u8], from: usize) -> Option<usize> {
 fn inflate(data: &[u8]) -> Vec<u8> {
     // A damaged end still leaves what came before it.
     let mut out = Vec::new();
-    let _ = flate2::read::ZlibDecoder::new(data).take(MAX_STREAM).read_to_end(&mut out);
+    let _ = flate2::read::ZlibDecoder::new(data)
+        .take(MAX_STREAM)
+        .read_to_end(&mut out);
     if out.is_empty() && data.len() > 2 {
-        let _ = flate2::read::DeflateDecoder::new(&data[2..]).take(MAX_STREAM).read_to_end(&mut out);
+        let _ = flate2::read::DeflateDecoder::new(&data[2..])
+            .take(MAX_STREAM)
+            .read_to_end(&mut out);
     }
     out
 }
@@ -310,7 +341,9 @@ fn ascii85(data: &[u8]) -> Vec<u8> {
             b'!'..=b'u' => {
                 group.push(u32::from(c - b'!'));
                 if group.len() == 5 {
-                    let v = group.iter().fold(0u32, |v, d| v.wrapping_mul(85).wrapping_add(*d));
+                    let v = group
+                        .iter()
+                        .fold(0u32, |v, d| v.wrapping_mul(85).wrapping_add(*d));
                     out.extend(v.to_be_bytes());
                     group.clear();
                 }
@@ -321,7 +354,9 @@ fn ascii85(data: &[u8]) -> Vec<u8> {
     if group.len() > 1 {
         let n = group.len() - 1;
         group.resize(5, 84);
-        let v = group.iter().fold(0u32, |v, d| v.wrapping_mul(85).wrapping_add(*d));
+        let v = group
+            .iter()
+            .fold(0u32, |v, d| v.wrapping_mul(85).wrapping_add(*d));
         out.extend(&v.to_be_bytes()[..n]);
     }
     out
@@ -374,7 +409,15 @@ fn lzw(data: &[u8], early: bool) -> Vec<u8> {
             }
             prev = Some(entry);
             let n = table.len() + usize::from(early);
-            width = if n >= 2048 { 12 } else if n >= 1024 { 11 } else if n >= 512 { 10 } else { 9 };
+            width = if n >= 2048 {
+                12
+            } else if n >= 1024 {
+                11
+            } else if n >= 512 {
+                10
+            } else {
+                9
+            };
         }
     }
     out
@@ -431,8 +474,18 @@ fn unpredict(data: Vec<u8>, predictor: i64, columns: usize, colors: usize, bits:
                 3 => ((u16::from(a) + u16::from(b)) / 2) as u8,
                 4 => {
                     let p = i32::from(a) + i32::from(b) - i32::from(c);
-                    let (pa, pb, pc) = ((p - i32::from(a)).abs(), (p - i32::from(b)).abs(), (p - i32::from(c)).abs());
-                    if pa <= pb && pa <= pc { a } else if pb <= pc { b } else { c }
+                    let (pa, pb, pc) = (
+                        (p - i32::from(a)).abs(),
+                        (p - i32::from(b)).abs(),
+                        (p - i32::from(c)).abs(),
+                    );
+                    if pa <= pb && pa <= pc {
+                        a
+                    } else if pb <= pc {
+                        b
+                    } else {
+                        c
+                    }
                 }
                 _ => 0,
             };
@@ -458,12 +511,19 @@ impl<'a> Pdf<'a> {
         if find(&b[..b.len().min(2048)], b"%PDF-", 0).is_none() {
             bail!("this is not a PDF file, whatever its name says");
         }
-        let mut pdf = Pdf { b, objs: HashMap::new(), root: None, encrypted: false };
+        let mut pdf = Pdf {
+            b,
+            objs: HashMap::new(),
+            root: None,
+            encrypted: false,
+        };
         let mut found: Vec<(u32, Obj)> = Vec::new();
         let mut i = 0;
         while let Some(p) = find(b, b" obj", i) {
             i = p + 4;
-            let Some(num) = pdf.number_before(p) else { continue };
+            let Some(num) = pdf.number_before(p) else {
+                continue;
+            };
             let mut lex = Lex { b, i: p + 4 };
             let Some(obj) = lex.obj(0) else { continue };
             if let Obj::Dict(d) = obj {
@@ -477,13 +537,17 @@ impl<'a> Pdf<'a> {
                         start += 1;
                     }
                     let start = start.min(b.len());
-                    let said = d.get("Length").and_then(Obj::num).map(|n| start + n.max(0.0) as usize).filter(|e| {
-                        *e <= b.len() && {
-                            let rest = &b[*e..b.len().min(*e + 24)];
-                            let lead = rest.iter().take_while(|c| white(**c)).count();
-                            rest[lead..].starts_with(b"endstream")
-                        }
-                    });
+                    let said = d
+                        .get("Length")
+                        .and_then(Obj::num)
+                        .map(|n| start + n.max(0.0) as usize)
+                        .filter(|e| {
+                            *e <= b.len() && {
+                                let rest = &b[*e..b.len().min(*e + 24)];
+                                let lead = rest.iter().take_while(|c| white(**c)).count();
+                                rest[lead..].starts_with(b"endstream")
+                            }
+                        });
                     let end = said.unwrap_or_else(|| {
                         let mut e = find(b, b"endstream", start).unwrap_or(b.len());
                         if e > start && b[e - 1] == 10 {
@@ -539,7 +603,9 @@ impl<'a> Pdf<'a> {
             let mut head = Lex { b: &data, i: 0 };
             let mut places = Vec::new();
             for _ in 0..count.min(100_000) {
-                let (Some(Obj::Num(n)), Some(Obj::Num(off))) = (head.obj(0), head.obj(0)) else { break };
+                let (Some(Obj::Num(n)), Some(Obj::Num(off))) = (head.obj(0), head.obj(0)) else {
+                    break;
+                };
                 places.push((n as u32, first + off as usize));
             }
             for (n, off) in places {
@@ -553,7 +619,13 @@ impl<'a> Pdf<'a> {
             }
         }
         if pdf.root.is_none_or(|r| !pdf.objs.contains_key(&r)) {
-            pdf.root = pdf.objs.iter().find(|(_, o)| o.dict().and_then(|d| d.get("Type")).and_then(Obj::name) == Some("Catalog")).map(|(n, _)| *n);
+            pdf.root = pdf
+                .objs
+                .iter()
+                .find(|(_, o)| {
+                    o.dict().and_then(|d| d.get("Type")).and_then(Obj::name) == Some("Catalog")
+                })
+                .map(|(n, _)| *n);
         }
         Ok(pdf)
     }
@@ -623,7 +695,11 @@ impl<'a> Pdf<'a> {
         let parms = self.list(self.get(d, "DecodeParms").or_else(|| self.get(d, "DP")));
         let mut data = raw.to_vec();
         for (k, f) in filters.iter().enumerate() {
-            let p = parms.get(k).and_then(Obj::dict).cloned().unwrap_or_default();
+            let p = parms
+                .get(k)
+                .and_then(Obj::dict)
+                .cloned()
+                .unwrap_or_default();
             let int = |key: &str, or: f64| self.get(&p, key).and_then(|o| o.num()).unwrap_or(or);
             let early = int("EarlyChange", 1.0) != 0.0;
             data = match f.name().unwrap_or("") {
@@ -631,15 +707,28 @@ impl<'a> Pdf<'a> {
                 "LZWDecode" | "LZW" => lzw(&data, early),
                 "ASCII85Decode" | "A85" => ascii85(&data),
                 "ASCIIHexDecode" | "AHx" => {
-                    let digits: Vec<u8> = data.iter().take_while(|c| **c != b'>').filter_map(|c| char::from(*c).to_digit(16).map(|v| v as u8)).collect();
-                    digits.chunks(2).map(|p| p[0] << 4 | p.get(1).copied().unwrap_or(0)).collect()
+                    let digits: Vec<u8> = data
+                        .iter()
+                        .take_while(|c| **c != b'>')
+                        .filter_map(|c| char::from(*c).to_digit(16).map(|v| v as u8))
+                        .collect();
+                    digits
+                        .chunks(2)
+                        .map(|p| p[0] << 4 | p.get(1).copied().unwrap_or(0))
+                        .collect()
                 }
                 "RunLengthDecode" | "RL" => run_length(&data),
                 _ => return vec![], // pictures
             };
             let predictor = int("Predictor", 1.0) as i64;
             if predictor > 1 {
-                data = unpredict(data, predictor, int("Columns", 1.0).max(1.0) as usize, int("Colors", 1.0).max(1.0) as usize, int("BitsPerComponent", 8.0).max(1.0) as usize);
+                data = unpredict(
+                    data,
+                    predictor,
+                    int("Columns", 1.0).max(1.0) as usize,
+                    int("Colors", 1.0).max(1.0) as usize,
+                    int("BitsPerComponent", 8.0).max(1.0) as usize,
+                );
             }
         }
         data
@@ -663,21 +752,41 @@ impl<'a> Pdf<'a> {
     /// Every page with the resources it uses, in reading order.
     fn pages(&self) -> Vec<(Dict, Dict)> {
         let mut out = Vec::new();
-        if let Some(catalog) = self.root.and_then(|r| self.objs.get(&r)).and_then(Obj::dict) {
+        if let Some(catalog) = self
+            .root
+            .and_then(|r| self.objs.get(&r))
+            .and_then(Obj::dict)
+        {
             if let Some(top) = catalog.get("Pages") {
                 self.walk(top, &Dict::new(), &mut HashSet::new(), &mut out, 0);
             }
         }
         if out.is_empty() {
-            let mut loose: Vec<(&u32, &Dict)> =
-                self.objs.iter().filter_map(|(n, o)| Some((n, o.dict()?))).filter(|(_, d)| d.get("Type").and_then(Obj::name) == Some("Page")).collect();
+            let mut loose: Vec<(&u32, &Dict)> = self
+                .objs
+                .iter()
+                .filter_map(|(n, o)| Some((n, o.dict()?)))
+                .filter(|(_, d)| d.get("Type").and_then(Obj::name) == Some("Page"))
+                .collect();
             loose.sort_by_key(|(n, _)| **n);
-            out.extend(loose.into_iter().take(MAX_PAGES).map(|(_, d)| (d.clone(), self.get_dict(d, "Resources").unwrap_or_default())));
+            out.extend(
+                loose
+                    .into_iter()
+                    .take(MAX_PAGES)
+                    .map(|(_, d)| (d.clone(), self.get_dict(d, "Resources").unwrap_or_default())),
+            );
         }
         out
     }
 
-    fn walk(&self, node: &Obj, inherited: &Dict, seen: &mut HashSet<u32>, out: &mut Vec<(Dict, Dict)>, depth: usize) {
+    fn walk(
+        &self,
+        node: &Obj,
+        inherited: &Dict,
+        seen: &mut HashSet<u32>,
+        out: &mut Vec<(Dict, Dict)>,
+        depth: usize,
+    ) {
         if let Obj::Ref(r) = node {
             if !seen.insert(*r) {
                 return;
@@ -688,7 +797,9 @@ impl<'a> Pdf<'a> {
         }
         let Some(o) = self.resolve(node) else { return };
         let Some(d) = o.dict() else { return };
-        let res = self.get_dict(d, "Resources").unwrap_or_else(|| inherited.clone());
+        let res = self
+            .get_dict(d, "Resources")
+            .unwrap_or_else(|| inherited.clone());
         match self.get(d, "Kids") {
             Some(Obj::Arr(kids)) => {
                 for k in &kids {
@@ -714,7 +825,10 @@ struct Font {
 }
 
 fn utf16be(b: &[u8]) -> String {
-    let units: Vec<u16> = b.chunks(2).map(|c| u16::from(c[0]) << 8 | u16::from(c.get(1).copied().unwrap_or(0))).collect();
+    let units: Vec<u16> = b
+        .chunks(2)
+        .map(|c| u16::from(c[0]) << 8 | u16::from(c.get(1).copied().unwrap_or(0)))
+        .collect();
     String::from_utf16_lossy(&units)
 }
 
@@ -744,19 +858,45 @@ fn glyph(name: &str) -> Option<String> {
     if base.chars().count() == 1 {
         return Some(base.into());
     }
-    if let Some(hex) = base.strip_prefix("uni").filter(|h| h.len() >= 4 && h.len() % 4 == 0 && h.chars().all(|c| c.is_ascii_hexdigit())) {
-        let units: Vec<u16> = (0..hex.len() / 4).filter_map(|k| u16::from_str_radix(&hex[k * 4..k * 4 + 4], 16).ok()).collect();
+    if let Some(hex) = base
+        .strip_prefix("uni")
+        .filter(|h| h.len() >= 4 && h.len() % 4 == 0 && h.chars().all(|c| c.is_ascii_hexdigit()))
+    {
+        let units: Vec<u16> = (0..hex.len() / 4)
+            .filter_map(|k| u16::from_str_radix(&hex[k * 4..k * 4 + 4], 16).ok())
+            .collect();
         return String::from_utf16(&units).ok();
     }
-    if let Some(c) = base.strip_prefix('u').filter(|h| (4..=6).contains(&h.len())).and_then(|h| u32::from_str_radix(h, 16).ok()).and_then(char::from_u32) {
+    if let Some(c) = base
+        .strip_prefix('u')
+        .filter(|h| (4..=6).contains(&h.len()))
+        .and_then(|h| u32::from_str_radix(h, 16).ok())
+        .and_then(char::from_u32)
+    {
         return Some(c.to_string());
     }
-    GLYPHS.split('|').filter_map(|p| p.split_once(':')).find(|(n, _)| *n == base).map(|(_, c)| c.to_string())
+    GLYPHS
+        .split('|')
+        .filter_map(|p| p.split_once(':'))
+        .find(|(n, _)| *n == base)
+        .map(|(_, c)| c.to_string())
 }
 
 fn base_table(encoding: &str) -> Vec<Option<String>> {
-    let mut t: Vec<Option<String>> = (0..256u32).map(|c| if (32..127).contains(&c) || c >= 160 { char::from_u32(c).map(String::from) } else { None }).collect();
-    let high: Vec<char> = if encoding == "MacRomanEncoding" { MAC.chars().collect() } else { WIN.chars().collect() };
+    let mut t: Vec<Option<String>> = (0..256u32)
+        .map(|c| {
+            if (32..127).contains(&c) || c >= 160 {
+                char::from_u32(c).map(String::from)
+            } else {
+                None
+            }
+        })
+        .collect();
+    let high: Vec<char> = if encoding == "MacRomanEncoding" {
+        MAC.chars().collect()
+    } else {
+        WIN.chars().collect()
+    };
     for (k, c) in high.iter().take(128).enumerate() {
         t[128 + k] = Some(c.to_string());
     }
@@ -767,7 +907,11 @@ fn base_table(encoding: &str) -> Vec<Option<String>> {
 
 impl Font {
     fn load(pdf: &Pdf, d: &Dict) -> Font {
-        let type0 = pdf.get(d, "Subtype").and_then(|s| s.name().map(str::to_owned)).as_deref() == Some("Type0");
+        let type0 = pdf
+            .get(d, "Subtype")
+            .and_then(|s| s.name().map(str::to_owned))
+            .as_deref()
+            == Some("Type0");
         let mut f = Font {
             codes: vec![],
             wide: type0,
@@ -782,7 +926,11 @@ impl Font {
         }
         let encoding = pdf.get(d, "Encoding");
         if type0 {
-            let name = encoding.as_ref().and_then(Obj::name).unwrap_or("").to_owned();
+            let name = encoding
+                .as_ref()
+                .and_then(Obj::name)
+                .unwrap_or("")
+                .to_owned();
             f.utf16 = name.contains("UCS2") || name.contains("UTF16");
             let child = pdf.list(pdf.get(d, "DescendantFonts")).into_iter().next();
             if let Some(c) = child.as_ref().and_then(Obj::dict) {
@@ -817,7 +965,11 @@ impl Font {
             Some(Obj::Arr(m)) => m.first().and_then(Obj::num).unwrap_or(0.001) * 1000.0,
             _ => 1.0,
         };
-        let first = pdf.get(d, "FirstChar").and_then(|o| o.num()).unwrap_or(0.0).max(0.0) as u32;
+        let first = pdf
+            .get(d, "FirstChar")
+            .and_then(|o| o.num())
+            .unwrap_or(0.0)
+            .max(0.0) as u32;
         for (k, w) in pdf.list(pdf.get(d, "Widths")).iter().enumerate() {
             if let Some(w) = w.num() {
                 f.widths.insert(first + k as u32, w * scale);
@@ -826,7 +978,10 @@ impl Font {
         f.simple = match &encoding {
             Some(Obj::Name(n)) => base_table(n),
             Some(Obj::Dict(e)) => {
-                let base = pdf.get(e, "BaseEncoding").and_then(|o| o.name().map(str::to_owned)).unwrap_or_default();
+                let base = pdf
+                    .get(e, "BaseEncoding")
+                    .and_then(|o| o.name().map(str::to_owned))
+                    .unwrap_or_default();
                 let mut t = base_table(&base);
                 let mut code = 0usize;
                 for o in pdf.list(pdf.get(e, "Differences")) {
@@ -835,7 +990,13 @@ impl Font {
                         Obj::Name(n) => {
                             if code < 256 {
                                 // A name that means nothing here is not the letter of the plain table.
-                                t[code] = glyph(&n).or_else(|| if n == ".notdef" { None } else { Some("\u{fffd}".into()) });
+                                t[code] = glyph(&n).or_else(|| {
+                                    if n == ".notdef" {
+                                        None
+                                    } else {
+                                        Some("\u{fffd}".into())
+                                    }
+                                });
                             }
                             code += 1;
                         }
@@ -882,8 +1043,13 @@ impl Font {
                 }
                 "endbfrange" => {
                     for p in held.chunks(3) {
-                        let [Obj::Str(lo), Obj::Str(hi), to] = p else { continue };
-                        let (lo, hi) = (code_of(lo), code_of(hi).min(code_of(lo).saturating_add(70_000)));
+                        let [Obj::Str(lo), Obj::Str(hi), to] = p else {
+                            continue;
+                        };
+                        let (lo, hi) = (
+                            code_of(lo),
+                            code_of(hi).min(code_of(lo).saturating_add(70_000)),
+                        );
                         match to {
                             Obj::Arr(list) => {
                                 for (k, t) in list.iter().enumerate() {
@@ -898,7 +1064,10 @@ impl Font {
                                 let Some(last) = head.pop() else { continue };
                                 for c in lo..=hi {
                                     if let Some(ch) = char::from_u32(last as u32 + (c - lo)) {
-                                        self.unicode.insert(c, head.iter().collect::<String>() + &ch.to_string());
+                                        self.unicode.insert(
+                                            c,
+                                            head.iter().collect::<String>() + &ch.to_string(),
+                                        );
                                     }
                                 }
                             }
@@ -919,7 +1088,11 @@ impl Font {
         }
         for n in 1..=4usize.min(s.len()) {
             let code = code_of(&s[..n]);
-            if self.codes.iter().any(|(len, lo, hi)| *len == n && (*lo..=*hi).contains(&code)) {
+            if self
+                .codes
+                .iter()
+                .any(|(len, lo, hi)| *len == n && (*lo..=*hi).contains(&code))
+            {
                 return (code, n);
             }
         }
@@ -932,7 +1105,11 @@ impl Font {
             return Some(t.clone());
         }
         if self.wide {
-            return if self.utf16 { char::from_u32(code).map(String::from) } else { None };
+            return if self.utf16 {
+                char::from_u32(code).map(String::from)
+            } else {
+                None
+            };
         }
         self.simple.get(code as usize).cloned().flatten()
     }
@@ -1040,8 +1217,17 @@ impl Reader<'_, '_> {
                 }
                 None => self.unreadable += 1,
             }
-            let w = font.widths.get(&code).copied().unwrap_or(font.default_width);
-            let gap = st.char_gap + if n == 1 && code == 32 { st.word_gap } else { 0.0 };
+            let w = font
+                .widths
+                .get(&code)
+                .copied()
+                .unwrap_or(font.default_width);
+            let gap = st.char_gap
+                + if n == 1 && code == 32 {
+                    st.word_gap
+                } else {
+                    0.0
+                };
             let dx = (w / 1000.0 * st.size + gap) * st.stretch;
             *tm = mul(&[1.0, 0.0, 0.0, 1.0, dx, 0.0], tm);
         }
@@ -1089,7 +1275,16 @@ impl Reader<'_, '_> {
 
     fn content(&mut self, data: &[u8], res: &Dict, ctm: M, depth: usize) {
         let mut lex = Lex { b: data, i: 0 };
-        let mut st = State { ctm, font: None, size: 1.0, leading: 0.0, char_gap: 0.0, word_gap: 0.0, stretch: 1.0, rise: 0.0 };
+        let mut st = State {
+            ctm,
+            font: None,
+            size: 1.0,
+            leading: 0.0,
+            char_gap: 0.0,
+            word_gap: 0.0,
+            stretch: 1.0,
+            rise: 0.0,
+        };
         let mut kept: Vec<State> = Vec::new();
         let (mut tm, mut line) = (ONE, ONE);
         let mut args: Vec<Obj> = Vec::new();
@@ -1159,7 +1354,19 @@ impl Reader<'_, '_> {
                         for e in list {
                             match e {
                                 Obj::Str(s) => self.show(&st, &mut tm, s),
-                                Obj::Num(k) => tm = mul(&[1.0, 0.0, 0.0, 1.0, -k / 1000.0 * st.size * st.stretch, 0.0], &tm),
+                                Obj::Num(k) => {
+                                    tm = mul(
+                                        &[
+                                            1.0,
+                                            0.0,
+                                            0.0,
+                                            1.0,
+                                            -k / 1000.0 * st.size * st.stretch,
+                                            0.0,
+                                        ],
+                                        &tm,
+                                    )
+                                }
                                 _ => {}
                             }
                         }
@@ -1167,24 +1374,34 @@ impl Reader<'_, '_> {
                 }
                 "Do" if depth < 8 => {
                     if let Some(name) = args.first().and_then(Obj::name) {
-                        let x = self.pdf.get_dict(res, "XObject").and_then(|x| x.get(name).cloned()).and_then(|o| self.pdf.resolve(&o));
+                        let x = self
+                            .pdf
+                            .get_dict(res, "XObject")
+                            .and_then(|x| x.get(name).cloned())
+                            .and_then(|o| self.pdf.resolve(&o));
                         if let Some(Obj::Stream(d, s, e)) = x {
                             match self.pdf.get(&d, "Subtype").as_ref().and_then(Obj::name) {
                                 Some("Form") => {
                                     let m = match self.pdf.get(&d, "Matrix") {
                                         Some(Obj::Arr(a)) if a.len() == 6 => {
-                                            let v: Vec<f64> = a.iter().map(|o| o.num().unwrap_or(0.0)).collect();
+                                            let v: Vec<f64> =
+                                                a.iter().map(|o| o.num().unwrap_or(0.0)).collect();
                                             [v[0], v[1], v[2], v[3], v[4], v[5]]
                                         }
                                         _ => ONE,
                                     };
-                                    let inner = self.pdf.get_dict(&d, "Resources").unwrap_or_else(|| res.clone());
+                                    let inner = self
+                                        .pdf
+                                        .get_dict(&d, "Resources")
+                                        .unwrap_or_else(|| res.clone());
                                     let data = self.pdf.decode(&d, &self.pdf.b[s..e]);
                                     self.content(&data, &inner, mul(&m, &st.ctm), depth + 1);
                                 }
                                 Some("Image") => {
                                     self.pictures += 1;
-                                    let side = |k: &str| self.pdf.get(&d, k).and_then(|o| o.num()).unwrap_or(0.0);
+                                    let side = |k: &str| {
+                                        self.pdf.get(&d, k).and_then(|o| o.num()).unwrap_or(0.0)
+                                    };
                                     let area = side("Width") * side("Height");
                                     let jpeg = matches!(self.pdf.list(self.pdf.get(&d, "Filter")).as_slice(), [Obj::Name(n)] if n == "DCTDecode" || n == "DCT");
                                     if jpeg && area > self.photo.map_or(0.0, |p| p.0) {
@@ -1198,7 +1415,11 @@ impl Reader<'_, '_> {
                 }
                 "BMC" => marks.push(None),
                 "BDC" => {
-                    let said = if self.covered { None } else { self.stated(res, &args) };
+                    let said = if self.covered {
+                        None
+                    } else {
+                        self.stated(res, &args)
+                    };
                     if said.is_some() {
                         self.covered = true;
                         self.cover = None;
@@ -1219,7 +1440,11 @@ impl Reader<'_, '_> {
                     // A picture inside the page: skip its bytes.
                     let mut k = lex.i;
                     while k + 2 <= data.len() {
-                        if &data[k..k + 2] == b"EI" && k > 0 && white(data[k - 1]) && data.get(k + 2).is_none_or(|c| white(*c)) {
+                        if &data[k..k + 2] == b"EI"
+                            && k > 0
+                            && white(data[k - 1])
+                            && data.get(k + 2).is_none_or(|c| white(*c))
+                        {
                             break;
                         }
                         k += 1;
@@ -1263,16 +1488,27 @@ fn lines(mut spans: Vec<Span>) -> String {
             let drop = (s.across - p.across).abs();
             let gap = s.from - p.to;
             // Bold made by drawing the same words twice, a hair apart.
-            if same_way && drop < size * 0.1 && (s.from - p.from).abs() < size * 0.1 && s.text == p.text {
+            if same_way
+                && drop < size * 0.1
+                && (s.from - p.from).abs() < size * 0.1
+                && s.text == p.text
+            {
                 continue;
             }
             if !same_way || drop > size * 0.45 || gap < -size * 1.5 {
                 let text = out.trim_end_matches(' ').len();
                 out.truncate(text);
-                out.push_str(if same_way && drop > size * 1.9 { "\n\n" } else { "\n" });
+                out.push_str(if same_way && drop > size * 1.9 {
+                    "\n\n"
+                } else {
+                    "\n"
+                });
             } else if gap > size * 1.2 {
                 out.push_str(" | ");
-            } else if gap > size * 0.15 && !out.ends_with(char::is_whitespace) && !s.text.starts_with(char::is_whitespace) {
+            } else if gap > size * 0.15
+                && !out.ends_with(char::is_whitespace)
+                && !s.text.starts_with(char::is_whitespace)
+            {
                 out.push(' ');
             }
         }
@@ -1313,15 +1549,35 @@ pub fn read(bytes: &[u8]) -> Result<PdfText> {
     }
     let until = Instant::now() + TIME;
     let mut fonts = HashMap::new();
-    let mut out = PdfText { pages: Vec::new(), scanned: 0, scans: Vec::new(), garbled: false, cut: pages.len() >= MAX_PAGES };
+    let mut out = PdfText {
+        pages: Vec::new(),
+        scanned: 0,
+        scans: Vec::new(),
+        garbled: false,
+        cut: pages.len() >= MAX_PAGES,
+    };
     let (mut bad, mut good) = (0usize, 0usize);
     for (page, res) in &pages {
         if Instant::now() > until {
             out.cut = true;
             break;
         }
-        let mut r = Reader { pdf: &pdf, fonts, spans: Vec::new(), unreadable: 0, readable: 0, pictures: 0, photo: None, covered: false, cover: None, until };
-        let data = page.get("Contents").map(|c| pdf.stream(c)).unwrap_or_default();
+        let mut r = Reader {
+            pdf: &pdf,
+            fonts,
+            spans: Vec::new(),
+            unreadable: 0,
+            readable: 0,
+            pictures: 0,
+            photo: None,
+            covered: false,
+            cover: None,
+            until,
+        };
+        let data = page
+            .get("Contents")
+            .map(|c| pdf.stream(c))
+            .unwrap_or_default();
         r.content(&data, res, ONE, 0);
         bad += r.unreadable;
         good += r.readable;
@@ -1357,7 +1613,10 @@ mod tests {
             "<< /Type /Catalog /Pages 2 0 R >>",
             "<< /Type /Pages /Kids [3 0 R] /Count 1 /Resources << /Font << /F1 5 0 R >> >> >>",
             "<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>",
-            &format!("<< /Length {} >>\nstream\n{content}\nendstream", content.len()),
+            &format!(
+                "<< /Length {} >>\nstream\n{content}\nendstream",
+                content.len()
+            ),
             "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
         ])
     }
@@ -1392,7 +1651,13 @@ mod tests {
         b.extend(b"1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj 2 0 obj << /Type /Pages /Kids [3 0 R] >> endobj ");
         b.extend(b"3 0 obj << /Type /Page /Contents 4 0 R /Resources << /Font << /F 5 0 R >> >> >> endobj ");
         for (n, s) in [(4, &body), (6, &cmap)] {
-            b.extend(format!("{n} 0 obj << /Filter /FlateDecode /Length {} >> stream\n", s.len()).bytes());
+            b.extend(
+                format!(
+                    "{n} 0 obj << /Filter /FlateDecode /Length {} >> stream\n",
+                    s.len()
+                )
+                .bytes(),
+            );
             b.extend(s);
             b.extend(b"\nendstream endobj ");
         }
@@ -1402,7 +1667,11 @@ mod tests {
 
     #[test]
     fn says_what_it_cannot_read() {
-        assert!(read(b"hello").err().unwrap().to_string().contains("not a PDF"));
+        assert!(read(b"hello")
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("not a PDF"));
         let mut locked = page("BT ET");
         locked.extend(b"\ntrailer << /Root 1 0 R /Encrypt 9 0 R >>");
         assert!(read(&locked).err().unwrap().to_string().contains("locked"));

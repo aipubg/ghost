@@ -6,7 +6,9 @@
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 use windows::core::{PCWSTR, PWSTR};
-use windows::Win32::Foundation::{CloseHandle, GlobalFree, FILETIME, HANDLE, HGLOBAL, HWND, WAIT_OBJECT_0};
+use windows::Win32::Foundation::{
+    CloseHandle, GlobalFree, FILETIME, HANDLE, HGLOBAL, HWND, WAIT_OBJECT_0,
+};
 use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, GetClipboardData, OpenClipboard, SetClipboardData,
 };
@@ -37,7 +39,10 @@ impl OpenedClipboard {
             }
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
-        Err(anyhow::anyhow!("OpenClipboard failed (another program is using the clipboard): {}", last.map(|e| e.to_string()).unwrap_or_default()))
+        Err(anyhow::anyhow!(
+            "OpenClipboard failed (another program is using the clipboard): {}",
+            last.map(|e| e.to_string()).unwrap_or_default()
+        ))
     }
 }
 
@@ -169,13 +174,21 @@ fn resolve_executable(target: &str) -> String {
         }
     }
     // Chrome, VLC and many others are not on PATH; Windows keeps their place here.
-    let simple = with_exe.chars().all(|c| c.is_alphanumeric() || matches!(c, '.' | '-' | '_' | ' '));
+    let simple = with_exe
+        .chars()
+        .all(|c| c.is_alphanumeric() || matches!(c, '.' | '-' | '_' | ' '));
     for root in ["HKCU", "HKLM"] {
         if !simple {
             break;
         }
-        let key = format!("{root}\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\{with_exe}");
-        let Ok(out) = crate::agent::tools::hidden_command("reg").args(["query", &key, "/ve"]).output() else { continue };
+        let key =
+            format!("{root}\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\{with_exe}");
+        let Ok(out) = crate::agent::tools::hidden_command("reg")
+            .args(["query", &key, "/ve"])
+            .output()
+        else {
+            continue;
+        };
         let said = String::from_utf8_lossy(&out.stdout).into_owned();
         if let Some((_, path)) = said.lines().find_map(|l| l.split_once("REG_SZ")) {
             let path = path.trim().trim_matches('"');
@@ -299,7 +312,9 @@ pub fn try_launch_start_app(raw: &str) -> Result<u32> {
     if !slug.is_empty() {
         let uri = format!("{slug}:");
         if crate::winrt_interop::launch_uri(&uri).is_ok() {
-            return Ok(crate::window_mgmt::find_window(&clean).map(|w| w.pid).unwrap_or(0));
+            return Ok(crate::window_mgmt::find_window(&clean)
+                .map(|w| w.pid)
+                .unwrap_or(0));
         }
     }
 
@@ -367,7 +382,9 @@ pub fn system_volume(action: &str, level: Option<u8>, muted: Option<bool>) -> Re
         bail!("unknown system_volume action {action:?} (use get, set, or mute)");
     }
     let target_level = match act.as_str() {
-        "set" => level.context("`level` (0-100) is required when action=set")?.min(100) as i32,
+        "set" => level
+            .context("`level` (0-100) is required when action=set")?
+            .min(100) as i32,
         _ => -1,
     };
     let target_mute = match (act.as_str(), muted) {
@@ -478,7 +495,10 @@ pub fn close_app_by_pid_opts(pid: u32, force: bool) -> Result<()> {
     if let Ok(procs) = crate::ghost_probe::snapshot_processes() {
         if let Some(p) = procs.iter().find(|p| p.pid == pid) {
             if is_protected_process(&p.name, pid) {
-                bail!("refusing to terminate protected system process {} (pid {pid})", p.name);
+                bail!(
+                    "refusing to terminate protected system process {} (pid {pid})",
+                    p.name
+                );
             }
         }
     }
@@ -509,7 +529,9 @@ pub fn close_app_by_pid_opts(pid: u32, force: bool) -> Result<()> {
                 }
                 let until = std::time::Instant::now() + std::time::Duration::from_secs(6);
                 loop {
-                    if WaitForSingleObject(handle, 150) == WAIT_OBJECT_0 || !wins.iter().any(|w| crate::window_mgmt::is_open(*w)) {
+                    if WaitForSingleObject(handle, 150) == WAIT_OBJECT_0
+                        || !wins.iter().any(|w| crate::window_mgmt::is_open(*w))
+                    {
                         return Ok(());
                     }
                     if std::time::Instant::now() >= until {
@@ -526,7 +548,8 @@ pub fn close_app_by_pid_opts(pid: u32, force: bool) -> Result<()> {
                 bail!("process identity changed for pid {pid}");
             }
         }
-        TerminateProcess(handle, 1).with_context(|| format!("TerminateProcess failed for pid {pid}"))?;
+        TerminateProcess(handle, 1)
+            .with_context(|| format!("TerminateProcess failed for pid {pid}"))?;
         let waited = WaitForSingleObject(handle, 2000);
         if waited != WAIT_OBJECT_0 {
             let mut code = 259u32;
@@ -569,14 +592,23 @@ enum Meant {
 /// "Spotify" is the Spotify program when that is running; a browser page or a document that only
 /// mentions the name is not, and closing it must not take its whole program along.
 fn meant_by(name: &str, windows: &[Open], programs: &[(u32, String)]) -> Meant {
-    const BROWSERS: [&str; 7] = ["chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "arc"];
+    const BROWSERS: [&str; 7] = [
+        "chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "arc",
+    ];
     let q = name.trim().trim_matches(['"', '\'']).to_lowercase();
     let base = q.strip_suffix(".exe").unwrap_or(&q).trim().to_owned();
     let program = crate::window_mgmt::program_of(&q);
     if base.is_empty() {
         return Meant::Nothing;
     }
-    let pick = |f: &dyn Fn(&Open) -> bool| -> Vec<usize> { windows.iter().enumerate().filter(|(_, w)| (w.program != "explorer" || w.folder) && f(w)).map(|(i, _)| i).collect() };
+    let pick = |f: &dyn Fn(&Open) -> bool| -> Vec<usize> {
+        windows
+            .iter()
+            .enumerate()
+            .filter(|(_, w)| (w.program != "explorer" || w.folder) && f(w))
+            .map(|(i, _)| i)
+            .collect()
+    };
     let own = pick(&|w| w.program == program || w.program == base);
     if !own.is_empty() {
         return Meant::Program(own);
@@ -588,7 +620,19 @@ fn meant_by(name: &str, windows: &[Open], programs: &[(u32, String)]) -> Meant {
         }
     }
     // Store apps all run in one host program; the title says which is which.
-    let last = |t: &str| t.rsplit([" - ", " \u{2013} ", " \u{2014} "][..].iter().find(|s| t.contains(**s)).copied().unwrap_or(" - ")).next().unwrap_or(t).trim().to_owned();
+    let last = |t: &str| {
+        t.rsplit(
+            [" - ", " \u{2013} ", " \u{2014} "][..]
+                .iter()
+                .find(|s| t.contains(**s))
+                .copied()
+                .unwrap_or(" - "),
+        )
+        .next()
+        .unwrap_or(t)
+        .trim()
+        .to_owned()
+    };
     let named = pick(&|w| {
         let t = w.title.to_lowercase();
         !BROWSERS.contains(&w.program.as_str()) && (t == q || t == base || last(&t) == base)
@@ -596,17 +640,28 @@ fn meant_by(name: &str, windows: &[Open], programs: &[(u32, String)]) -> Meant {
     if !named.is_empty() {
         return Meant::Windows(named);
     }
-    let hidden: Vec<usize> = programs.iter().enumerate().filter(|(_, (_, n))| *n == program || *n == base).map(|(i, _)| i).collect();
+    let hidden: Vec<usize> = programs
+        .iter()
+        .enumerate()
+        .filter(|(_, (_, n))| *n == program || *n == base)
+        .map(|(i, _)| i)
+        .collect();
     if !hidden.is_empty() {
         return Meant::Hidden(hidden);
     }
     let holds = pick(&|w| w.title.to_lowercase().contains(&base));
-    if let Some(page) = holds.iter().find(|i| BROWSERS.contains(&windows[**i].program.as_str())) {
+    if let Some(page) = holds
+        .iter()
+        .find(|i| BROWSERS.contains(&windows[**i].program.as_str()))
+    {
         if holds.len() == 1 {
             return Meant::Page(*page);
         }
     }
-    let plain: Vec<usize> = holds.into_iter().filter(|i| !BROWSERS.contains(&windows[*i].program.as_str())).collect();
+    let plain: Vec<usize> = holds
+        .into_iter()
+        .filter(|i| !BROWSERS.contains(&windows[*i].program.as_str()))
+        .collect();
     if plain.len() == 1 {
         return Meant::Windows(plain);
     }
@@ -630,12 +685,28 @@ pub fn close_app_by_name_opts(name: &str, force: bool) -> Result<String> {
     let windows: Vec<Open> = crate::window_mgmt::list_windows()
         .into_iter()
         .filter(|w| w.pid != me)
-        .map(|w| Open { folder: crate::window_mgmt::is_folder_window(w.hwnd), program: bare(&w.process_name), hwnd: w.hwnd, pid: w.pid, title: w.title })
+        .map(|w| Open {
+            folder: crate::window_mgmt::is_folder_window(w.hwnd),
+            program: bare(&w.process_name),
+            hwnd: w.hwnd,
+            pid: w.pid,
+            title: w.title,
+        })
         .collect();
     let programs: Vec<(u32, String)> = crate::ghost_probe::snapshot_processes()
-        .map(|all| all.into_iter().filter(|p| !is_protected_process(&p.name, p.pid)).map(|p| (p.pid, bare(&p.name))).collect())
+        .map(|all| {
+            all.into_iter()
+                .filter(|p| !is_protected_process(&p.name, p.pid))
+                .map(|p| (p.pid, bare(&p.name)))
+                .collect()
+        })
         .unwrap_or_default();
-    let titles = |list: &[usize]| list.iter().map(|i| format!("{:?}", windows[*i].title)).collect::<Vec<_>>().join(", ");
+    let titles = |list: &[usize]| {
+        list.iter()
+            .map(|i| format!("{:?}", windows[*i].title))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
     match meant_by(name, &windows, &programs) {
         Meant::Program(list) if force => {
             let mut pids: Vec<u32> = list.iter().map(|i| windows[*i].pid).collect();
@@ -687,7 +758,10 @@ pub fn close_app_by_name_opts(name: &str, force: bool) -> Result<String> {
             }
             Ok(format!("Ended (it had no window): {}", done.join(", ")))
         }
-        Meant::Nothing => bail!("nothing open is called {name:?}. Open windows: {}", crate::window_mgmt::open_titles()),
+        Meant::Nothing => bail!(
+            "nothing open is called {name:?}. Open windows: {}",
+            crate::window_mgmt::open_titles()
+        ),
     }
 }
 
@@ -821,7 +895,13 @@ mod tests {
 
     #[test]
     fn closing_takes_only_what_was_meant() {
-        let w = |pid: u32, title: &str, program: &str| Open { hwnd: pid as isize, pid, title: title.into(), program: program.into(), folder: program == "explorer" && title != "Program Manager" };
+        let w = |pid: u32, title: &str, program: &str| Open {
+            hwnd: pid as isize,
+            pid,
+            title: title.into(),
+            program: program.into(),
+            folder: program == "explorer" && title != "Program Manager",
+        };
         let open = vec![
             w(1, "Spotify Premium - Google Chrome", "chrome"),
             w(2, "Inbox - Outlook", "olk"),
@@ -831,7 +911,11 @@ mod tests {
             w(6, "notes.txt - Notepad", "notepad"),
             w(7, "main.rs - ghost - Visual Studio Code", "code"),
         ];
-        let running = vec![(20u32, "spotify".to_owned()), (21, "chrome".into()), (22, "notepad".into())];
+        let running = vec![
+            (20u32, "spotify".to_owned()),
+            (21, "chrome".into()),
+            (22, "notepad".into()),
+        ];
         let m = |n: &str| meant_by(n, &open, &running);
         // The tray program, not the browser whose page has that name.
         assert_eq!(m("Spotify"), Meant::Hidden(vec![0]));
@@ -841,7 +925,11 @@ mod tests {
         assert_eq!(m("outlook"), Meant::Program(vec![1]));
         assert_eq!(m("vs code"), Meant::Program(vec![6]));
         assert_eq!(m("calculator"), Meant::Windows(vec![4]));
-        assert_eq!(m("file explorer"), Meant::Program(vec![3]), "folders, never the desktop");
+        assert_eq!(
+            m("file explorer"),
+            Meant::Program(vec![3]),
+            "folders, never the desktop"
+        );
         assert_eq!(m("downloads"), Meant::Windows(vec![3]));
         assert_eq!(m("notes.txt"), Meant::Windows(vec![5]));
         assert_eq!(m("no such thing"), Meant::Nothing);
@@ -850,7 +938,10 @@ mod tests {
 
     #[test]
     fn uwp_protocol_and_volume_validation() {
-        assert_eq!(known_protocol_uri("Microsoft Store"), Some("ms-windows-store:"));
+        assert_eq!(
+            known_protocol_uri("Microsoft Store"),
+            Some("ms-windows-store:")
+        );
         assert_eq!(known_protocol_uri("settings"), Some("ms-settings:"));
         assert_eq!(known_protocol_uri("random-app"), None);
         assert!(looks_like_uri("ms-windows-store:"));
@@ -862,4 +953,3 @@ mod tests {
         assert!(system_volume("set", None, None).is_err());
     }
 }
-

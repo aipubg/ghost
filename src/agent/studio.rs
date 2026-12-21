@@ -280,7 +280,8 @@ fn meta_path(dir: &Path, id: &str) -> PathBuf {
 /// The index as saved. A missing index is empty; a damaged one is an error, never "empty".
 fn load_index(dir: &Path) -> Result<Vec<Artifact>> {
     match std::fs::read_to_string(art_index(dir)) {
-        Ok(t) => serde_json::from_str(t.trim_start_matches('\u{feff}')).context("the artifacts index is damaged"),
+        Ok(t) => serde_json::from_str(t.trim_start_matches('\u{feff}'))
+            .context("the artifacts index is damaged"),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
         Err(e) => Err(anyhow::Error::from(e).context("the artifacts index could not be read")),
     }
@@ -293,7 +294,10 @@ fn rebuild_index(dir: &Path) -> Result<Vec<Artifact>> {
     if idx.exists() {
         let keep = art_dir(dir).join(format!("index.damaged-{}.json", now_ms()));
         std::fs::copy(&idx, &keep).context("could not keep a copy of the damaged index")?;
-        tracing::warn!("artifacts index was damaged; kept a copy at {}", keep.display());
+        tracing::warn!(
+            "artifacts index was damaged; kept a copy at {}",
+            keep.display()
+        );
     }
     let mut out = Vec::new();
     let Ok(entries) = std::fs::read_dir(art_dir(dir)) else {
@@ -316,8 +320,12 @@ fn rebuild_index(dir: &Path) -> Result<Vec<Artifact>> {
         let mut best: Option<(u32, String, i64)> = None;
         for f in std::fs::read_dir(&folder).into_iter().flatten().flatten() {
             let name = f.file_name().to_string_lossy().into_owned();
-            let Some((stem, ext)) = name.split_once('.') else { continue };
-            let Some(v) = stem.strip_prefix('v').and_then(|n| n.parse::<u32>().ok()) else { continue };
+            let Some((stem, ext)) = name.split_once('.') else {
+                continue;
+            };
+            let Some(v) = stem.strip_prefix('v').and_then(|n| n.parse::<u32>().ok()) else {
+                continue;
+            };
             let modified = f
                 .metadata()
                 .and_then(|m| m.modified())
@@ -398,7 +406,12 @@ fn write_new_version(path: &Path, content: &str) -> Result<()> {
         .write(true)
         .create_new(true)
         .open(path)
-        .with_context(|| format!("{} already exists; someone else saved this version first", path.display()))?;
+        .with_context(|| {
+            format!(
+                "{} already exists; someone else saved this version first",
+                path.display()
+            )
+        })?;
     f.write_all(content.as_bytes())?;
     f.sync_all()?;
     Ok(())
@@ -493,7 +506,10 @@ pub fn update_checked(
         next.title = t.chars().take(120).collect();
     }
     write_new_version(&version_path(dir, &next, next.version), content)?;
-    atomic_write(&meta_path(dir, &next.id), &serde_json::to_string_pretty(&next)?)?;
+    atomic_write(
+        &meta_path(dir, &next.id),
+        &serde_json::to_string_pretty(&next)?,
+    )?;
     *a = next.clone();
     save_index(dir, &all)?;
     Ok(next)
@@ -651,16 +667,28 @@ mod tests {
         let b = create(&dir, "Page", "html", "", "<p>x</p>").unwrap();
         update_checked(&dir, &a.id, "two", None, Some(1)).unwrap();
         let stale = update_checked(&dir, &a.id, "two-again", None, Some(1));
-        assert!(stale.unwrap_err().to_string().contains("conflict"), "second writer on v1 is refused");
+        assert!(
+            stale.unwrap_err().to_string().contains("conflict"),
+            "second writer on v1 is refused"
+        );
         // A damaged index: the next create must not wipe the other artifacts.
         std::fs::write(art_index(&dir), "{ not json").unwrap();
         create(&dir, "New", "text", "", "hello").unwrap();
         let all = list(&dir);
-        assert!(all.iter().any(|x| x.id == a.id && x.version == 2), "kept, with its latest version");
+        assert!(
+            all.iter().any(|x| x.id == a.id && x.version == 2),
+            "kept, with its latest version"
+        );
         assert!(all.iter().any(|x| x.id == b.id), "kept");
         assert_eq!(all.len(), 3);
-        let kept = std::fs::read_dir(art_dir(&dir)).unwrap().flatten()
-            .any(|e| e.file_name().to_string_lossy().starts_with("index.damaged-"));
+        let kept = std::fs::read_dir(art_dir(&dir))
+            .unwrap()
+            .flatten()
+            .any(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with("index.damaged-")
+            });
         assert!(kept, "the damaged index is kept for inspection");
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -788,7 +788,11 @@ impl From<&PluginPreset> for Desc {
                 .collect(),
             default_trust: p.default_trust,
             default_allow_write: p.default_allow_write,
-            recommended_skills: p.recommended_skills.iter().map(|s| (*s).to_owned()).collect(),
+            recommended_skills: p
+                .recommended_skills
+                .iter()
+                .map(|s| (*s).to_owned())
+                .collect(),
             keywords: p.keywords.iter().map(|s| (*s).to_owned()).collect(),
             version: String::new(),
             author: String::new(),
@@ -853,10 +857,17 @@ struct ManifestMcp {
 /// Where community plugins live: Ghost's own folder, next to ghost.exe, and Ghost's source.
 pub fn plugin_dirs(dir: &Path) -> Vec<PathBuf> {
     let mut v = vec![dir.join("plugins")];
-    if let Some(p) = std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.join("plugins"))) {
+    if let Some(p) = std::env::current_exe()
+        .ok()
+        .and_then(|e| e.parent().map(|p| p.join("plugins")))
+    {
         v.push(p);
     }
-    v.extend(crate::config::source_dir().map(|d| d.join("plugins")).filter(|d| d.is_dir()));
+    v.extend(
+        crate::config::source_dir()
+            .map(|d| d.join("plugins"))
+            .filter(|d| d.is_dir()),
+    );
     v
 }
 
@@ -917,12 +928,27 @@ fn load_manifest(root: &Path) -> Result<Desc> {
     let (transport, needs) = match (&m.mcp.url, &m.mcp.command) {
         (Some(u), _) => {
             super::text::validate_http_url_with(u, true).context("mcp.url")?;
-            let t = if m.mcp.transport == "sse" { "sse" } else { "streamable-http" };
-            (t.to_owned(), if m.mcp.env.is_empty() { "Remote HTTP" } else { "Remote + Key" })
+            let t = if m.mcp.transport == "sse" {
+                "sse"
+            } else {
+                "streamable-http"
+            };
+            (
+                t.to_owned(),
+                if m.mcp.env.is_empty() {
+                    "Remote HTTP"
+                } else {
+                    "Remote + Key"
+                },
+            )
         }
         (None, Some(c)) if !c.trim().is_empty() => (
             "stdio".to_owned(),
-            if m.mcp.env.is_empty() { "Local program" } else { "Local + Key" },
+            if m.mcp.env.is_empty() {
+                "Local program"
+            } else {
+                "Local + Key"
+            },
         ),
         _ => bail!("mcp needs a url (remote server) or a command (local program)"),
     };
@@ -957,14 +983,23 @@ fn load_manifest(root: &Path) -> Result<Desc> {
     Ok(Desc {
         id,
         title: m.title.trim().to_owned(),
-        category: if m.category.trim().is_empty() { "community".into() } else { m.category.trim().to_ascii_lowercase() },
+        category: if m.category.trim().is_empty() {
+            "community".into()
+        } else {
+            m.category.trim().to_ascii_lowercase()
+        },
         source: "community".into(),
         description: m.description.chars().take(300).collect(),
         transport,
         url: m.mcp.url.clone(),
         command: m.mcp.command.as_deref().map(sub),
         args: m.mcp.args.iter().map(|a| sub(a)).collect(),
-        cwd: m.mcp.cwd.as_deref().map(sub).or_else(|| Some(plugin_dir.clone())),
+        cwd: m
+            .mcp
+            .cwd
+            .as_deref()
+            .map(sub)
+            .or_else(|| Some(plugin_dir.clone())),
         needs: needs.into(),
         required_env: m
             .mcp
@@ -972,7 +1007,11 @@ fn load_manifest(root: &Path) -> Result<Desc> {
             .iter()
             .map(|e| EnvField {
                 key: e.key.trim().to_owned(),
-                label: if e.label.trim().is_empty() { e.key.trim().to_owned() } else { e.label.trim().to_owned() },
+                label: if e.label.trim().is_empty() {
+                    e.key.trim().to_owned()
+                } else {
+                    e.label.trim().to_owned()
+                },
                 is_header: e.is_header,
             })
             .collect(),
@@ -984,7 +1023,11 @@ fn load_manifest(root: &Path) -> Result<Desc> {
         },
         default_allow_write: m.allow_write,
         recommended_skills: m.recommended_skills,
-        keywords: m.keywords.into_iter().map(|k| k.to_ascii_lowercase()).collect(),
+        keywords: m
+            .keywords
+            .into_iter()
+            .map(|k| k.to_ascii_lowercase())
+            .collect(),
         version: m.version,
         author: m.author,
         homepage: m.homepage,
@@ -1000,7 +1043,9 @@ pub fn community(dir: &Path) -> (Vec<Desc>, Vec<String>) {
     let mut out: Vec<Desc> = Vec::new();
     let mut errors = Vec::new();
     for root in plugin_dirs(dir) {
-        let Ok(rd) = std::fs::read_dir(&root) else { continue };
+        let Ok(rd) = std::fs::read_dir(&root) else {
+            continue;
+        };
         for entry in rd.flatten() {
             let p = entry.path();
             if !p.join(MANIFEST).is_file() {
@@ -1107,7 +1152,8 @@ pub fn seed_starter_if_missing(dir: &Path) {
                 allow_terminal: false,
                 allow_write: p.default_allow_write,
                 allow_network: true,
-                require_approval_writes: p.default_trust == TrustTier::Sandboxed && p.default_allow_write,
+                require_approval_writes: p.default_trust == TrustTier::Sandboxed
+                    && p.default_allow_write,
                 allowed_paths: Vec::new(),
                 blocked_tools: Vec::new(),
                 env_passthrough: Vec::new(),
@@ -1151,7 +1197,11 @@ fn connect_desc(dir: &Path, p: &Desc, opts: ConnectInput) -> Result<String> {
         if trimmed.is_empty() {
             continue;
         }
-        if let Some(req) = p.required_env.iter().find(|r| r.key.eq_ignore_ascii_case(&k)) {
+        if let Some(req) = p
+            .required_env
+            .iter()
+            .find(|r| r.key.eq_ignore_ascii_case(&k))
+        {
             if req.is_header {
                 let formatted = if req.key.eq_ignore_ascii_case("Authorization")
                     && !trimmed.to_ascii_lowercase().starts_with("bearer ")
@@ -1188,7 +1238,8 @@ fn connect_desc(dir: &Path, p: &Desc, opts: ConnectInput) -> Result<String> {
         .unwrap_or_else(|| p.args.clone());
     if p.id == "postgres" {
         if let Some(pg) = env.remove("POSTGRES_URL") {
-            if let Ok(Some(uri)) = super::vault::get(dir, pg.strip_prefix("vault:").unwrap_or(&pg)) {
+            if let Ok(Some(uri)) = super::vault::get(dir, pg.strip_prefix("vault:").unwrap_or(&pg))
+            {
                 if args.len() >= 3 {
                     args[2] = uri;
                 }
@@ -1253,7 +1304,10 @@ fn connect_desc(dir: &Path, p: &Desc, opts: ConnectInput) -> Result<String> {
         command: p.command.clone(),
         args,
         env,
-        cwd: old.as_ref().and_then(|o| o.cwd.clone()).or_else(|| p.cwd.clone()),
+        cwd: old
+            .as_ref()
+            .and_then(|o| o.cwd.clone())
+            .or_else(|| p.cwd.clone()),
         url: p.url.clone(),
         headers,
         transport: Some(p.transport.clone()),
@@ -1287,7 +1341,9 @@ pub fn set_server_sandbox(
 }
 
 fn entry_json(p: &Desc, servers: &[Value]) -> Value {
-    let live = servers.iter().find(|s| s["name"].as_str() == Some(p.id.as_str()));
+    let live = servers
+        .iter()
+        .find(|s| s["name"].as_str() == Some(p.id.as_str()));
     let installed = live.is_some();
     let state = live
         .and_then(|s| s["state"].as_str())
@@ -1361,7 +1417,10 @@ fn entry_json(p: &Desc, servers: &[Value]) -> Value {
 /// The plugin catalog (built-in + community) merged with live MCP state, plus
 /// one message per community manifest that could not be loaded.
 pub fn catalog_json(dir: &Path, mcp_status: &Value) -> (Vec<Value>, Vec<String>) {
-    let servers = mcp_status["servers"].as_array().cloned().unwrap_or_default();
+    let servers = mcp_status["servers"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
     let (community, errors) = community(dir);
     let list = PRESETS
         .iter()

@@ -25,13 +25,16 @@ const FIRST_PAUSE_MS: i64 = 30_000;
 
 /// When a recurring task runs again after `failures` in a row (0 = it just succeeded).
 fn next_run(now: i64, interval_secs: i64, failures: i64) -> i64 {
-    let pause = if failures == 0 { 0 } else { FIRST_PAUSE_MS << (failures - 1).clamp(0, 6) };
+    let pause = if failures == 0 {
+        0
+    } else {
+        FIRST_PAUSE_MS << (failures - 1).clamp(0, 6)
+    };
     now + (interval_secs * 1000).max(pause)
 }
 
-static WORKER_TOKEN: once_cell::sync::Lazy<String> = once_cell::sync::Lazy::new(|| {
-    uuid::Uuid::new_v4().simple().to_string()[..8].to_owned()
-});
+static WORKER_TOKEN: once_cell::sync::Lazy<String> =
+    once_cell::sync::Lazy::new(|| uuid::Uuid::new_v4().simple().to_string()[..8].to_owned());
 
 fn worker_prefix() -> String {
     format!("w:{}:{}:", std::process::id(), *WORKER_TOKEN)
@@ -440,8 +443,16 @@ pub fn finish_final(db: &Db, claim: &Claim, result: &str, state: Option<&str>) -
     stop_final(db, claim, "completed", result, state)
 }
 
-pub fn stop_final(db: &Db, claim: &Claim, status: &str, result: &str, state: Option<&str>) -> Result<bool> {
-    if !matches!(status, "completed" | "blocked" | "interrupted") { bail!("invalid terminal task status"); }
+pub fn stop_final(
+    db: &Db,
+    claim: &Claim,
+    status: &str,
+    result: &str,
+    state: Option<&str>,
+) -> Result<bool> {
+    if !matches!(status, "completed" | "blocked" | "interrupted") {
+        bail!("invalid terminal task status");
+    }
     let now = unix_ms();
     db.with(|c| {
         let tx = c.transaction()?;
@@ -530,14 +541,22 @@ const READER: &str = "r2:";
 
 /// "₹50,000", "Rs. 1,299" or "1299" as a number.
 pub fn amount(s: &str) -> Option<f64> {
-    let digits: String = s.chars().skip_while(|c| !c.is_ascii_digit()).take_while(|c| c.is_ascii_digit() || matches!(c, '.' | ',')).filter(|c| *c != ',').collect();
+    let digits: String = s
+        .chars()
+        .skip_while(|c| !c.is_ascii_digit())
+        .take_while(|c| c.is_ascii_digit() || matches!(c, '.' | ','))
+        .filter(|c| *c != ',')
+        .collect();
     digits.trim_end_matches('.').parse().ok()
 }
 
 /// Evaluate a monitor against freshly fetched page text and update its state.
 pub fn evaluate(monitor: &mut Monitor, page_text: &str) -> Check {
     let text = normalize(page_text);
-    let hash = format!("{READER}{}", sha256_hex(without_relative_times(&text).as_bytes()));
+    let hash = format!(
+        "{READER}{}",
+        sha256_hex(without_relative_times(&text).as_bytes())
+    );
     let before = monitor.last_hash.take().filter(|h| h.starts_with(READER));
     let wanted = normalize(&monitor.value);
     let matched = match monitor.condition {
@@ -569,7 +588,9 @@ pub fn evaluate(monitor: &mut Monitor, page_text: &str) -> Check {
         ),
         (Condition::PriceBelow, true) => {
             let limit = monitor.value.trim().parse().unwrap_or(f64::MAX);
-            let low = item_prices(&text, limit).into_iter().fold(f64::MAX, f64::min);
+            let low = item_prices(&text, limit)
+                .into_iter()
+                .fold(f64::MAX, f64::min);
             format!(
                 "Price below {} on {} (lowest seen {low}).",
                 monitor.value, monitor.url
@@ -591,7 +612,8 @@ pub fn evaluate(monitor: &mut Monitor, page_text: &str) -> Check {
 /// Prices written with a currency marker: ₹1,299 / Rs. 499 / $12.50 / 12.50 USD.
 #[cfg(test)]
 pub fn prices(text: &str) -> Vec<f64> {
-    price_re().captures_iter(text)
+    price_re()
+        .captures_iter(text)
         .filter_map(|c| c.get(1).or_else(|| c.get(2)))
         .filter_map(|m| m.as_str().replace(',', "").parse::<f64>().ok())
         .collect()
@@ -608,9 +630,35 @@ fn price_re() -> Regex {
 /// the same way, and "₹99 delivery" is not a phone for less than 50,000.
 fn item_prices(text: &str, limit: f64) -> Vec<f64> {
     // Whole words: "48,999 offers available" and "48,999 delivery by tomorrow" are the price itself.
-    const AFTER: [&str; 11] = ["/mo", "/month", "/ month", "per month", "a month", "p.m", "off", "cashback", "discount", "delivery fee", "shipping"];
+    const AFTER: [&str; 11] = [
+        "/mo",
+        "/month",
+        "/ month",
+        "per month",
+        "a month",
+        "p.m",
+        "off",
+        "cashback",
+        "discount",
+        "delivery fee",
+        "shipping",
+    ];
     const BEFORE: [&str; 15] = [
-        "save", "save:", "emi", "emi:", "emi from", "emi starts at", "cashback of", "discount of", "delivery:", "delivery fee", "delivery charge", "shipping:", "up to", "upto", "+",
+        "save",
+        "save:",
+        "emi",
+        "emi:",
+        "emi from",
+        "emi starts at",
+        "cashback of",
+        "discount of",
+        "delivery:",
+        "delivery fee",
+        "delivery charge",
+        "shipping:",
+        "up to",
+        "upto",
+        "+",
     ];
     let word = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
     let re = price_re();
@@ -620,8 +668,15 @@ fn item_prices(text: &str, limit: f64) -> Vec<f64> {
             let value = amount(c.get(1).or_else(|| c.get(2))?.as_str())?;
             let after = text[whole.end()..].trim_start();
             let before = text[..whole.start()].trim_end();
-            let other = AFTER.iter().any(|w| after.strip_prefix(w).is_some_and(|rest| !word(rest.chars().next())))
-                || BEFORE.iter().any(|w| before.strip_suffix(w).is_some_and(|rest| !word(rest.chars().next_back())));
+            let other = AFTER.iter().any(|w| {
+                after
+                    .strip_prefix(w)
+                    .is_some_and(|rest| !word(rest.chars().next()))
+            }) || BEFORE.iter().any(|w| {
+                before
+                    .strip_suffix(w)
+                    .is_some_and(|rest| !word(rest.chars().next_back()))
+            });
             // Three quarters off in one step is another thing's price, not this one's.
             (!other && (limit == f64::MAX || value >= limit * 0.25)).then_some(value)
         })
@@ -682,7 +737,13 @@ mod tests {
     }
 
     fn due(db: &Db, id: &str) -> Claim {
-        db.with(|c| Ok(c.execute("UPDATE tasks SET next_run_at = 0 WHERE id = ?1 AND next_run_at IS NOT NULL", [id])?)).unwrap();
+        db.with(|c| {
+            Ok(c.execute(
+                "UPDATE tasks SET next_run_at = 0 WHERE id = ?1 AND next_run_at IS NOT NULL",
+                [id],
+            )?)
+        })
+        .unwrap();
         super::claim(db, unix_ms(), 60_000).unwrap().expect("due")
     }
 
@@ -703,12 +764,20 @@ mod tests {
             fail(&db, &due(&db, &t.id), "down").unwrap();
         }
         let four = get(&db, &t.id).unwrap().unwrap();
-        assert_eq!((four.status.as_str(), four.failures), ("failed", 4), "twelve good runs do not count against it");
+        assert_eq!(
+            (four.status.as_str(), four.failures),
+            ("failed", 4),
+            "twelve good runs do not count against it"
+        );
         assert_eq!(pause(&db), Some(240), "30, 60, 120, 240 seconds");
         finish(&db, &due(&db, &t.id), "ok again", None).unwrap();
         assert_eq!(get(&db, &t.id).unwrap().unwrap().failures, 0);
         interrupt(&db, &due(&db, &t.id), "Ghost closed").unwrap();
-        assert_eq!(get(&db, &t.id).unwrap().unwrap().failures, 0, "being stopped is not failing");
+        assert_eq!(
+            get(&db, &t.id).unwrap().unwrap().failures,
+            0,
+            "being stopped is not failing"
+        );
         // Every way of failing counts the same.
         fail(&db, &due(&db, &t.id), "a").unwrap();
         fail_with_state(&db, &due(&db, &t.id), "b", None).unwrap();
@@ -717,9 +786,21 @@ mod tests {
         fail(&db, &due(&db, &t.id), "e").unwrap();
         let end = get(&db, &t.id).unwrap().unwrap();
         assert_eq!(end.status, "blocked");
-        assert!(end.next_run_at.is_none() && end.error.unwrap().contains("5 failures in a row. Last one: e"));
-        assert_eq!((end.interval_secs, end.state.as_str(), end.result.as_deref()), (Some(60), state, Some("half")), "nothing of the task is lost");
-        assert!(super::claim(&db, unix_ms() + 10_000_000, 1000).unwrap().is_none());
+        assert!(
+            end.next_run_at.is_none()
+                && end
+                    .error
+                    .unwrap()
+                    .contains("5 failures in a row. Last one: e")
+        );
+        assert_eq!(
+            (end.interval_secs, end.state.as_str(), end.result.as_deref()),
+            (Some(60), state, Some("half")),
+            "nothing of the task is lost"
+        );
+        assert!(super::claim(&db, unix_ms() + 10_000_000, 1000)
+            .unwrap()
+            .is_none());
         // The user says to go on.
         let q = super::super::questions::park(&db, &t.id, "It failed 5 times. Try again?").unwrap();
         super::super::questions::answer(&db, &q, "yes").unwrap();
@@ -743,7 +824,7 @@ mod tests {
         let task = create(&db, "autopilot", "test", "objective", Some(60), "{}").unwrap();
         let claim = claim(&db, unix_ms(), 60_000).unwrap().unwrap();
         assert!(owns(&db, &claim).unwrap());
-        assert!(stop_final(&db, &claim, "blocked", "needs input", Some("{}" )).unwrap());
+        assert!(stop_final(&db, &claim, "blocked", "needs input", Some("{}")).unwrap());
         let stopped = get(&db, &task.id).unwrap().unwrap();
         assert_eq!(stopped.status, "blocked");
         assert!(stopped.next_run_at.is_none());
@@ -802,15 +883,37 @@ mod tests {
 
     #[test]
     fn a_watch_does_not_cry_wolf() {
-        let mut p = Monitor { url: "u".into(), condition: Condition::PriceBelow, value: "50000".into(), last_hash: None, matched: false };
+        let mut p = Monitor {
+            url: "u".into(),
+            condition: Condition::PriceBelow,
+            value: "50000".into(),
+            last_hash: None,
+            matched: false,
+        };
         let page = "Phone X ₹54,999 Save ₹5,000 EMI from ₹2,667/month ₹99 delivery ₹20,000 off on exchange case ₹499";
-        assert!(!evaluate(&mut p, page).matched, "delivery, instalments, savings and accessories are not the phone's price");
+        assert!(
+            !evaluate(&mut p, page).matched,
+            "delivery, instalments, savings and accessories are not the phone's price"
+        );
         let check = evaluate(&mut p, &page.replace("₹54,999", "₹48,999 offers available"));
-        assert!(check.notify && check.summary.contains("48999"), "{}", check.summary);
-        assert_eq!((amount("₹50,000"), amount("Rs. 1,299.50"), amount("cheap")), (Some(50000.0), Some(1299.5), None));
+        assert!(
+            check.notify && check.summary.contains("48999"),
+            "{}",
+            check.summary
+        );
+        assert_eq!(
+            (amount("₹50,000"), amount("Rs. 1,299.50"), amount("cheap")),
+            (Some(50000.0), Some(1299.5), None)
+        );
 
         // A fingerprint from an older way of reading pages is a new baseline, not a change.
-        let mut c = Monitor { url: "u".into(), condition: Condition::Change, value: String::new(), last_hash: Some("ab12".into()), matched: false };
+        let mut c = Monitor {
+            url: "u".into(),
+            condition: Condition::Change,
+            value: String::new(),
+            last_hash: Some("ab12".into()),
+            matched: false,
+        };
         assert!(!evaluate(&mut c, "Hello").notify && !evaluate(&mut c, "Hello").notify);
         assert!(evaluate(&mut c, "Bye").notify);
     }

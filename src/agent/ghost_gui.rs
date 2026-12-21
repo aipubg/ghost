@@ -25,19 +25,19 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP,
     MOUSEEVENTF_MOVE, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_VIRTUALDESK,
     MOUSEEVENTF_WHEEL, MOUSEEVENTF_XDOWN, MOUSEEVENTF_XUP, MOUSEINPUT, MOUSE_EVENT_FLAGS,
-    VIRTUAL_KEY, VK_ADD,
-    VK_APPS, VK_BACK, VK_BROWSER_BACK, VK_BROWSER_FAVORITES, VK_BROWSER_FORWARD, VK_BROWSER_HOME,
-    VK_BROWSER_REFRESH, VK_BROWSER_SEARCH, VK_BROWSER_STOP, VK_CANCEL, VK_CAPITAL, VK_CLEAR,
-    VK_CONTROL, VK_DECIMAL, VK_DELETE, VK_DIVIDE, VK_DOWN, VK_END, VK_ESCAPE, VK_F1, VK_F10,
-    VK_F11, VK_F12, VK_F13, VK_F14, VK_F15, VK_F16, VK_F17, VK_F18, VK_F19, VK_F2, VK_F20, VK_F21,
-    VK_F22, VK_F23, VK_F24, VK_F3, VK_F4, VK_F5, VK_F6, VK_F7, VK_F8, VK_F9, VK_HOME, VK_INSERT,
-    VK_LCONTROL, VK_LEFT, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MEDIA_NEXT_TRACK, VK_MEDIA_PLAY_PAUSE,
-    VK_MEDIA_PREV_TRACK, VK_MEDIA_STOP, VK_MENU, VK_MULTIPLY, VK_NEXT, VK_NUMLOCK, VK_NUMPAD0,
-    VK_NUMPAD1, VK_NUMPAD2, VK_NUMPAD3, VK_NUMPAD4, VK_NUMPAD5, VK_NUMPAD6, VK_NUMPAD7, VK_NUMPAD8,
-    VK_NUMPAD9, VK_OEM_1, VK_OEM_2, VK_OEM_3, VK_OEM_4, VK_OEM_5, VK_OEM_6, VK_OEM_7, VK_OEM_COMMA,
-    VK_OEM_MINUS, VK_OEM_PERIOD, VK_OEM_PLUS, VK_PAUSE, VK_PRIOR, VK_RCONTROL, VK_RETURN, VK_RIGHT,
-    VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SCROLL, VK_SEPARATOR, VK_SHIFT, VK_SLEEP, VK_SNAPSHOT,
-    VK_SPACE, VK_SUBTRACT, VK_TAB, VK_UP, VK_VOLUME_DOWN, VK_VOLUME_MUTE, VK_VOLUME_UP,
+    VIRTUAL_KEY, VK_ADD, VK_APPS, VK_BACK, VK_BROWSER_BACK, VK_BROWSER_FAVORITES,
+    VK_BROWSER_FORWARD, VK_BROWSER_HOME, VK_BROWSER_REFRESH, VK_BROWSER_SEARCH, VK_BROWSER_STOP,
+    VK_CANCEL, VK_CAPITAL, VK_CLEAR, VK_CONTROL, VK_DECIMAL, VK_DELETE, VK_DIVIDE, VK_DOWN, VK_END,
+    VK_ESCAPE, VK_F1, VK_F10, VK_F11, VK_F12, VK_F13, VK_F14, VK_F15, VK_F16, VK_F17, VK_F18,
+    VK_F19, VK_F2, VK_F20, VK_F21, VK_F22, VK_F23, VK_F24, VK_F3, VK_F4, VK_F5, VK_F6, VK_F7,
+    VK_F8, VK_F9, VK_HOME, VK_INSERT, VK_LCONTROL, VK_LEFT, VK_LMENU, VK_LSHIFT, VK_LWIN,
+    VK_MEDIA_NEXT_TRACK, VK_MEDIA_PLAY_PAUSE, VK_MEDIA_PREV_TRACK, VK_MEDIA_STOP, VK_MENU,
+    VK_MULTIPLY, VK_NEXT, VK_NUMLOCK, VK_NUMPAD0, VK_NUMPAD1, VK_NUMPAD2, VK_NUMPAD3, VK_NUMPAD4,
+    VK_NUMPAD5, VK_NUMPAD6, VK_NUMPAD7, VK_NUMPAD8, VK_NUMPAD9, VK_OEM_1, VK_OEM_2, VK_OEM_3,
+    VK_OEM_4, VK_OEM_5, VK_OEM_6, VK_OEM_7, VK_OEM_COMMA, VK_OEM_MINUS, VK_OEM_PERIOD, VK_OEM_PLUS,
+    VK_PAUSE, VK_PRIOR, VK_RCONTROL, VK_RETURN, VK_RIGHT, VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SCROLL,
+    VK_SEPARATOR, VK_SHIFT, VK_SLEEP, VK_SNAPSHOT, VK_SPACE, VK_SUBTRACT, VK_TAB, VK_UP,
+    VK_VOLUME_DOWN, VK_VOLUME_MUTE, VK_VOLUME_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GetCursorPos, GetSystemMetrics, SetCursorPos, SM_CXSCREEN, SM_CXVIRTUALSCREEN, SM_CYSCREEN,
@@ -103,7 +103,10 @@ pub fn get_cursor_pos() -> (i32, i32) {
 /// Convert physical virtual-screen (x, y) to 65535-based absolute SendInput coordinates.
 fn to_abs(x: i32, y: i32) -> (i32, i32) {
     let si = screen_info();
-    (abs_axis(x, si.virtual_x, si.virtual_w), abs_axis(y, si.virtual_y, si.virtual_h))
+    (
+        abs_axis(x, si.virtual_x, si.virtual_w),
+        abs_axis(y, si.virtual_y, si.virtual_h),
+    )
 }
 
 /// One axis of an absolute SendInput position. Windows turns the value v back into the pixel
@@ -132,7 +135,10 @@ pub fn resolve_screen_coords_for_info(
     let max_x = si.virtual_x + (si.virtual_w - 1).max(0);
     let max_y = si.virtual_y + (si.virtual_h - 1).max(0);
 
-    let (rx, ry) = if matches!(space.as_str(), "normalized" | "norm" | "norm_1000" | "0_1000") {
+    let (rx, ry) = if matches!(
+        space.as_str(),
+        "normalized" | "norm" | "norm_1000" | "0_1000"
+    ) {
         let nx = (x / 1000.0).clamp(0.0, 1.0);
         let ny = (y / 1000.0).clamp(0.0, 1.0);
         (
@@ -154,10 +160,7 @@ pub fn resolve_screen_coords_for_info(
         (x.round() as i32, y.round() as i32)
     };
 
-    (
-        rx.clamp(si.virtual_x, max_x),
-        ry.clamp(si.virtual_y, max_y),
-    )
+    (rx.clamp(si.virtual_x, max_x), ry.clamp(si.virtual_y, max_y))
 }
 
 /// Map incoming coordinates (`screen`, `normalized` 0..1000, or `image` pixels) into exact physical desktop pixels.
@@ -228,9 +231,15 @@ pub const GHOST_INPUT: usize = 0x4748_5354; // "GHST"
 /// without it Windows reports the numeric keypad's scan code, and browsers and games read
 /// ArrowDown as Numpad2 (or as "2" with Num Lock on).
 fn key_event(vk: VIRTUAL_KEY, up: bool) -> INPUT {
-    use windows::Win32::UI::Input::KeyboardAndMouse::{MapVirtualKeyW, KEYEVENTF_EXTENDEDKEY, MAPVK_VK_TO_VSC_EX};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        MapVirtualKeyW, KEYEVENTF_EXTENDEDKEY, MAPVK_VK_TO_VSC_EX,
+    };
     let scan = unsafe { MapVirtualKeyW(u32::from(vk.0), MAPVK_VK_TO_VSC_EX) };
-    let mut flags = if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) };
+    let mut flags = if up {
+        KEYEVENTF_KEYUP
+    } else {
+        KEYBD_EVENT_FLAGS(0)
+    };
     if is_extended_key(vk, scan) {
         flags |= KEYEVENTF_EXTENDEDKEY;
     }
@@ -240,8 +249,24 @@ fn key_event(vk: VIRTUAL_KEY, up: bool) -> INPUT {
 fn is_extended_key(vk: VIRTUAL_KEY, scan: u32) -> bool {
     matches!(
         vk,
-        VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN | VK_HOME | VK_END | VK_PRIOR | VK_NEXT | VK_INSERT | VK_DELETE
-            | VK_RCONTROL | VK_RMENU | VK_LWIN | VK_RWIN | VK_APPS | VK_DIVIDE | VK_NUMLOCK | VK_SNAPSHOT
+        VK_LEFT
+            | VK_RIGHT
+            | VK_UP
+            | VK_DOWN
+            | VK_HOME
+            | VK_END
+            | VK_PRIOR
+            | VK_NEXT
+            | VK_INSERT
+            | VK_DELETE
+            | VK_RCONTROL
+            | VK_RMENU
+            | VK_LWIN
+            | VK_RWIN
+            | VK_APPS
+            | VK_DIVIDE
+            | VK_NUMLOCK
+            | VK_SNAPSHOT
     ) || scan >> 8 == 0xe0
 }
 
@@ -250,7 +275,10 @@ static GHOST_HELD: std::sync::Mutex<Vec<u16>> = std::sync::Mutex::new(Vec::new()
 
 fn physically_down(vk: VIRTUAL_KEY) -> bool {
     use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
-    let held_by_ghost = GHOST_HELD.lock().unwrap_or_else(|p| p.into_inner()).contains(&vk.0);
+    let held_by_ghost = GHOST_HELD
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .contains(&vk.0);
     !held_by_ghost && unsafe { GetAsyncKeyState(i32::from(vk.0)) } < 0
 }
 
@@ -305,12 +333,21 @@ fn landed(x: i32, y: i32) -> Result<()> {
 /// Where typed text goes: the window in front, and the control in it with the keyboard focus
 /// (0 when that app has no child window for it, e.g. browsers and modern apps).
 fn input_target() -> (isize, isize) {
-    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetGUIThreadInfo, GetWindowThreadProcessId, GUITHREADINFO};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetForegroundWindow, GetGUIThreadInfo, GetWindowThreadProcessId, GUITHREADINFO,
+    };
     unsafe {
         let front = GetForegroundWindow();
         let thread = GetWindowThreadProcessId(front, None);
-        let mut info = GUITHREADINFO { cbSize: std::mem::size_of::<GUITHREADINFO>() as u32, ..Default::default() };
-        let focus = if thread != 0 && GetGUIThreadInfo(thread, &mut info).is_ok() { info.hwndFocus.0 } else { 0 };
+        let mut info = GUITHREADINFO {
+            cbSize: std::mem::size_of::<GUITHREADINFO>() as u32,
+            ..Default::default()
+        };
+        let focus = if thread != 0 && GetGUIThreadInfo(thread, &mut info).is_ok() {
+            info.hwndFocus.0
+        } else {
+            0
+        };
         (front.0, focus)
     }
 }
@@ -849,7 +886,11 @@ fn type_checked(text: &str, mut gap: impl FnMut() -> u64) -> Result<()> {
             let mut packets = Vec::with_capacity(4);
             for &unit in ch.encode_utf16(&mut units).iter() {
                 packets.push(ki(VIRTUAL_KEY(0), unit, KEYEVENTF_UNICODE));
-                packets.push(ki(VIRTUAL_KEY(0), unit, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP));
+                packets.push(ki(
+                    VIRTUAL_KEY(0),
+                    unit,
+                    KEYEVENTF_UNICODE | KEYEVENTF_KEYUP,
+                ));
             }
             send_all(&packets)?;
         }
@@ -882,7 +923,12 @@ pub fn type_fast_clipboard(text: &str) -> Result<()> {
     }
     // Paste with Ctrl+V
     let v = VIRTUAL_KEY(b'V' as u16);
-    send_all(&[key_event(VK_CONTROL, false), key_event(v, false), key_event(v, true), key_event(VK_CONTROL, true)])?;
+    send_all(&[
+        key_event(VK_CONTROL, false),
+        key_event(v, false),
+        key_event(v, true),
+        key_event(VK_CONTROL, true),
+    ])?;
     // The target app reads the clipboard when it handles Ctrl+V, which can take far
     // longer than the keystroke (browsers, Electron apps, a busy PC). Restoring too
     // early makes it paste the OLD clipboard instead of `text`.
@@ -913,7 +959,11 @@ mod tests {
         for extent in [1_i32, 1366, 1920, 2560 + 3840] {
             for offset in 0..extent {
                 let axis = abs_axis(origin + offset, origin, extent);
-                assert_eq!((i64::from(axis) * i64::from(extent)) >> 16, i64::from(offset), "extent {extent} offset {offset}");
+                assert_eq!(
+                    (i64::from(axis) * i64::from(extent)) >> 16,
+                    i64::from(offset),
+                    "extent {extent} offset {offset}"
+                );
             }
         }
         // The old formula missed: pixel 1 of 1920 came back as pixel 0.
@@ -933,7 +983,13 @@ mod tests {
             let x = si.virtual_x + 1 + (i * 7919) % (si.virtual_w - 2);
             let y = si.virtual_y + 1 + (i * 104_729) % (si.virtual_h - 2);
             let (ax, ay) = to_abs(x, y);
-            send_all(&[mi(MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK, ax, ay, 0)]).unwrap();
+            send_all(&[mi(
+                MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK,
+                ax,
+                ay,
+                0,
+            )])
+            .unwrap();
             let got = get_cursor_pos();
             if got != (x, y) {
                 missed.push(((x, y), got));
@@ -948,12 +1004,27 @@ mod tests {
     #[test]
     fn arrows_and_navigation_keys_are_extended() {
         // Scan codes as MapVirtualKeyW(MAPVK_VK_TO_VSC_EX) gives them on Windows 11.
-        for (vk, scan) in [(VK_LEFT, 0x4b), (VK_UP, 0x48), (VK_RIGHT, 0x4d), (VK_DOWN, 0x50), (VK_HOME, 0x47),
-                           (VK_END, 0x4f), (VK_PRIOR, 0x49), (VK_NEXT, 0x51), (VK_INSERT, 0x52), (VK_DELETE, 0x53)] {
+        for (vk, scan) in [
+            (VK_LEFT, 0x4b),
+            (VK_UP, 0x48),
+            (VK_RIGHT, 0x4d),
+            (VK_DOWN, 0x50),
+            (VK_HOME, 0x47),
+            (VK_END, 0x4f),
+            (VK_PRIOR, 0x49),
+            (VK_NEXT, 0x51),
+            (VK_INSERT, 0x52),
+            (VK_DELETE, 0x53),
+        ] {
             assert!(is_extended_key(vk, scan), "{vk:?}");
         }
         assert!(is_extended_key(VK_LWIN, 0xe05b));
-        for (vk, scan) in [(VIRTUAL_KEY(b'A' as u16), 0x1e), (VK_RETURN, 0x1c), (VK_ESCAPE, 0x01), (VK_SPACE, 0x39)] {
+        for (vk, scan) in [
+            (VIRTUAL_KEY(b'A' as u16), 0x1e),
+            (VK_RETURN, 0x1c),
+            (VK_ESCAPE, 0x01),
+            (VK_SPACE, 0x39),
+        ] {
             assert!(!is_extended_key(vk, scan), "{vk:?}");
         }
     }
@@ -962,8 +1033,14 @@ mod tests {
     fn typing_stops_when_the_text_would_go_elsewhere() {
         let (window, other, edit) = (10, 20, 11);
         assert!(same_target((window, edit), (window, edit)));
-        assert!(!same_target((window, edit), (other, edit)), "another window came to the front");
-        assert!(!same_target((window, edit), (window, 12)), "the focus moved to another box");
+        assert!(
+            !same_target((window, edit), (other, edit)),
+            "another window came to the front"
+        );
+        assert!(
+            !same_target((window, edit), (window, 12)),
+            "the focus moved to another box"
+        );
         // Browsers and modern apps have no child window for the focused box.
         assert!(same_target((window, 0), (window, 0)));
         assert!(same_target((window, edit), (window, 0)));
@@ -1018,7 +1095,14 @@ mod tests {
             (960, 540)
         );
         assert_eq!(
-            resolve_screen_coords_for_info(single, 384.0, 216.0, Some("image"), Some(768), Some(432)),
+            resolve_screen_coords_for_info(
+                single,
+                384.0,
+                216.0,
+                Some("image"),
+                Some(768),
+                Some(432)
+            ),
             (960, 540)
         );
         assert_eq!(

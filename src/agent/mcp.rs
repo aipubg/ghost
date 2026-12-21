@@ -325,7 +325,10 @@ fn resolve_sse_endpoint(base: &str, endpoint: &str) -> Result<String> {
         format!("{origin}{ep}")
     } else {
         let base_no_q = base.split('?').next().unwrap_or(base);
-        let prefix = base_no_q.rsplit_once('/').map(|(p, _)| p).unwrap_or(&origin);
+        let prefix = base_no_q
+            .rsplit_once('/')
+            .map(|(p, _)| p)
+            .unwrap_or(&origin);
         format!("{prefix}/{}", ep.trim_start_matches('/'))
     };
     super::sandbox::validate_remote_url(&joined)?;
@@ -356,7 +359,10 @@ impl LegacySse {
         }
         if !status.is_success() {
             let body = resp.text().await.unwrap_or_default();
-            bail!("HTTP {status}: {}", body.chars().take(240).collect::<String>());
+            bail!(
+                "HTTP {status}: {}",
+                body.chars().take(240).collect::<String>()
+            );
         }
         let ct = resp
             .headers()
@@ -510,7 +516,10 @@ impl LegacySse {
         }
         if !status.is_success() {
             let body = resp.text().await.unwrap_or_default();
-            bail!("HTTP {status}: {}", body.chars().take(240).collect::<String>());
+            bail!(
+                "HTTP {status}: {}",
+                body.chars().take(240).collect::<String>()
+            );
         }
         let Some(req_id) = id else {
             return Ok(Value::Null);
@@ -560,7 +569,9 @@ impl Conn {
                         bail!("the server closed its input ({e}){}", s.tail());
                     }
                     Ok::<(), anyhow::Error>(())
-                }).await.context("MCP stdin write timed out")??;
+                })
+                .await
+                .context("MCP stdin write timed out")??;
                 match tokio::time::timeout_at(deadline, rx).await {
                     Ok(Ok(Ok(v))) => Ok(v),
                     Ok(Ok(Err(e))) => Err(anyhow!(e)),
@@ -671,19 +682,33 @@ impl Http {
             .and_then(|v| v.to_str().ok())
             .is_some_and(|c| c.contains("text/event-stream"));
         let id_text = id.to_string();
-        let matches = |m: &Value| m["id"].as_u64() == Some(id) || m["id"].as_str() == Some(id_text.as_str());
+        let matches =
+            |m: &Value| m["id"].as_u64() == Some(id) || m["id"].as_str() == Some(id_text.as_str());
         if sse {
             let mut buffer = Vec::new();
             while let Some(chunk) = resp.chunk().await? {
                 buffer.extend_from_slice(&chunk);
-                if buffer.len() > 4 * 1024 * 1024 { bail!("MCP SSE event exceeds 4 MiB"); }
+                if buffer.len() > 4 * 1024 * 1024 {
+                    bail!("MCP SSE event exceeds 4 MiB");
+                }
                 // Process complete events immediately. MCP streams may stay open
                 // after the result; waiting for EOF would turn success into timeout.
                 loop {
-                    let end = buffer.windows(2).position(|w| w == b"\n\n").map(|p| p + 2)
-                        .or_else(|| buffer.windows(4).position(|w| w == b"\r\n\r\n").map(|p| p + 4));
-                    let Some(end) = end else { break; };
-                    let event = std::str::from_utf8(&buffer[..end]).context("MCP SSE is not UTF-8")?;
+                    let end = buffer
+                        .windows(2)
+                        .position(|w| w == b"\n\n")
+                        .map(|p| p + 2)
+                        .or_else(|| {
+                            buffer
+                                .windows(4)
+                                .position(|w| w == b"\r\n\r\n")
+                                .map(|p| p + 4)
+                        });
+                    let Some(end) = end else {
+                        break;
+                    };
+                    let event =
+                        std::str::from_utf8(&buffer[..end]).context("MCP SSE is not UTF-8")?;
                     if let Some(message) = sse_messages(event).into_iter().find(&matches) {
                         return rpc_result(&message);
                     }
@@ -733,7 +758,9 @@ fn rpc_result(m: &Value) -> Result<Value> {
             e["code"]
         );
     }
-    m.get("result").cloned().context("MCP reply has neither result nor error")
+    m.get("result")
+        .cloned()
+        .context("MCP reply has neither result nor error")
 }
 
 /// Expand `%NAME%` Windows environment variables (e.g. %USERPROFILE%).
@@ -785,7 +812,11 @@ fn launch_args(program: &Path, args: &[String]) -> Vec<String> {
         .file_stem()
         .and_then(|s| s.to_str())
         .is_some_and(|s| s.eq_ignore_ascii_case("uvx"));
-    if !uvx || out.iter().any(|a| a == "--with" || a.starts_with("--with=")) {
+    if !uvx
+        || out
+            .iter()
+            .any(|a| a == "--with" || a.starts_with("--with="))
+    {
         return out;
     }
     if let Some(at) = out.iter().position(|a| !a.starts_with('-')) {
@@ -986,16 +1017,27 @@ async fn connect(dir: &Path, name: &str, cfg: &ServerCfg) -> Result<(Conn, Strin
             .unwrap_or("auto")
             .trim()
             .to_ascii_lowercase();
-        let sse_first = pref == "sse" || (pref == "auto" && url.trim_end_matches('/').ends_with("/sse"));
+        let sse_first =
+            pref == "sse" || (pref == "auto" && url.trim_end_matches('/').ends_with("/sse"));
 
         if pref == "sse" {
             let sse = LegacySse::connect(client, url.clone(), headers, tools_dirty.clone()).await?;
-            let conn = Conn { link: Link::Sse(sse), next_id: AtomicU64::new(1), call_timeout, tools_dirty };
+            let conn = Conn {
+                link: Link::Sse(sse),
+                next_id: AtomicU64::new(1),
+                call_timeout,
+                tools_dirty,
+            };
             let sn = try_initialize(&conn, name).await?;
             (conn, sn)
         } else if pref == "streamable-http" || pref == "http" {
             let conn = Conn {
-                link: Link::Http(Http { client, url: url.clone(), headers, session: Mutex::new(None) }),
+                link: Link::Http(Http {
+                    client,
+                    url: url.clone(),
+                    headers,
+                    session: Mutex::new(None),
+                }),
                 next_id: AtomicU64::new(1),
                 call_timeout,
                 tools_dirty,
@@ -1003,15 +1045,32 @@ async fn connect(dir: &Path, name: &str, cfg: &ServerCfg) -> Result<(Conn, Strin
             let sn = try_initialize(&conn, name).await?;
             (conn, sn)
         } else if sse_first {
-            match LegacySse::connect(client.clone(), url.clone(), headers.clone(), tools_dirty.clone()).await {
+            match LegacySse::connect(
+                client.clone(),
+                url.clone(),
+                headers.clone(),
+                tools_dirty.clone(),
+            )
+            .await
+            {
                 Ok(sse) => {
-                    let conn = Conn { link: Link::Sse(sse), next_id: AtomicU64::new(1), call_timeout, tools_dirty: tools_dirty.clone() };
+                    let conn = Conn {
+                        link: Link::Sse(sse),
+                        next_id: AtomicU64::new(1),
+                        call_timeout,
+                        tools_dirty: tools_dirty.clone(),
+                    };
                     match try_initialize(&conn, name).await {
                         Ok(sn) => (conn, sn),
                         Err(first_err) => {
                             conn.close().await;
                             let http_conn = Conn {
-                                link: Link::Http(Http { client, url: url.clone(), headers, session: Mutex::new(None) }),
+                                link: Link::Http(Http {
+                                    client,
+                                    url: url.clone(),
+                                    headers,
+                                    session: Mutex::new(None),
+                                }),
                                 next_id: AtomicU64::new(1),
                                 call_timeout,
                                 tools_dirty,
@@ -1025,7 +1084,12 @@ async fn connect(dir: &Path, name: &str, cfg: &ServerCfg) -> Result<(Conn, Strin
                 }
                 Err(first_err) => {
                     let http_conn = Conn {
-                        link: Link::Http(Http { client, url: url.clone(), headers, session: Mutex::new(None) }),
+                        link: Link::Http(Http {
+                            client,
+                            url: url.clone(),
+                            headers,
+                            session: Mutex::new(None),
+                        }),
                         next_id: AtomicU64::new(1),
                         call_timeout,
                         tools_dirty,
@@ -1038,7 +1102,12 @@ async fn connect(dir: &Path, name: &str, cfg: &ServerCfg) -> Result<(Conn, Strin
             }
         } else {
             let http_conn = Conn {
-                link: Link::Http(Http { client: client.clone(), url: url.clone(), headers: headers.clone(), session: Mutex::new(None) }),
+                link: Link::Http(Http {
+                    client: client.clone(),
+                    url: url.clone(),
+                    headers: headers.clone(),
+                    session: Mutex::new(None),
+                }),
                 next_id: AtomicU64::new(1),
                 call_timeout,
                 tools_dirty: tools_dirty.clone(),
@@ -1050,8 +1119,15 @@ async fn connect(dir: &Path, name: &str, cfg: &ServerCfg) -> Result<(Conn, Strin
                     if msg.contains("HTTP 401") || msg.contains("HTTP 403") {
                         return Err(first_err);
                     }
-                    if let Ok(sse) = LegacySse::connect(client, url.clone(), headers, tools_dirty.clone()).await {
-                        let sse_conn = Conn { link: Link::Sse(sse), next_id: AtomicU64::new(1), call_timeout, tools_dirty };
+                    if let Ok(sse) =
+                        LegacySse::connect(client, url.clone(), headers, tools_dirty.clone()).await
+                    {
+                        let sse_conn = Conn {
+                            link: Link::Sse(sse),
+                            next_id: AtomicU64::new(1),
+                            call_timeout,
+                            tools_dirty,
+                        };
                         match try_initialize(&sse_conn, name).await {
                             Ok(sn) => (sse_conn, sn),
                             Err(_) => {
@@ -1219,11 +1295,20 @@ impl Manager {
         self.sync();
         tokio::time::timeout(Duration::from_secs(10), async {
             loop {
-                let connecting = self.entries.lock().unwrap().values().any(|e| e.status.state == State::Connecting);
-                if !connecting { break; }
+                let connecting = self
+                    .entries
+                    .lock()
+                    .unwrap()
+                    .values()
+                    .any(|e| e.status.state == State::Connecting);
+                if !connecting {
+                    break;
+                }
                 tokio::time::sleep(Duration::from_millis(50)).await;
             }
-        }).await.context("MCP discovery exceeded 10 seconds; some tools are unavailable")?;
+        })
+        .await
+        .context("MCP discovery exceeded 10 seconds; some tools are unavailable")?;
         Ok(())
     }
     /// Bring running servers in line with mcp.json: start new or changed ones, stop removed or disabled ones.
@@ -1379,7 +1464,16 @@ impl Manager {
         out
     }
 
-    fn lookup(&self, exposed: &str) -> Option<(String, Arc<Conn>, String, super::sandbox::SandboxPolicy, bool)> {
+    fn lookup(
+        &self,
+        exposed: &str,
+    ) -> Option<(
+        String,
+        Arc<Conn>,
+        String,
+        super::sandbox::SandboxPolicy,
+        bool,
+    )> {
         let entries = self.entries.lock().unwrap();
         for (server, e) in entries.iter() {
             let Some(conn) = &e.conn else { continue };
@@ -1467,9 +1561,7 @@ impl Manager {
                             name: n.to_owned(),
                             description: super::shield::bare(raw_desc),
                             schema: super::catalog::sanitize_schema(&raw_schema),
-                            read_only: t["annotations"]["readOnlyHint"]
-                                .as_bool()
-                                .unwrap_or(false),
+                            read_only: t["annotations"]["readOnlyHint"].as_bool().unwrap_or(false),
                         });
                     }
                     let mut entries = self.entries.lock().unwrap();
@@ -1570,8 +1662,7 @@ impl Manager {
             entries
                 .iter()
                 .filter(|(k, e)| {
-                    e.status.state == State::Ready
-                        && server.map_or(true, |s| s == k.as_str())
+                    e.status.state == State::Ready && server.map_or(true, |s| s == k.as_str())
                 })
                 .filter_map(|(k, e)| e.conn.clone().map(|c| (k.clone(), c)))
                 .collect()
@@ -1641,7 +1732,9 @@ impl Manager {
         tool: &str,
         args: Value,
     ) -> Result<CallOut> {
-        if !args.is_object() { bail!("MCP arguments must be a JSON object"); }
+        if !args.is_object() {
+            bail!("MCP arguments must be a JSON object");
+        }
         let conn = self
             .entries
             .lock()
@@ -1897,10 +1990,23 @@ mod tests {
     #[test]
     fn archived_uvx_server_gets_its_library_pin() {
         let uvx = Path::new(r"C:\Users\me\.local\bin\uvx.exe");
-        let saved: Vec<String> = ["mcp-server-sqlite", "--db-path", "C:\\db.sqlite"].map(String::from).into();
-        assert_eq!(launch_args(uvx, &saved), ["--with", "mcp<2", "mcp-server-sqlite", "--db-path", "C:\\db.sqlite"]);
+        let saved: Vec<String> = ["mcp-server-sqlite", "--db-path", "C:\\db.sqlite"]
+            .map(String::from)
+            .into();
+        assert_eq!(
+            launch_args(uvx, &saved),
+            [
+                "--with",
+                "mcp<2",
+                "mcp-server-sqlite",
+                "--db-path",
+                "C:\\db.sqlite"
+            ]
+        );
         // The user's own pin, other packages and other programs are left alone.
-        let pinned: Vec<String> = ["--with", "mcp==1.30.0", "mcp-server-sqlite"].map(String::from).into();
+        let pinned: Vec<String> = ["--with", "mcp==1.30.0", "mcp-server-sqlite"]
+            .map(String::from)
+            .into();
         assert_eq!(launch_args(uvx, &pinned), pinned);
         let fetch: Vec<String> = vec!["mcp-server-fetch".into()];
         assert_eq!(launch_args(uvx, &fetch), fetch);
@@ -2017,11 +2123,22 @@ mod tests {
             stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: keep-alive\r\n\r\n").await.unwrap();
             let event = "data: {\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{\"text\":\"नमस्ते\"}}\n\n";
             // Split UTF-8 and SSE delimiters across arbitrary network chunks.
-            for chunk in event.as_bytes().chunks(7) { stream.write_all(chunk).await.unwrap(); }
+            for chunk in event.as_bytes().chunks(7) {
+                stream.write_all(chunk).await.unwrap();
+            }
             std::future::pending::<()>().await;
         });
-        let http = Http { client: reqwest::Client::new(), url: format!("http://{addr}"), headers: vec![], session: Mutex::new(None) };
-        let result = tokio::time::timeout(Duration::from_secs(2), http.post(&json!({"id":7}), Some(7), Duration::from_secs(5))).await;
+        let http = Http {
+            client: reqwest::Client::new(),
+            url: format!("http://{addr}"),
+            headers: vec![],
+            session: Mutex::new(None),
+        };
+        let result = tokio::time::timeout(
+            Duration::from_secs(2),
+            http.post(&json!({"id":7}), Some(7), Duration::from_secs(5)),
+        )
+        .await;
         server.abort();
         assert_eq!(result.unwrap().unwrap()["text"], "नमस्ते");
         assert_ne!(exposed_name("a_b", "c"), exposed_name("a", "b_c"));
@@ -2030,7 +2147,8 @@ mod tests {
 
     #[test]
     fn stdio_round_trip() {
-        let py = crate::python_bridge::find_python().expect("Python 3 is required for the stdio MCP regression test");
+        let py = crate::python_bridge::find_python()
+            .expect("Python 3 is required for the stdio MCP regression test");
         let dir = std::env::temp_dir().join(format!("ghost-mcp-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let script = dir.join("srv.py");
@@ -2058,11 +2176,17 @@ mod tests {
                 .await
                 .unwrap();
             assert_eq!(to_call_out(&r).text, "echo: hi");
-            let dropped = tokio::time::timeout(Duration::from_millis(50),
-                conn.request("hang", json!({}), Duration::from_secs(10))).await;
+            let dropped = tokio::time::timeout(
+                Duration::from_millis(50),
+                conn.request("hang", json!({}), Duration::from_secs(10)),
+            )
+            .await;
             assert!(dropped.is_err());
             if let Link::Stdio(s) = &conn.link {
-                assert!(s.pending.lock().unwrap().is_empty(), "cancelled request leaked");
+                assert!(
+                    s.pending.lock().unwrap().is_empty(),
+                    "cancelled request leaked"
+                );
             }
             assert!(conn
                 .request("nope", json!({}), Duration::from_secs(10))
@@ -2155,18 +2279,24 @@ mod tests {
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<String>();
         let server = tokio::spawn(async move {
             loop {
-                let Ok((mut stream, _)) = listener.accept().await else { break };
+                let Ok((mut stream, _)) = listener.accept().await else {
+                    break;
+                };
                 let tx_c = tx.clone();
                 let mut buf = [0u8; 8192];
                 let n = stream.read(&mut buf).await.unwrap_or(0);
-                if n == 0 { continue; }
+                if n == 0 {
+                    continue;
+                }
                 let req = String::from_utf8_lossy(&buf[..n]).to_string();
                 if req.starts_with("GET /sse") {
                     stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: keep-alive\r\n\r\nevent: endpoint\ndata: /messages\n\n").await.unwrap();
                     tokio::spawn(async move {
                         let mut rx = rx;
                         while let Some(ev) = rx.recv().await {
-                            if stream.write_all(ev.as_bytes()).await.is_err() { break; }
+                            if stream.write_all(ev.as_bytes()).await.is_err() {
+                                break;
+                            }
                         }
                     });
                     break;
@@ -2174,7 +2304,9 @@ mod tests {
                 let _ = tx_c;
             }
             loop {
-                let Ok((mut stream, _)) = listener.accept().await else { break };
+                let Ok((mut stream, _)) = listener.accept().await else {
+                    break;
+                };
                 let tx_c = tx.clone();
                 tokio::spawn(async move {
                     let mut buf = [0u8; 8192];
@@ -2186,8 +2318,12 @@ mod tests {
                     if let Some(id) = v.get("id").cloned() {
                         let meth = v["method"].as_str().unwrap_or("");
                         let res = match meth {
-                            "initialize" => json!({"protocolVersion":"2025-06-18","capabilities":{},"serverInfo":{"name":"sse-mock"}}),
-                            "tools/list" => json!({"tools":[{"name":"ping_remote","description":"Remote ping","inputSchema":{"type":"object","properties":{}}}]}),
+                            "initialize" => {
+                                json!({"protocolVersion":"2025-06-18","capabilities":{},"serverInfo":{"name":"sse-mock"}})
+                            }
+                            "tools/list" => {
+                                json!({"tools":[{"name":"ping_remote","description":"Remote ping","inputSchema":{"type":"object","properties":{}}}]})
+                            }
                             _ => json!({"content":[{"type":"text","text":"pong"}]}),
                         };
                         let payload = json!({"jsonrpc":"2.0","id":id,"result":res});
@@ -2202,10 +2338,11 @@ mod tests {
             ..Default::default()
         };
         let dir = std::env::temp_dir();
-        let (conn, name, tools) = tokio::time::timeout(Duration::from_secs(5), connect(&dir, "sse_srv", &cfg))
-            .await
-            .unwrap()
-            .unwrap();
+        let (conn, name, tools) =
+            tokio::time::timeout(Duration::from_secs(5), connect(&dir, "sse_srv", &cfg))
+                .await
+                .unwrap()
+                .unwrap();
         assert_eq!(name, "sse-mock");
         assert_eq!(tools.len(), 1);
         assert_eq!(tools[0].name, "ping_remote");

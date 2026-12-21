@@ -378,7 +378,11 @@ fn gateway_list() -> i32 {
             p.id,
             p.label,
             gw.model_for(p),
-            if agent::gateway::ready(&dir, p) { "ready" } else { "no key" }
+            if agent::gateway::ready(&dir, p) {
+                "ready"
+            } else {
+                "no key"
+            }
         );
     }
     0
@@ -427,9 +431,12 @@ enum SlashCommand<'a> {
 fn parse_slash(input: &str) -> SlashCommand<'_> {
     fn first_word(text: &str) -> (&str, &str) {
         let text = text.trim();
-        text.split_once(char::is_whitespace).map_or((text, ""), |(word, rest)| (word, rest.trim()))
+        text.split_once(char::is_whitespace)
+            .map_or((text, ""), |(word, rest)| (word, rest.trim()))
     }
-    let Some(rest) = input.trim().strip_prefix('/') else { return SlashCommand::Pass };
+    let Some(rest) = input.trim().strip_prefix('/') else {
+        return SlashCommand::Pass;
+    };
     let (cmd, rest) = first_word(rest);
     let (name, request) = first_word(rest);
     match cmd.to_ascii_lowercase().as_str() {
@@ -464,20 +471,33 @@ fn handle_slash(request: &str) -> Result<String, i32> {
                 eprintln!("Say which model and what to ask it, for example: /model gemini:gemini-flash-latest Summarise this page");
                 return Err(2);
             }
-            let name = agent::gateway::Gateway::load(&dir).map(|gw| gw.full_name(&dir, name)).unwrap_or_else(|_| name.to_owned());
+            let name = agent::gateway::Gateway::load(&dir)
+                .map(|gw| gw.full_name(&dir, name))
+                .unwrap_or_else(|_| name.to_owned());
             std::env::set_var("GHOST_MODEL", name);
             Ok(rest.to_owned())
         }
         SlashCommand::Skill(name, rest) => {
             let all = agent::skills::discover_all(&dir);
             match agent::skills::find(&all, name) {
-                Ok(s) if !rest.is_empty() => Ok(format!("Use the skill \"{}\" for this: {rest}", s.name)),
+                Ok(s) if !rest.is_empty() => {
+                    Ok(format!("Use the skill \"{}\" for this: {rest}", s.name))
+                }
                 Ok(s) => {
-                    eprintln!("Say what to do with it, for example: /skill {} …\n{}", s.name, s.description);
+                    eprintln!(
+                        "Say what to do with it, for example: /skill {} …\n{}",
+                        s.name, s.description
+                    );
                     Err(2)
                 }
                 Err(e) => {
-                    eprintln!("✗ {e:#}. Ghost has: {}", all.iter().map(|s| s.name.as_str()).collect::<Vec<_>>().join(", "));
+                    eprintln!(
+                        "✗ {e:#}. Ghost has: {}",
+                        all.iter()
+                            .map(|s| s.name.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    );
                     Err(2)
                 }
             }
@@ -530,7 +550,11 @@ fn ask(request: &str, flow: Option<String>, screenshot: Option<String>) -> i32 {
     if let Err(e) = rt.block_on(agent::mcp::manager().sync_ready()) {
         eprintln!("MCP discovery warning: {e:#}");
     }
-    let opts = TurnOptions { screenshot, workflow: flow, ..TurnOptions::default() };
+    let opts = TurnOptions {
+        screenshot,
+        workflow: flow,
+        ..TurnOptions::default()
+    };
     match rt.run_blocking(&request, cfg, opts) {
         Ok(answer) => {
             println!("✓ {answer}");
@@ -684,7 +708,11 @@ fn selftest() -> i32 {
     };
     let cfg = Config::load().unwrap_or_default();
     match agent::provider::select(&cfg) {
-        Ok(p) => println!("Model provider for real requests: {} · {}", p.name(), p.model()),
+        Ok(p) => println!(
+            "Model provider for real requests: {} · {}",
+            p.name(),
+            p.model()
+        ),
         Err(e) => println!("Model provider for real requests: none ({e})"),
     }
     println!("Running offline end-to-end checks (no network, no API key needed)\n");

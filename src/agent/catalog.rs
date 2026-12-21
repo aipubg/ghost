@@ -12,12 +12,35 @@ pub const MAX_ACTIVE: usize = 120;
 // the rest is one `search_tools` call away (and exact names auto-activate). What only some
 // requests need (a GitHub install, a new skill) comes with the words that ask for it.
 const CORE: &[&str] = &[
-    "read_file", "write_file", "list_dir", "read_lines", "search_files", "replace_text",
-    "edit_lines", "run_shell", "fetch_url", "web_search", "recall", "remember",
-    "activate_skill", "read_skill_file", "ask_user_choice", "ask_user",
-    "browser_navigate", "browser_snapshot", "browser_action", "browser_text",
-    "desktop", "open", "app_launch", "focus_window", "list_windows", "see_screen",
-    "schedule_task", "create_artifact", "spawn_agents",
+    "read_file",
+    "write_file",
+    "list_dir",
+    "read_lines",
+    "search_files",
+    "replace_text",
+    "edit_lines",
+    "run_shell",
+    "fetch_url",
+    "web_search",
+    "recall",
+    "remember",
+    "activate_skill",
+    "read_skill_file",
+    "ask_user_choice",
+    "ask_user",
+    "browser_navigate",
+    "browser_snapshot",
+    "browser_action",
+    "browser_text",
+    "desktop",
+    "open",
+    "app_launch",
+    "focus_window",
+    "list_windows",
+    "see_screen",
+    "schedule_task",
+    "create_artifact",
+    "spawn_agents",
 ];
 /// CORE and what fits the first request best make this many.
 const INITIAL_CAP: usize = 38;
@@ -32,7 +55,9 @@ pub fn search_spec() -> ToolSpec {
 
 fn stem(word: &str) -> String {
     let w = word.to_lowercase();
-    for suffix in ["tions", "tion", "ments", "ment", "ing", "ers", "ies", "ied", "es", "ed", "s"] {
+    for suffix in [
+        "tions", "tion", "ments", "ment", "ing", "ers", "ies", "ied", "es", "ed", "s",
+    ] {
         if w.len() > suffix.len() + 3 && w.ends_with(suffix) {
             return w[..w.len() - suffix.len()].to_owned();
         }
@@ -42,23 +67,44 @@ fn stem(word: &str) -> String {
 
 fn expand_synonyms(term: &str) -> &'static [&'static str] {
     match term {
-        "shell" | "terminal" | "bash" | "cmd" | "powershell" | "pty" => &["shell", "pty", "terminal", "command"],
-        "browser" | "web" | "webpage" | "site" | "chrome" | "edge" => &["browser", "web", "fetch", "url", "tab"],
-        "app" | "application" | "program" | "window" => &["app", "window", "open", "launch", "close"],
+        "shell" | "terminal" | "bash" | "cmd" | "powershell" | "pty" => {
+            &["shell", "pty", "terminal", "command"]
+        }
+        "browser" | "web" | "webpage" | "site" | "chrome" | "edge" => {
+            &["browser", "web", "fetch", "url", "tab"]
+        }
+        "app" | "application" | "program" | "window" => {
+            &["app", "window", "open", "launch", "close"]
+        }
         "open" | "start" | "launch" | "run" => &["open", "launch", "start", "spawn"],
-        "close" | "kill" | "stop" | "terminate" | "quit" | "exit" => &["close", "stop", "kill", "cancel", "cleanup"],
-        "file" | "files" | "folder" | "dir" | "directory" => &["file", "dir", "lines", "search", "edit", "replace"],
-        "memory" | "remember" | "recall" | "fact" | "facts" => &["memory", "recall", "remember", "mem", "know"],
-        "task" | "tasks" | "cron" | "schedule" | "background" | "job" => &["task", "schedule", "cron", "watch", "autopilot"],
+        "close" | "kill" | "stop" | "terminate" | "quit" | "exit" => {
+            &["close", "stop", "kill", "cancel", "cleanup"]
+        }
+        "file" | "files" | "folder" | "dir" | "directory" => {
+            &["file", "dir", "lines", "search", "edit", "replace"]
+        }
+        "memory" | "remember" | "recall" | "fact" | "facts" => {
+            &["memory", "recall", "remember", "mem", "know"]
+        }
+        "task" | "tasks" | "cron" | "schedule" | "background" | "job" => {
+            &["task", "schedule", "cron", "watch", "autopilot"]
+        }
         "mcp" | "server" | "external" | "plugin" => &["mcp", "resource", "prompt"],
-        "skill" | "skills" | "github" | "repo" | "repository" | "setup" | "install" => &["skill", "github", "install", "create", "update", "activate"],
+        "skill" | "skills" | "github" | "repo" | "repository" | "setup" | "install" => {
+            &["skill", "github", "install", "create", "update", "activate"]
+        }
         "volume" | "audio" | "sound" | "mute" | "speaker" => &["volume", "audio", "media", "sound"],
-        "whatsapp" | "store" | "spotify" | "youtube" => &["app", "open", "launch", "browser", "desktop"],
-        "agent" | "agents" | "subagent" | "subagents" | "parallel" | "swarm" | "offline" | "security" => &["spawn", "agents", "team", "agent", "memory"],
+        "whatsapp" | "store" | "spotify" | "youtube" => {
+            &["app", "open", "launch", "browser", "desktop"]
+        }
+        "agent" | "agents" | "subagent" | "subagents" | "parallel" | "swarm" | "offline"
+        | "security" => &["spawn", "agents", "team", "agent", "memory"],
         "remind" | "reminder" | "alarm" => &["schedule"],
         "delete" | "remove" | "erase" => &["recycle", "forget", "cancel"],
         "rename" => &["move"],
-        "picture" | "pictures" | "photo" | "photos" | "image" => &["screenshot", "capture", "image"],
+        "picture" | "pictures" | "photo" | "photos" | "image" => {
+            &["screenshot", "capture", "image"]
+        }
         "price" | "prices" => &["watch", "monitor"],
         "music" | "song" | "songs" => &["media", "volume"],
         _ => &[],
@@ -76,8 +122,14 @@ const SAID: &[(&str, &str)] = &[
     ("gaana gana gaane गाना गाने गीत", "media music play"),
     ("likho likh likhna लिखो लिख लिखना", "write"),
     ("padho padh padhna पढो पढ पढना", "read"),
-    ("dhundho dhundo dhoondho dhoondo khojo ढूंढो ढूंढ ढूंढना खोजो खोज खोजना", "search find"),
-    ("delete hatao hata mitao हटाओ हटा हटाना मिटाओ मिटा डिलीट", "delete recycle"),
+    (
+        "dhundho dhundo dhoondho dhoondo khojo ढूंढो ढूंढ ढूंढना खोजो खोज खोजना",
+        "search find",
+    ),
+    (
+        "delete hatao hata mitao हटाओ हटा हटाना मिटाओ मिटा डिलीट",
+        "delete recycle",
+    ),
     ("bhejo bhej bhejna भेजो भेज भेजना", "send message"),
     ("मेल ईमेल", "email gmail"),
     ("sandesh मैसेज संदेश", "message send"),
@@ -100,7 +152,10 @@ const SAID: &[(&str, &str)] = &[
     ("कॉपी", "copy"),
     ("क्लिपबोर्ड", "clipboard"),
     ("ram cpu battery processor बैटरी रैम", "system monitor"),
-    ("slow hang dheema dhima धीमा स्लो हैंग", "system monitor process cleanup"),
+    (
+        "slow hang dheema dhima धीमा स्लो हैंग",
+        "system monitor process cleanup",
+    ),
     ("banao bana banana banaye बनाओ बना बनाना", "create make"),
     ("badi bada bade बडी बडा बडे", "largest"),
     ("chhoti chhota chhote choti chota छोटी छोटा छोटे", "minimize"),
@@ -135,7 +190,10 @@ fn tool_words(request: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for w in super::text::keywords(request) {
         let p = plain(&w);
-        match SAID.iter().find(|(forms, _)| forms.split(' ').any(|f| f == p)) {
+        match SAID
+            .iter()
+            .find(|(forms, _)| forms.split(' ').any(|f| f == p))
+        {
             Some((_, words)) => out.extend(words.split(' ').map(str::to_owned)),
             None => out.push(w),
         }
@@ -180,7 +238,11 @@ fn tool_doc_tokens(tool: &ToolSpec) -> (Vec<String>, Vec<String>, Vec<String>) {
     let name_toks = split_identifier_tokens(raw_name);
     let desc_toks = split_identifier_tokens(&tool.description);
     let mut prop_toks = Vec::new();
-    if let Some(props) = tool.input_schema.get("properties").and_then(Value::as_object) {
+    if let Some(props) = tool
+        .input_schema
+        .get("properties")
+        .and_then(Value::as_object)
+    {
         for (k, v) in props {
             prop_toks.extend(split_identifier_tokens(k));
             if let Some(d) = v.get("description").and_then(Value::as_str) {
@@ -233,7 +295,10 @@ fn ranked_with_priors<'a>(
             let name_lc = tool.name.to_lowercase();
             let desc_lc = tool.description.to_lowercase();
             if name_lc == q_lower {
-                let prior = priors.and_then(|p| p.get(&tool.name)).copied().unwrap_or(0.0);
+                let prior = priors
+                    .and_then(|p| p.get(&tool.name))
+                    .copied()
+                    .unwrap_or(0.0);
                 return Some((1000.0 + prior * 20.0, tool));
             }
 
@@ -305,7 +370,9 @@ fn ranked<'a>(all: &'a [ToolSpec], query: &str) -> Vec<&'a ToolSpec> {
 /// The tools that fit what was said, best first. Ghost's inner workings (`ghost_…`) come after
 /// the tools for the user's own things: their long descriptions have a word of everything.
 pub fn fitting<'a>(all: &'a [ToolSpec], said: &str) -> Vec<&'a ToolSpec> {
-    let (inner, own): (Vec<_>, Vec<_>) = ranked_with_priors(all, said, None).into_iter().partition(|t| t.name.starts_with("ghost_"));
+    let (inner, own): (Vec<_>, Vec<_>) = ranked_with_priors(all, said, None)
+        .into_iter()
+        .partition(|t| t.name.starts_with("ghost_"));
     own.into_iter().chain(inner).collect()
 }
 
@@ -361,26 +428,66 @@ pub fn initial_with_priors(
 }
 
 /// What every worker of the orchestrator starts with.
-const WORKER_CORE: &[&str] = &["read_file", "read_lines", "list_dir", "search_files", "web_search", "fetch_url"];
+const WORKER_CORE: &[&str] = &[
+    "read_file",
+    "read_lines",
+    "list_dir",
+    "search_files",
+    "web_search",
+    "fetch_url",
+];
 /// A worker that may act: commands, files and the browser.
 const WORKER_ACTS: &[&str] = &[
-    "run_shell", "run_python", "write_file", "replace_text", "browser_navigate", "browser_snapshot", "browser_action",
-    "browser_text", "see_screen", "activate_skill",
+    "run_shell",
+    "run_python",
+    "write_file",
+    "replace_text",
+    "browser_navigate",
+    "browser_snapshot",
+    "browser_action",
+    "browser_text",
+    "see_screen",
+    "activate_skill",
 ];
 /// Only when the job is about the desktop: these schemas are the largest there are.
-const WORKER_DESKTOP: &[&str] = &["desktop", "app_launch", "focus_window", "list_windows", "open"];
+const WORKER_DESKTOP: &[&str] = &[
+    "desktop",
+    "app_launch",
+    "focus_window",
+    "list_windows",
+    "open",
+];
 
 /// The tools a worker starts with. Few on purpose: a small model picks the right one out of
 /// twenty far more often than out of fifty, and every schema is paid for in every call.
 /// The rest stay reachable by name or through `search_tools`.
-pub fn for_worker(all: &[ToolSpec], task: &str, priors: Option<&HashMap<String, f64>>, may_act: bool) -> Vec<ToolSpec> {
+pub fn for_worker(
+    all: &[ToolSpec],
+    task: &str,
+    priors: Option<&HashMap<String, f64>>,
+    may_act: bool,
+) -> Vec<ToolSpec> {
     if all.is_empty() {
         return vec![];
     }
     let words = split_identifier_tokens(&task.to_lowercase());
-    let desktop = ["app", "apps", "application", "desktop", "window", "screen", "mouse", "keyboard", "launch", "notepad", "excel", "taskbar", "dialog"]
-        .iter()
-        .any(|w| words.iter().any(|x| x == w));
+    let desktop = [
+        "app",
+        "apps",
+        "application",
+        "desktop",
+        "window",
+        "screen",
+        "mouse",
+        "keyboard",
+        "launch",
+        "notepad",
+        "excel",
+        "taskbar",
+        "dialog",
+    ]
+    .iter()
+    .any(|w| words.iter().any(|x| x == w));
     let mut names: Vec<&str> = WORKER_CORE.to_vec();
     if may_act {
         names.extend(WORKER_ACTS);
@@ -396,16 +503,32 @@ pub fn for_worker(all: &[ToolSpec], task: &str, priors: Option<&HashMap<String, 
     }
     // Things only a conversation with the user needs.
     const NOT_FOR_WORKERS: &[&str] = &[
-        "spawn_agents", "schedule_task", "list_tasks", "cancel_task", "ask_user", "ask_user_choice", "create_artifact",
-        "update_artifact", "skill_create", "skill_update", "ghost_install_github", "remember", "forget", "team_run",
-        "orchestration_resume", "autopilot_start", "desktop_notification",
+        "spawn_agents",
+        "schedule_task",
+        "list_tasks",
+        "cancel_task",
+        "ask_user",
+        "ask_user_choice",
+        "create_artifact",
+        "update_artifact",
+        "skill_create",
+        "skill_update",
+        "ghost_install_github",
+        "remember",
+        "forget",
+        "team_run",
+        "orchestration_resume",
+        "autopilot_start",
+        "desktop_notification",
     ];
     let room = out.len() + if may_act { 6 } else { 5 };
     for tool in ranked_with_priors(all, task, priors) {
         if out.len() >= room {
             break;
         }
-        if !NOT_FOR_WORKERS.contains(&tool.name.as_str()) && !out.iter().any(|t| t.name == tool.name) {
+        if !NOT_FOR_WORKERS.contains(&tool.name.as_str())
+            && !out.iter().any(|t| t.name == tool.name)
+        {
             out.push(tool.clone());
         }
     }
@@ -427,7 +550,10 @@ pub fn activate_with_priors(
         .as_str()
         .filter(|q| !q.trim().is_empty())
         .ok_or_else(|| anyhow::anyhow!("query must be a non-empty string"))?;
-    let found: Vec<_> = ranked_with_priors(all, query, priors).into_iter().take(10).collect();
+    let found: Vec<_> = ranked_with_priors(all, query, priors)
+        .into_iter()
+        .take(10)
+        .collect();
     if found.is_empty() {
         return Ok("No matching registered tools. Try a broader capability keyword or exact tool name. External MCP services must be configured and connected first.".into());
     }
@@ -439,7 +565,11 @@ pub fn activate_with_priors(
         if active.len() >= MAX_ACTIVE {
             let index = active
                 .iter()
-                .position(|t| t.name != SEARCH && !CORE.contains(&t.name.as_str()) && !names.contains(&t.name.as_str()))
+                .position(|t| {
+                    t.name != SEARCH
+                        && !CORE.contains(&t.name.as_str())
+                        && !names.contains(&t.name.as_str())
+                })
                 .ok_or_else(|| anyhow::anyhow!("Active tool capacity reached"))?;
             active.remove(index);
         }
@@ -485,8 +615,9 @@ pub fn normalize_tool_name(raw: &str) -> String {
     }
     match out.as_str() {
         // Clicking, typing and keys in other apps: one tool, `desktop`.
-        "press_key" | "key_press" | "hotkey" | "keyboard_shortcut" | "type" | "type_text" | "input_text" | "click" | "click_at"
-        | "left_click" | "desktop_click" | "desktop_invoke" | "uia_action" | "find_element" | "uia_find" | "read_window"
+        "press_key" | "key_press" | "hotkey" | "keyboard_shortcut" | "type" | "type_text"
+        | "input_text" | "click" | "click_at" | "left_click" | "desktop_click"
+        | "desktop_invoke" | "uia_action" | "find_element" | "uia_find" | "read_window"
         | "ui_tree" => "desktop".into(),
         "open_app" | "launch_app" | "start_app" | "run_app" => "app_launch".into(),
         "close_app" | "kill_app" | "quit_app" => "app_close".into(),
@@ -498,23 +629,43 @@ pub fn normalize_tool_name(raw: &str) -> String {
         "pty" => "pty_terminal".into(),
         "skill_view" => "read_skill_file".into(),
         // What other programs call these.
-        "read" | "cat" | "view_file" | "open_file" | "file_read" | "read_document" | "read_pdf" => "read_file".into(),
-        "write" | "create_file" | "save_file" | "file_write" | "create_document" => "write_file".into(),
-        "edit_file" | "str_replace" | "str_replace_editor" | "replace_in_file" | "edit" => "replace_text".into(),
+        "read" | "cat" | "view_file" | "open_file" | "file_read" | "read_document" | "read_pdf" => {
+            "read_file".into()
+        }
+        "write" | "create_file" | "save_file" | "file_write" | "create_document" => {
+            "write_file".into()
+        }
+        "edit_file" | "str_replace" | "str_replace_editor" | "replace_in_file" | "edit" => {
+            "replace_text".into()
+        }
         "ls" | "list_files" | "list_directory" | "list_folder" | "dir" => "list_dir".into(),
-        "grep" | "search_in_files" | "find_in_files" | "find_files" | "find_file" | "glob" | "file_search" => "search_files".into(),
+        "grep" | "search_in_files" | "find_in_files" | "find_files" | "find_file" | "glob"
+        | "file_search" => "search_files".into(),
         "delete_file" | "remove_file" | "delete_path" | "rm" => "recycle_path".into(),
         "mkdir" | "create_folder" | "create_directory" => "make_folder".into(),
         "rename" | "rename_file" | "move_file" | "mv" => "move_path".into(),
         "copy_file" | "cp" => "copy_path".into(),
         // `terminal(command=…)` runs one command, as in Hermes and OpenHands; a PTY session is `pty`.
-        "bash" | "shell" | "powershell" | "cmd" | "exec" | "execute_command" | "run_command" | "execute_shell" | "terminal" => "run_shell".into(),
-        "python" | "run_code" | "execute_python" | "python_runner" | "code_interpreter" | "execute_code" => "run_python".into(),
-        "search" | "websearch" | "search_web" | "google" | "google_search" | "internet_search" => "web_search".into(),
-        "fetch" | "web_fetch" | "fetch_page" | "read_url" | "get_page" | "visit_page" | "http_get" | "web_extract" => "fetch_url".into(),
+        "bash" | "shell" | "powershell" | "cmd" | "exec" | "execute_command" | "run_command"
+        | "execute_shell" | "terminal" => "run_shell".into(),
+        "python" | "run_code" | "execute_python" | "python_runner" | "code_interpreter"
+        | "execute_code" => "run_python".into(),
+        "search" | "websearch" | "search_web" | "google" | "google_search" | "internet_search" => {
+            "web_search".into()
+        }
+        "fetch" | "web_fetch" | "fetch_page" | "read_url" | "get_page" | "visit_page"
+        | "http_get" | "web_extract" => "fetch_url".into(),
         "snapshot" | "page_snapshot" | "browser_get_snapshot" => "browser_snapshot".into(),
-        "browser_press" | "browser_press_key" | "browser_select" | "browser_select_option" | "browser_scroll" | "browser_hover" | "browser_check" | "browser_double_click"
-        | "browser_dblclick" | "browser_type_text" => "browser_action".into(),
+        "browser_press"
+        | "browser_press_key"
+        | "browser_select"
+        | "browser_select_option"
+        | "browser_scroll"
+        | "browser_hover"
+        | "browser_check"
+        | "browser_double_click"
+        | "browser_dblclick"
+        | "browser_type_text" => "browser_action".into(),
         "browser_goto" | "browser_go_to" | "browser_visit" => "browser_navigate".into(),
         _ => out,
     }
@@ -532,14 +683,20 @@ pub fn resolve_and_activate(
         return Ok(t.clone());
     }
     let norm = normalize_tool_name(raw_name);
-    if let Some(t) = active.iter().find(|t| t.name == norm || t.name.eq_ignore_ascii_case(raw_name.trim())) {
+    if let Some(t) = active
+        .iter()
+        .find(|t| t.name == norm || t.name.eq_ignore_ascii_case(raw_name.trim()))
+    {
         return Ok(t.clone());
     }
     // Auto-activate from full registered catalog (`all`) if it exists and is permitted.
     let found = all
         .iter()
         .find(|t| t.name == raw_name)
-        .or_else(|| all.iter().find(|t| t.name == norm || t.name.eq_ignore_ascii_case(raw_name.trim())))
+        .or_else(|| {
+            all.iter()
+                .find(|t| t.name == norm || t.name.eq_ignore_ascii_case(raw_name.trim()))
+        })
         .cloned();
     if let Some(tool) = found {
         if !active.iter().any(|t| t.name == tool.name) {
@@ -576,14 +733,36 @@ pub fn resolve_and_activate(
 
 /// What a tool takes, in one line.
 fn takes(tool: &ToolSpec) -> String {
-    let Some(props) = tool.input_schema["properties"].as_object().filter(|p| !p.is_empty()) else { return "nothing".into() };
-    let required: Vec<&str> = tool.input_schema["required"].as_array().map(|r| r.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+    let Some(props) = tool.input_schema["properties"]
+        .as_object()
+        .filter(|p| !p.is_empty())
+    else {
+        return "nothing".into();
+    };
+    let required: Vec<&str> = tool.input_schema["required"]
+        .as_array()
+        .map(|r| r.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
     let mut names: Vec<String> = props
         .iter()
         .map(|(k, v)| {
-            let options: Vec<&str> = v["enum"].as_array().map(|e| e.iter().filter_map(Value::as_str).take(14).collect()).unwrap_or_default();
-            let what = if options.is_empty() { v["type"].as_str().unwrap_or("any").to_owned() } else { options.join("/") };
-            format!("{k}{} ({what})", if required.contains(&k.as_str()) { "*" } else { "" })
+            let options: Vec<&str> = v["enum"]
+                .as_array()
+                .map(|e| e.iter().filter_map(Value::as_str).take(14).collect())
+                .unwrap_or_default();
+            let what = if options.is_empty() {
+                v["type"].as_str().unwrap_or("any").to_owned()
+            } else {
+                options.join("/")
+            };
+            format!(
+                "{k}{} ({what})",
+                if required.contains(&k.as_str()) {
+                    "*"
+                } else {
+                    ""
+                }
+            )
         })
         .collect();
     names.sort_by_key(|n| !n.contains('*'));
@@ -592,28 +771,59 @@ fn takes(tool: &ToolSpec) -> String {
 
 /// Arguments a tool does not know. They change nothing, and a model that is not told believes they did.
 pub fn unknown_arguments(tool: &ToolSpec, input: &Value) -> Option<String> {
-    let props = tool.input_schema["properties"].as_object().filter(|p| !p.is_empty())?;
-    let odd: Vec<&str> = input.as_object()?.keys().map(String::as_str).filter(|k| !props.contains_key(*k)).collect();
-    if odd.is_empty() || tool.name.starts_with("mcp_") || tool.input_schema["additionalProperties"] == true {
+    let props = tool.input_schema["properties"]
+        .as_object()
+        .filter(|p| !p.is_empty())?;
+    let odd: Vec<&str> = input
+        .as_object()?
+        .keys()
+        .map(String::as_str)
+        .filter(|k| !props.contains_key(*k))
+        .collect();
+    if odd.is_empty()
+        || tool.name.starts_with("mcp_")
+        || tool.input_schema["additionalProperties"] == true
+    {
         return None;
     }
-    Some(format!("Note: `{}` does not know {}; it was ignored. It takes: {}.", tool.name, odd.iter().map(|k| format!("`{k}`")).collect::<Vec<_>>().join(", "), takes(tool)))
+    Some(format!(
+        "Note: `{}` does not know {}; it was ignored. It takes: {}.",
+        tool.name,
+        odd.iter()
+            .map(|k| format!("`{k}`"))
+            .collect::<Vec<_>>()
+            .join(", "),
+        takes(tool)
+    ))
 }
 
 /// The tool and arguments meant by a call that does not go through a conversation of its own
 /// (Gemini Live). `one_for_many`: the arguments come from a schema shared by several tools, so
 /// what this one does not take is left out instead of refused.
-pub fn call_for(all: &[ToolSpec], said: &str, args: Value, one_for_many: bool) -> std::result::Result<(String, Value), String> {
+pub fn call_for(
+    all: &[ToolSpec],
+    said: &str,
+    args: Value,
+    one_for_many: bool,
+) -> std::result::Result<(String, Value), String> {
     let mut active = Vec::new();
     let spec = resolve_and_activate(all, &mut active, said)?;
     let args = implied_arguments(said, &spec.name, args);
     let mut args = coerce_arguments(&spec.input_schema, &args);
-    if let (true, Some(map), Some(props)) = (one_for_many, args.as_object_mut(), spec.input_schema["properties"].as_object()) {
+    if let (true, Some(map), Some(props)) = (
+        one_for_many,
+        args.as_object_mut(),
+        spec.input_schema["properties"].as_object(),
+    ) {
         map.retain(|k, _| props.contains_key(k));
     }
     match validate(&spec.input_schema, &args) {
         Ok(()) => Ok((spec.name.clone(), args)),
-        Err(e) => Err(format!("Invalid arguments for {}: {e}. Nothing was executed. It takes (* = needed): {}.", spec.name, takes(&spec))),
+        Err(e) => Err(format!(
+            "Invalid arguments for {}: {e}. Nothing was executed. It takes (* = needed): {}.",
+            spec.name,
+            takes(&spec)
+        )),
     }
 }
 
@@ -622,7 +832,14 @@ pub fn lookup(all: &[ToolSpec], query: &str) -> String {
     let found: Vec<String> = ranked(all, query)
         .into_iter()
         .take(7)
-        .map(|t| format!("{}: {} Takes (* = needed): {}.", t.name, super::text::preview(&t.description, 170), takes(t)))
+        .map(|t| {
+            format!(
+                "{}: {} Takes (* = needed): {}.",
+                t.name,
+                super::text::preview(&t.description, 170),
+                takes(t)
+            )
+        })
         .collect();
     if found.is_empty() {
         return "No tool for that. Say it in other words, in English.".into();
@@ -658,20 +875,80 @@ pub fn coerce_arguments(schema: &Value, input: &Value) -> Value {
         if let Some(props) = schema.get("properties").and_then(Value::as_object) {
             let aliases: &[(&str, &[&str])] = &[
                 ("kind", &["action", "operation"]),
-                ("ref", &["element", "target", "target_id", "element_id", "ref_id"]),
+                (
+                    "ref",
+                    &["element", "target", "target_id", "element_id", "ref_id"],
+                ),
                 ("key", &["key_combination", "hotkey", "combo"]),
-                ("query", &["title", "app_name", "window_name", "app", "window", "q", "search", "search_query", "keywords"]),
+                (
+                    "query",
+                    &[
+                        "title",
+                        "app_name",
+                        "window_name",
+                        "app",
+                        "window",
+                        "q",
+                        "search",
+                        "search_query",
+                        "keywords",
+                    ],
+                ),
                 ("keys", &["key"]),
                 ("input", &["command", "data"]),
                 ("index", &["element_index", "element_id", "id"]),
                 ("text", &["value", "message"]),
-                ("path", &["file_path", "filepath", "file", "filename", "file_name", "folder", "directory", "dir", "folder_path", "directory_path"]),
+                (
+                    "path",
+                    &[
+                        "file_path",
+                        "filepath",
+                        "file",
+                        "filename",
+                        "file_name",
+                        "folder",
+                        "directory",
+                        "dir",
+                        "folder_path",
+                        "directory_path",
+                    ],
+                ),
                 ("from", &["source", "src", "from_path", "source_path"]),
-                ("to", &["destination", "dest", "dst", "to_path", "destination_path", "target_path", "new_path"]),
-                ("content", &["contents", "file_content", "file_text", "body", "text", "data"]),
-                ("find", &["old", "old_text", "old_string", "old_str", "search"]),
-                ("replace", &["new", "new_text", "new_string", "new_str", "replacement"]),
-                ("replacement", &["new", "new_text", "new_string", "content", "text"]),
+                (
+                    "to",
+                    &[
+                        "destination",
+                        "dest",
+                        "dst",
+                        "to_path",
+                        "destination_path",
+                        "target_path",
+                        "new_path",
+                    ],
+                ),
+                (
+                    "content",
+                    &[
+                        "contents",
+                        "file_content",
+                        "file_text",
+                        "body",
+                        "text",
+                        "data",
+                    ],
+                ),
+                (
+                    "find",
+                    &["old", "old_text", "old_string", "old_str", "search"],
+                ),
+                (
+                    "replace",
+                    &["new", "new_text", "new_string", "new_str", "replacement"],
+                ),
+                (
+                    "replacement",
+                    &["new", "new_text", "new_string", "content", "text"],
+                ),
                 ("start", &["start_line", "line", "line_number", "from_line"]),
                 ("end", &["end_line", "to_line"]),
                 ("command", &["cmd", "script", "code"]),
@@ -701,11 +978,21 @@ pub fn coerce_arguments(schema: &Value, input: &Value) -> Value {
         }
     }
     // "scroll_down" is scroll, downwards.
-    if let (Some(props), Some(map)) = (schema.get("properties").and_then(Value::as_object), val.as_object_mut()) {
+    if let (Some(props), Some(map)) = (
+        schema.get("properties").and_then(Value::as_object),
+        val.as_object_mut(),
+    ) {
         for key in ["kind", "action"] {
             let options = props.get(key).and_then(|p| p["enum"].as_array());
-            let said = map.get(key).and_then(Value::as_str).map(squeezed).unwrap_or_default();
-            let way = said.strip_prefix("scroll").filter(|w| matches!(*w, "down" | "up" | "left" | "right" | "top" | "bottom")).map(str::to_owned);
+            let said = map
+                .get(key)
+                .and_then(Value::as_str)
+                .map(squeezed)
+                .unwrap_or_default();
+            let way = said
+                .strip_prefix("scroll")
+                .filter(|w| matches!(*w, "down" | "up" | "left" | "right" | "top" | "bottom"))
+                .map(str::to_owned);
             if let (Some(options), Some(way)) = (options, way) {
                 if props.contains_key("direction") && options.contains(&json!("scroll")) {
                     map.insert(key.into(), json!("scroll"));
@@ -724,12 +1011,32 @@ pub fn implied_arguments(said: &str, tool: &str, mut input: Value) -> Value {
             "browser_action" => said.to_lowercase(),
             other => other.to_owned(),
         };
-        let kind = ["dblclick", "double_click", "click", "hover", "fill", "type", "press", "select", "uncheck", "check", "focus", "scroll"]
-            .into_iter()
-            .find(|k| squeezed(&kind).contains(&squeezed(k)));
+        let kind = [
+            "dblclick",
+            "double_click",
+            "click",
+            "hover",
+            "fill",
+            "type",
+            "press",
+            "select",
+            "uncheck",
+            "check",
+            "focus",
+            "scroll",
+        ]
+        .into_iter()
+        .find(|k| squeezed(&kind).contains(&squeezed(k)));
         if let (Some(kind), Some(map)) = (kind, input.as_object_mut()) {
             if !map.contains_key("kind") && !map.contains_key("action") {
-                map.insert("kind".into(), json!(if kind == "double_click" { "dblclick" } else { kind }));
+                map.insert(
+                    "kind".into(),
+                    json!(if kind == "double_click" {
+                        "dblclick"
+                    } else {
+                        kind
+                    }),
+                );
             }
         }
     }
@@ -737,13 +1044,21 @@ pub fn implied_arguments(said: &str, tool: &str, mut input: Value) -> Value {
 }
 
 fn squeezed(s: &str) -> String {
-    s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+    s.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
 }
 
 /// The allowed value a model meant: other case, other separators, or another usual word for it.
 fn closest_option(options: &[Value], said: &str) -> Option<Value> {
     let word = squeezed(said);
-    let by = |w: &str| options.iter().find(|o| o.as_str().is_some_and(|o| squeezed(o) == w)).cloned();
+    let by = |w: &str| {
+        options
+            .iter()
+            .find(|o| o.as_str().is_some_and(|o| squeezed(o) == w))
+            .cloned()
+    };
     by(&word).or_else(|| {
         let meant = match word.as_str() {
             "doubleclick" => "dblclick",
@@ -780,8 +1095,13 @@ fn list_from(key: &str, said: &str, items: Option<&Value>) -> Value {
         said.lines().collect()
     } else if said.contains(',')
         && !said.contains(['{', '(', '['])
-        && !matches!(key, "args" | "milestones" | "options" | "steps" | "details" | "order")
-        && said.split(',').all(|p| p.trim().chars().count() <= 60 && p.split_whitespace().count() <= 4)
+        && !matches!(
+            key,
+            "args" | "milestones" | "options" | "steps" | "details" | "order"
+        )
+        && said
+            .split(',')
+            .all(|p| p.trim().chars().count() <= 60 && p.split_whitespace().count() <= 4)
     {
         said.split(',').collect()
     } else {
@@ -834,7 +1154,11 @@ fn coerce_named(key: &str, schema: &Value, value: Value) -> Value {
             if let Ok(n) = trimmed.parse::<i64>() {
                 return json!(n);
             }
-            if let Some(n) = trimmed.parse::<f64>().ok().filter(|n| n.fract() == 0.0 && n.abs() < 9e15) {
+            if let Some(n) = trimmed
+                .parse::<f64>()
+                .ok()
+                .filter(|n| n.fract() == 0.0 && n.abs() < 9e15)
+            {
                 return json!(n as i64);
             }
         }
@@ -845,10 +1169,14 @@ fn coerce_named(key: &str, schema: &Value, value: Value) -> Value {
                 }
             }
         }
-        if schema_accepts(schema, "null") && !schema_accepts(schema, "string") && trimmed == "null" {
+        if schema_accepts(schema, "null") && !schema_accepts(schema, "string") && trimmed == "null"
+        {
             return Value::Null;
         }
-        if schema_accepts(schema, "array") && !schema_accepts(schema, "string") && !trimmed.is_empty() {
+        if schema_accepts(schema, "array")
+            && !schema_accepts(schema, "string")
+            && !trimmed.is_empty()
+        {
             return list_from(key, trimmed, schema.get("items"));
         }
         if let Some(options) = schema["enum"].as_array() {
@@ -864,17 +1192,40 @@ fn coerce_named(key: &str, schema: &Value, value: Value) -> Value {
     // A number, a list or an object where words are wanted: the words for it.
     if schema_accepts(schema, "string") {
         match &value {
-            Value::Number(n) if !schema_accepts(schema, "number") && !schema_accepts(schema, "integer") => return Value::String(n.to_string()),
-            Value::Bool(b) if !schema_accepts(schema, "boolean") => return Value::String(b.to_string()),
+            Value::Number(n)
+                if !schema_accepts(schema, "number") && !schema_accepts(schema, "integer") =>
+            {
+                return Value::String(n.to_string())
+            }
+            Value::Bool(b) if !schema_accepts(schema, "boolean") => {
+                return Value::String(b.to_string())
+            }
             Value::Array(a) if !schema_accepts(schema, "array") => {
                 if a.iter().all(Value::is_string) {
                     let parts: Vec<&str> = a.iter().filter_map(Value::as_str).collect();
-                    let between = if matches!(key, "content" | "text" | "command" | "code" | "body" | "replacement" | "find" | "replace" | "value") { "\n" } else { " " };
+                    let between = if matches!(
+                        key,
+                        "content"
+                            | "text"
+                            | "command"
+                            | "code"
+                            | "body"
+                            | "replacement"
+                            | "find"
+                            | "replace"
+                            | "value"
+                    ) {
+                        "\n"
+                    } else {
+                        " "
+                    };
                     return Value::String(parts.join(between));
                 }
                 return Value::String(serde_json::to_string_pretty(&value).unwrap_or_default());
             }
-            Value::Object(_) if !schema_accepts(schema, "object") => return Value::String(serde_json::to_string_pretty(&value).unwrap_or_default()),
+            Value::Object(_) if !schema_accepts(schema, "object") => {
+                return Value::String(serde_json::to_string_pretty(&value).unwrap_or_default())
+            }
             _ => {}
         }
     }
@@ -884,7 +1235,10 @@ fn coerce_named(key: &str, schema: &Value, value: Value) -> Value {
                 return json!(v as i64);
             }
         }
-        if schema_accepts(schema, "boolean") && !schema_accepts(schema, "integer") && !schema_accepts(schema, "number") {
+        if schema_accepts(schema, "boolean")
+            && !schema_accepts(schema, "integer")
+            && !schema_accepts(schema, "number")
+        {
             match n.as_i64() {
                 Some(0) => return Value::Bool(false),
                 Some(1) => return Value::Bool(true),
@@ -896,8 +1250,19 @@ fn coerce_named(key: &str, schema: &Value, value: Value) -> Value {
         Value::Object(mut map) => {
             if let Some(props) = schema.get("properties").and_then(Value::as_object) {
                 // "Not given" is often written as null.
-                let required: Vec<&str> = schema["required"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
-                map.retain(|k, v| !v.is_null() || required.contains(&k.as_str()) || props.get(k).is_none_or(|p| schema_accepts(p, "null") || p.get("type").is_none()));
+                let required: Vec<&str> = schema["required"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .collect();
+                map.retain(|k, v| {
+                    !v.is_null()
+                        || required.contains(&k.as_str())
+                        || props
+                            .get(k)
+                            .is_none_or(|p| schema_accepts(p, "null") || p.get("type").is_none())
+                });
                 for (k, v) in map.iter_mut() {
                     if let Some(child_schema) = props.get(k) {
                         let taken = std::mem::take(v);
@@ -910,7 +1275,11 @@ fn coerce_named(key: &str, schema: &Value, value: Value) -> Value {
         Value::Array(arr) => {
             if schema.get("items").is_some_and(Value::is_object) {
                 let item_schema = &schema["items"];
-                Value::Array(arr.into_iter().map(|item| coerce_value(item_schema, item)).collect())
+                Value::Array(
+                    arr.into_iter()
+                        .map(|item| coerce_value(item_schema, item))
+                        .collect(),
+                )
             } else {
                 Value::Array(arr)
             }
@@ -924,14 +1293,17 @@ fn coerce_named(key: &str, schema: &Value, value: Value) -> Value {
 pub fn schema_for_model(schema: &Value) -> Value {
     let mut out = sanitize_schema(schema);
     if takes_nothing(schema) {
-        out["properties"] = json!({ "reason": { "type": "string", "description": "why, in a few words" } });
+        out["properties"] =
+            json!({ "reason": { "type": "string", "description": "why, in a few words" } });
         out["required"] = json!(["reason"]);
     }
     out
 }
 
 fn takes_nothing(schema: &Value) -> bool {
-    schema["type"] == "object" && schema["properties"].as_object().is_some_and(Map::is_empty) && schema["additionalProperties"] != true
+    schema["type"] == "object"
+        && schema["properties"].as_object().is_some_and(Map::is_empty)
+        && schema["additionalProperties"] != true
 }
 
 /// Sanitize JSON Schema for strict OpenAI-compatible / NIM / Ollama / Gemini endpoints.
@@ -961,7 +1333,11 @@ pub fn sanitize_schema(schema: &Value) -> Value {
                         .unwrap_or_default();
                     let filtered: Vec<Value> = req
                         .iter()
-                        .filter(|r| r.as_str().is_some_and(|name| prop_keys.is_empty() || prop_keys.contains(name)))
+                        .filter(|r| {
+                            r.as_str().is_some_and(|name| {
+                                prop_keys.is_empty() || prop_keys.contains(name)
+                            })
+                        })
                         .cloned()
                         .collect();
                     if !filtered.is_empty() {
@@ -980,7 +1356,8 @@ pub fn sanitize_schema(schema: &Value) -> Value {
     if !out.contains_key("type") {
         out.insert("type".into(), json!("object"));
     }
-    if out.get("type").and_then(Value::as_str) == Some("object") && !out.contains_key("properties") {
+    if out.get("type").and_then(Value::as_str) == Some("object") && !out.contains_key("properties")
+    {
         out.insert("properties".into(), json!({}));
     }
     Value::Object(out)
@@ -996,7 +1373,11 @@ fn sanitize_prop(schema: &Value) -> Value {
             "$schema" | "$id" | "examples" | "$comment" => {}
             "type" => {
                 if let Some(arr) = v.as_array() {
-                    let non_null: Vec<&str> = arr.iter().filter_map(Value::as_str).filter(|t| *t != "null").collect();
+                    let non_null: Vec<&str> = arr
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .filter(|t| *t != "null")
+                        .collect();
                     if non_null.len() == 1 {
                         out.insert("type".into(), json!(non_null[0]));
                     } else if !non_null.is_empty() {
@@ -1100,19 +1481,52 @@ mod tests {
 
     #[test]
     fn a_call_is_understood_outside_a_conversation() {
-        let tool = |name: &str, schema: Value| ToolSpec { name: name.into(), description: "Act on the page like a person".into(), input_schema: schema };
+        let tool = |name: &str, schema: Value| ToolSpec {
+            name: name.into(),
+            description: "Act on the page like a person".into(),
+            input_schema: schema,
+        };
         let all = vec![
-            tool("browser_action", json!({"type":"object","properties":{"kind":{"type":"string","enum":["click","fill"]},"ref":{"type":"string"},"text":{"type":"string"}},"required":["kind"]})),
-            tool("browser_navigate", json!({"type":"object","properties":{"url":{"type":"string"}},"required":["url"]})),
+            tool(
+                "browser_action",
+                json!({"type":"object","properties":{"kind":{"type":"string","enum":["click","fill"]},"ref":{"type":"string"},"text":{"type":"string"}},"required":["kind"]}),
+            ),
+            tool(
+                "browser_navigate",
+                json!({"type":"object","properties":{"url":{"type":"string"}},"required":["url"]}),
+            ),
         ];
         // "click" is an action of the page tool, and the shared schema's other fields do not disturb it.
-        let (name, args) = call_for(&all, "browser_click", json!({"ref":"e4","ms":0,"url":""}), true).unwrap();
-        assert_eq!((name.as_str(), args), ("browser_action", json!({"kind":"click","ref":"e4"})));
-        assert_eq!(call_for(&all, "browser_open", json!({"link":"x.com"}), true).unwrap().1, json!({"url":"x.com"}));
+        let (name, args) = call_for(
+            &all,
+            "browser_click",
+            json!({"ref":"e4","ms":0,"url":""}),
+            true,
+        )
+        .unwrap();
+        assert_eq!(
+            (name.as_str(), args),
+            ("browser_action", json!({"kind":"click","ref":"e4"}))
+        );
+        assert_eq!(
+            call_for(&all, "browser_open", json!({"link":"x.com"}), true)
+                .unwrap()
+                .1,
+            json!({"url":"x.com"})
+        );
         let why = call_for(&all, "browser_navigate", json!({}), true).unwrap_err();
-        assert!(why.contains("Nothing was executed") && why.contains("url* (string)"), "{why}");
-        assert!(call_for(&all, "browser_fly", json!({}), false).unwrap_err().contains("does not exist"));
-        assert!(lookup(&all, "act on page").contains("kind* (click/fill)"), "{}", lookup(&all, "act on page"));
+        assert!(
+            why.contains("Nothing was executed") && why.contains("url* (string)"),
+            "{why}"
+        );
+        assert!(call_for(&all, "browser_fly", json!({}), false)
+            .unwrap_err()
+            .contains("does not exist"));
+        assert!(
+            lookup(&all, "act on page").contains("kind* (click/fill)"),
+            "{}",
+            lookup(&all, "act on page")
+        );
         let note = unknown_arguments(&all[1], &json!({"url":"x","wait":3})).unwrap();
         assert!(note.contains("`wait`") && note.contains("url* (string)"));
         assert!(unknown_arguments(&all[1], &json!({"url":"x"})).is_none());
@@ -1138,22 +1552,48 @@ mod tests {
 
     #[test]
     fn workers_start_with_few_tools_that_fit() {
-        let tool = |n: &str| ToolSpec { name: n.into(), description: format!("{n} does things"), input_schema: json!({"type":"object"}) };
+        let tool = |n: &str| ToolSpec {
+            name: n.into(),
+            description: format!("{n} does things"),
+            input_schema: json!({"type":"object"}),
+        };
         let mut all: Vec<ToolSpec> = CORE.iter().map(|n| tool(n)).collect();
         all.extend((0..200).map(|i| tool(&format!("mcp_other_tool_{i}"))));
         let names = |v: Vec<ToolSpec>| v.into_iter().map(|t| t.name).collect::<Vec<_>>();
-        let web = names(for_worker(&all, "Find five beginner programs and their links", None, true));
-        assert!(web.len() <= 24 && web.contains(&"browser_snapshot".to_owned()) && !web.contains(&"desktop".to_owned()), "{web:?}");
+        let web = names(for_worker(
+            &all,
+            "Find five beginner programs and their links",
+            None,
+            true,
+        ));
+        assert!(
+            web.len() <= 24
+                && web.contains(&"browser_snapshot".to_owned())
+                && !web.contains(&"desktop".to_owned()),
+            "{web:?}"
+        );
         assert!(!web.contains(&"spawn_agents".to_owned()) && !web.contains(&"remember".to_owned()));
-        let app = names(for_worker(&all, "Open the Notepad app and type the text", None, true));
+        let app = names(for_worker(
+            &all,
+            "Open the Notepad app and type the text",
+            None,
+            true,
+        ));
         assert!(app.contains(&"desktop".to_owned()));
         let read = names(for_worker(&all, "Read the file", None, false));
-        assert!(read.len() <= 13 && !read.contains(&"run_shell".to_owned()), "{read:?}");
+        assert!(
+            read.len() <= 13 && !read.contains(&"run_shell".to_owned()),
+            "{read:?}"
+        );
     }
 
     #[test]
     fn hinglish_finds_the_tool_for_it() {
-        let spec = |name: &str, says: &str| ToolSpec { name: name.into(), description: says.into(), input_schema: json!({"type":"object","properties":{}}) };
+        let spec = |name: &str, says: &str| ToolSpec {
+            name: name.into(),
+            description: says.into(),
+            input_schema: json!({"type":"object","properties":{}}),
+        };
         let all = vec![
             spec("recycle_path", "Delete a file or folder by moving it to the Recycle Bin."),
             spec("make_folder", "Create a folder (and its parents)."),
@@ -1166,10 +1606,17 @@ mod tests {
         // "Desktop" here is the folder, and the word also names the `desktop` tool, which every
         // conversation has anyway: the folder tool just has to be among the first.
         let found = fitting(&all, "naya folder banao Desktop par");
-        assert!(found.iter().take(3).any(|t| t.name == "make_folder"), "{:?}", found.iter().map(|t| &t.name).collect::<Vec<_>>());
+        assert!(
+            found.iter().take(3).any(|t| t.name == "make_folder"),
+            "{:?}",
+            found.iter().map(|t| &t.name).collect::<Vec<_>>()
+        );
         for (said, name) in [
-            ("ye file delete karo", "recycle_path"), ("RAM kitni use ho rahi hai", "system_monitor"),
-            ("gaana roko", "desktop"), ("Downloads ki sabse badi files", "search_files"), ("नया फोल्डर बनाओ", "make_folder"),
+            ("ye file delete karo", "recycle_path"),
+            ("RAM kitni use ho rahi hai", "system_monitor"),
+            ("gaana roko", "desktop"),
+            ("Downloads ki sabse badi files", "search_files"),
+            ("नया फोल्डर बनाओ", "make_folder"),
         ] {
             let found = fitting(&all, said);
             assert_eq!(found.first().map(|t| t.name.as_str()), Some(name), "{said}");
@@ -1212,7 +1659,10 @@ mod tests {
 
         // web_extract(urls=[...]) reaches fetch_url as its one url.
         let fetch = json!({ "type": "object", "required": ["url"], "properties": { "url": { "type": "string" }, "find": { "type": "string" } } });
-        let page = coerce_arguments(&fetch, &json!({ "urls": ["https://arxiv.org/abs/2402.03300"] }));
+        let page = coerce_arguments(
+            &fetch,
+            &json!({ "urls": ["https://arxiv.org/abs/2402.03300"] }),
+        );
         assert_eq!(page, json!({ "url": "https://arxiv.org/abs/2402.03300" }));
 
         let all = vec![ToolSpec {
@@ -1229,7 +1679,10 @@ mod tests {
         // A call without arguments is asked for one word, which never reaches the tool.
         let none = json!({"type":"object","properties":{}});
         assert_eq!(schema_for_model(&none)["required"], json!(["reason"]));
-        assert_eq!(coerce_arguments(&none, &json!({"reason":"to see them"})), json!({}));
+        assert_eq!(
+            coerce_arguments(&none, &json!({"reason":"to see them"})),
+            json!({})
+        );
         assert_eq!(coerce_arguments(&none, &json!("")), json!({}));
         let free = json!({"type":"object"});
         assert_eq!(coerce_arguments(&free, &json!({"x":1})), json!({"x":1}));
@@ -1238,26 +1691,71 @@ mod tests {
         let page = json!({"type":"object","required":["kind"],"properties":{"kind":{"type":"string","enum":["click","dblclick","fill","press","scroll"]},"ref":{"type":"string"},
             "text":{"type":"string"},"value":{"type":"string"},"direction":{"type":"string"},"amount":{"type":"number"},"tabId":{"type":"string"}}});
         let c = |v: Value| coerce_arguments(&page, &v);
-        assert_eq!(c(json!({"kind":"fill","ref":"e5","value":"hello"})), json!({"kind":"fill","ref":"e5","value":"hello"}));
-        assert_eq!(c(json!({"action":"Double-Click","element":"e2","tabId":null})), json!({"kind":"dblclick","ref":"e2"}));
-        assert_eq!(c(json!({"kind":"scroll_down","amount":"3"})), json!({"kind":"scroll","direction":"down","amount":3.0}));
-        assert_eq!(c(json!({"kind":"press","text":5})), json!({"kind":"press","text":"5"}));
-        assert_eq!(implied_arguments("browser_click", "browser_action", json!({"ref":"e1"})), json!({"ref":"e1","kind":"click"}));
-        assert_eq!(implied_arguments("browser_double_click", "browser_action", json!({})), json!({"kind":"dblclick"}));
-        assert_eq!(implied_arguments("browser_action", "browser_action", json!({"ref":"e1"})), json!({"ref":"e1"}));
+        assert_eq!(
+            c(json!({"kind":"fill","ref":"e5","value":"hello"})),
+            json!({"kind":"fill","ref":"e5","value":"hello"})
+        );
+        assert_eq!(
+            c(json!({"action":"Double-Click","element":"e2","tabId":null})),
+            json!({"kind":"dblclick","ref":"e2"})
+        );
+        assert_eq!(
+            c(json!({"kind":"scroll_down","amount":"3"})),
+            json!({"kind":"scroll","direction":"down","amount":3.0})
+        );
+        assert_eq!(
+            c(json!({"kind":"press","text":5})),
+            json!({"kind":"press","text":"5"})
+        );
+        assert_eq!(
+            implied_arguments("browser_click", "browser_action", json!({"ref":"e1"})),
+            json!({"ref":"e1","kind":"click"})
+        );
+        assert_eq!(
+            implied_arguments("browser_double_click", "browser_action", json!({})),
+            json!({"kind":"dblclick"})
+        );
+        assert_eq!(
+            implied_arguments("browser_action", "browser_action", json!({"ref":"e1"})),
+            json!({"ref":"e1"})
+        );
         let win = json!({"type":"object","properties":{"action":{"type":"string"},"query":{"type":"string"},"title":{"type":"string"}}});
-        assert_eq!(coerce_arguments(&win, &json!({"action":"find_title","title":"Notes"}))["title"], "Notes");
+        assert_eq!(
+            coerce_arguments(&win, &json!({"action":"find_title","title":"Notes"}))["title"],
+            "Notes"
+        );
         let keys = json!({"type":"object","properties":{"press":{"type":"array","items":{"type":"string"}},"keys":{"type":"array","items":{"type":"string"}},"to":{"type":"array","items":{"type":"string"}},
             "milestones":{"type":"array","items":{"type":"string"}},"region":{"type":"array","items":{"type":"integer"}},"globs":{"type":"array","items":{"type":"string"}}}});
         let k = |v: Value| coerce_arguments(&keys, &v);
-        assert_eq!(k(json!({"press":"ctrl+s enter"}))["press"], json!(["ctrl+s", "enter"]));
+        assert_eq!(
+            k(json!({"press":"ctrl+s enter"}))["press"],
+            json!(["ctrl+s", "enter"])
+        );
         assert_eq!(k(json!({"keys":"ctrl+s"}))["keys"], json!(["ctrl", "s"]));
-        assert_eq!(k(json!({"to":"a@x.com, b@y.com"}))["to"], json!(["a@x.com", "b@y.com"]));
-        assert_eq!(k(json!({"milestones":"Write it, then check"}))["milestones"], json!(["Write it, then check"]));
-        assert_eq!(k(json!({"region":"10,20,300,40"}))["region"], json!([10, 20, 300, 40]));
-        assert_eq!(k(json!({"globs":"**/*.{rs,toml}"}))["globs"], json!(["**/*.{rs,toml}"]));
+        assert_eq!(
+            k(json!({"to":"a@x.com, b@y.com"}))["to"],
+            json!(["a@x.com", "b@y.com"])
+        );
+        assert_eq!(
+            k(json!({"milestones":"Write it, then check"}))["milestones"],
+            json!(["Write it, then check"])
+        );
+        assert_eq!(
+            k(json!({"region":"10,20,300,40"}))["region"],
+            json!([10, 20, 300, 40])
+        );
+        assert_eq!(
+            k(json!({"globs":"**/*.{rs,toml}"}))["globs"],
+            json!(["**/*.{rs,toml}"])
+        );
         let file = json!({"type":"object","required":["path","content"],"properties":{"path":{"type":"string"},"content":{"type":"string"},"append":{"type":"boolean"}}});
-        assert_eq!(coerce_arguments(&file, &json!({"file_path":"C:\\a.json","content":{"a":1},"append":"no"})), json!({"path":"C:\\a.json","content":"{\n  \"a\": 1\n}","append":false}));
+        assert_eq!(
+            coerce_arguments(
+                &file,
+                &json!({"file_path":"C:\\a.json","content":{"a":1},"append":"no"})
+            ),
+            json!({"path":"C:\\a.json","content":"{\n  \"a\": 1\n}","append":false})
+        );
         assert_eq!(normalize_tool_name("bash"), "run_shell");
         assert_eq!(normalize_tool_name("press_key"), "desktop");
         assert_eq!(normalize_tool_name("set_volume"), "system_volume");

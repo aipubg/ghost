@@ -260,7 +260,10 @@ fn to_retire() -> Vec<String> {
 fn retire_order(all: &mut [(bool, u64, String)], max: usize) -> Vec<String> {
     let extra = (all.len() + 1).saturating_sub(max);
     all.sort(); // dead (false) before alive, then oldest first
-    all.iter().take(extra).map(|(_, _, id)| id.clone()).collect()
+    all.iter()
+        .take(extra)
+        .map(|(_, _, id)| id.clone())
+        .collect()
 }
 
 /// Close and terminate all active PTY sessions (used on clean shutdown).
@@ -296,10 +299,20 @@ mod tests {
     fn finished_and_oldest_terminals_make_room() {
         let mut few = vec![(true, 1, "pty-1".to_owned())];
         assert!(retire_order(&mut few, 8).is_empty());
-        let mut full: Vec<(bool, u64, String)> = (1..=8).map(|n| (n != 5, n, format!("pty-{n}"))).collect();
-        assert_eq!(retire_order(&mut full, 8), vec!["pty-5".to_owned()], "the finished one goes first");
-        let mut busy: Vec<(bool, u64, String)> = (1..=8).map(|n| (true, n, format!("pty-{n}"))).collect();
-        assert_eq!(retire_order(&mut busy, 8), vec!["pty-1".to_owned()], "then the oldest");
+        let mut full: Vec<(bool, u64, String)> =
+            (1..=8).map(|n| (n != 5, n, format!("pty-{n}"))).collect();
+        assert_eq!(
+            retire_order(&mut full, 8),
+            vec!["pty-5".to_owned()],
+            "the finished one goes first"
+        );
+        let mut busy: Vec<(bool, u64, String)> =
+            (1..=8).map(|n| (true, n, format!("pty-{n}"))).collect();
+        assert_eq!(
+            retire_order(&mut busy, 8),
+            vec!["pty-1".to_owned()],
+            "then the oldest"
+        );
     }
 
     #[test]

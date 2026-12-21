@@ -57,7 +57,11 @@ where
     }
     match Option::<OneOrMany>::deserialize(deserializer)? {
         None => Ok(Vec::new()),
-        Some(OneOrMany::Many(v)) => Ok(v.into_iter().map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()).collect()),
+        Some(OneOrMany::Many(v)) => Ok(v
+            .into_iter()
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty())
+            .collect()),
         Some(OneOrMany::One(s)) => Ok(split_list_tokens(&s)),
     }
 }
@@ -90,7 +94,11 @@ fn parse_frontmatter_lenient(raw: &str) -> Option<Frontmatter> {
         }
         let is_indented = trimmed_end.starts_with(' ') || trimmed_end.starts_with('\t');
         if is_indented && trimmed.starts_with("- ") {
-            let item = trimmed.trim_start_matches("- ").trim().trim_matches('"').trim_matches('\'');
+            let item = trimmed
+                .trim_start_matches("- ")
+                .trim()
+                .trim_matches('"')
+                .trim_matches('\'');
             if active_key == "allowed-tools" || active_key == "allowed_tools" {
                 if !item.is_empty() {
                     allowed_tools.push(item.to_owned());
@@ -124,7 +132,11 @@ fn parse_frontmatter_lenient(raw: &str) -> Option<Frontmatter> {
                     }
                     "description" => {
                         active_key = "description";
-                        if unquoted != "|" && unquoted != ">" && unquoted != "|-" && unquoted != ">-" {
+                        if unquoted != "|"
+                            && unquoted != ">"
+                            && unquoted != "|-"
+                            && unquoted != ">-"
+                        {
                             description = unquoted.to_owned();
                         }
                     }
@@ -170,7 +182,9 @@ pub fn parse_skill_file(file: &Path) -> Result<Skill> {
     let text =
         std::fs::read_to_string(file).with_context(|| format!("reading {}", file.display()))?;
     let body = text.trim_start_matches('\u{feff}');
-    if body.contains("This skill was automatically synthesized from a successful run. Review and refine it.") {
+    if body.contains(
+        "This skill was automatically synthesized from a successful run. Review and refine it.",
+    ) {
         bail!("unreviewed legacy auto-synthesized skill; review and replace its generated instructions before activating");
     }
     let Some(rest) = body.strip_prefix("---") else {
@@ -257,9 +271,16 @@ pub fn create(
         serde_json::to_string(&slug)?,
         serde_json::to_string(description)?
     );
-    let tools: Vec<&str> = tools.iter().map(|t| t.trim()).filter(|t| !t.is_empty()).collect();
+    let tools: Vec<&str> = tools
+        .iter()
+        .map(|t| t.trim())
+        .filter(|t| !t.is_empty())
+        .collect();
     if !tools.is_empty() {
-        text.push_str(&format!("allowed-tools: {}\n", serde_json::to_string(&tools)?));
+        text.push_str(&format!(
+            "allowed-tools: {}\n",
+            serde_json::to_string(&tools)?
+        ));
     }
     text.push_str("---\n\n");
     text.push_str(instructions.trim());
@@ -282,7 +303,8 @@ pub fn discover(root: &Path) -> Vec<Skill> {
             Ok(s) => Some(s),
             Err(e) => {
                 // Skills are rescanned every few minutes: name the file, and say it once.
-                static WARNED: std::sync::Mutex<Option<HashSet<PathBuf>>> = std::sync::Mutex::new(None);
+                static WARNED: std::sync::Mutex<Option<HashSet<PathBuf>>> =
+                    std::sync::Mutex::new(None);
                 let mut warned = WARNED.lock().unwrap_or_else(|p| p.into_inner());
                 if warned.get_or_insert_with(HashSet::new).insert(f.clone()) {
                     tracing::warn!("skipping skill {}: {e:#}", f.display());
@@ -299,7 +321,10 @@ pub fn discover(root: &Path) -> Vec<Skill> {
 /// Workspace skill folders (when running inside or alongside the Ghost source repo).
 pub fn workspace_skills_dirs() -> Vec<PathBuf> {
     let mut roots = Vec::new();
-    for base in crate::config::source_dir().into_iter().chain(std::env::current_dir().ok()) {
+    for base in crate::config::source_dir()
+        .into_iter()
+        .chain(std::env::current_dir().ok())
+    {
         for candidate in [base.join("skills"), base.join(".agents").join("skills")] {
             if candidate.is_dir() && !roots.contains(&candidate) {
                 roots.push(candidate);
@@ -319,7 +344,10 @@ pub fn writable_skills_dir(ghost_dir: &Path) -> PathBuf {
 
 /// All writable user/workspace skill roots (in precedence order).
 pub fn user_skill_roots(ghost_dir: &Path) -> Vec<PathBuf> {
-    let mut roots = vec![ghost_dir.join("skills"), ghost_dir.join(".agents").join("skills")];
+    let mut roots = vec![
+        ghost_dir.join("skills"),
+        ghost_dir.join(".agents").join("skills"),
+    ];
     let writable = writable_skills_dir(ghost_dir);
     if !roots.contains(&writable) {
         roots.push(writable);
@@ -408,10 +436,16 @@ pub fn available_for(skills: &[Skill], target: &str, most: usize) -> String {
     }
     let fitting = match_for_target(skills, target, most);
     let shown: Vec<Skill> = fitting.iter().map(|s| (*s).clone()).collect();
-    let others: Vec<&str> =
-        skills.iter().filter(|s| !shown.iter().any(|x| x.name == s.name)).map(|s| s.name.as_str()).collect();
+    let others: Vec<&str> = skills
+        .iter()
+        .filter(|s| !shown.iter().any(|x| x.name == s.name))
+        .map(|s| s.name.as_str())
+        .collect();
     let described = available_xml(&shown);
-    let body = described.strip_prefix("<available_skills>").and_then(|b| b.strip_suffix("</available_skills>")).unwrap_or("\n");
+    let body = described
+        .strip_prefix("<available_skills>")
+        .and_then(|b| b.strip_suffix("</available_skills>"))
+        .unwrap_or("\n");
     format!(
         "<available_skills>{body}  <other_skill_names>{}</other_skill_names>\n</available_skills>",
         xml_escape(&others.join(", "))
@@ -443,7 +477,11 @@ pub fn folder_shown(skill: &Skill) -> String {
 /// names them as `scripts/x.py` or `references/y.md`, which mean nothing without the folder.
 pub fn folder_note(skill: &Skill) -> String {
     let has_files = std::fs::read_dir(&skill.dir)
-        .map(|entries| entries.flatten().any(|e| !e.file_name().eq_ignore_ascii_case("SKILL.md")))
+        .map(|entries| {
+            entries
+                .flatten()
+                .any(|e| !e.file_name().eq_ignore_ascii_case("SKILL.md"))
+        })
         .unwrap_or(false);
     if has_files {
         format!(
@@ -483,7 +521,8 @@ fn has_word(hay: &str, needle: &str) -> bool {
     let b = hay.as_bytes();
     hay.match_indices(needle).any(|(i, _)| {
         let end = i + needle.len();
-        (i == 0 || !b[i - 1].is_ascii_alphanumeric()) && (end >= b.len() || !b[end].is_ascii_alphanumeric())
+        (i == 0 || !b[i - 1].is_ascii_alphanumeric())
+            && (end >= b.len() || !b[end].is_ascii_alphanumeric())
     })
 }
 
@@ -495,13 +534,12 @@ fn same_stem(a: &str, b: &str, n: usize) -> bool {
 fn tokenize_target(target: &str) -> Vec<String> {
     const STOP: &[&str] = &[
         "the", "and", "for", "with", "this", "that", "from", "into", "your", "have", "what",
-        "make", "create", "build", "help", "need", "want", "please", "just", "all", "use",
-        "karo", "krna", "hai", "hain", "mein", "me", "ko", "ka", "ki", "ke", "se", "pe",
-        "banao", "dikhao", "isko", "usko", "aur", "yeh", "woh", "abhi",
-        "kya", "kaise", "kitna", "kitne", "kitni", "kaun", "kaunsa", "kaunsi", "kab", "kahan",
-        "mujhe", "mera", "meri", "mere", "tum", "aap", "do", "de", "dena", "chahiye", "wala",
-        "wali", "raha", "rahi", "rahe", "tha", "thi", "kar", "kr", "ho", "hota", "hoga", "par",
-        "bhi", "toh", "to", "ek",
+        "make", "create", "build", "help", "need", "want", "please", "just", "all", "use", "karo",
+        "krna", "hai", "hain", "mein", "me", "ko", "ka", "ki", "ke", "se", "pe", "banao", "dikhao",
+        "isko", "usko", "aur", "yeh", "woh", "abhi", "kya", "kaise", "kitna", "kitne", "kitni",
+        "kaun", "kaunsa", "kaunsi", "kab", "kahan", "mujhe", "mera", "meri", "mere", "tum", "aap",
+        "do", "de", "dena", "chahiye", "wala", "wali", "raha", "rahi", "rahe", "tha", "thi", "kar",
+        "kr", "ho", "hota", "hoga", "par", "bhi", "toh", "to", "ek",
     ];
     let mut seen = HashSet::new();
     let mut tokens = Vec::new();
@@ -528,32 +566,62 @@ pub fn match_for_target<'a>(skills: &'a [Skill], target: &str, max: usize) -> Ve
     let mut query_tokens = tokenize_target(target);
     // Domain expansions so high-level targets activate full relevant skill combinations
     // As words of their own: there is no "repo" in "report" and no "fix" in "prefix".
-    let said: Vec<String> = low_target.split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_owned).collect();
+    let said: Vec<String> = low_target
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(str::to_owned)
+        .collect();
     let has = |stems: &[&str]| {
-        said.iter().any(|w| stems.iter().any(|s| w.strip_prefix(s).is_some_and(|end| matches!(end, "" | "s" | "es" | "d" | "ed" | "ing" | "er" | "ers"))))
+        said.iter().any(|w| {
+            stems.iter().any(|s| {
+                w.strip_prefix(s).is_some_and(|end| {
+                    matches!(end, "" | "s" | "es" | "d" | "ed" | "ing" | "er" | "ers")
+                })
+            })
+        })
     };
-    if low_target.contains("http://") || low_target.contains("https://") || has(&["website", "browser"]) {
+    if low_target.contains("http://")
+        || low_target.contains("https://")
+        || has(&["website", "browser"])
+    {
         for extra in ["web", "browser", "qa", "playwright"] {
             if !query_tokens.iter().any(|t| t == extra) {
                 query_tokens.push(extra.into());
             }
         }
     }
-    if low_target.contains("github.com") || low_target.contains("pull request") || has(&["repo", "repository", "repositorie"]) {
+    if low_target.contains("github.com")
+        || low_target.contains("pull request")
+        || has(&["repo", "repository", "repositorie"])
+    {
         for extra in ["github", "code", "review", "pr"] {
             if !query_tokens.iter().any(|t| t == extra) {
                 query_tokens.push(extra.into());
             }
         }
     }
-    if low_target.contains("skill") && (low_target.contains("setup") || low_target.contains("set up") || low_target.contains("install") || low_target.contains("create") || low_target.contains("github") || has(&["repo", "repository"])) {
+    if low_target.contains("skill")
+        && (low_target.contains("setup")
+            || low_target.contains("set up")
+            || low_target.contains("install")
+            || low_target.contains("create")
+            || low_target.contains("github")
+            || has(&["repo", "repository"]))
+    {
         for extra in ["skill", "setup", "install", "github", "repo"] {
             if !query_tokens.iter().any(|t| t == extra) {
                 query_tokens.push(extra.into());
             }
         }
     }
-    if has(&["security", "audit", "vuln", "vulnerable", "vulnerability", "vulnerabilitie"]) {
+    if has(&[
+        "security",
+        "audit",
+        "vuln",
+        "vulnerable",
+        "vulnerability",
+        "vulnerabilitie",
+    ]) {
         for extra in ["security", "audit", "triage", "scan"] {
             if !query_tokens.iter().any(|t| t == extra) {
                 query_tokens.push(extra.into());
@@ -579,7 +647,13 @@ pub fn match_for_target<'a>(skills: &'a [Skill], target: &str, max: usize) -> Ve
     let words: Vec<Words> = skills
         .iter()
         .map(|s| Words {
-            parts: s.name.to_ascii_lowercase().split(['-', '_', ' ']).filter(|p| p.len() >= 2).map(str::to_owned).collect(),
+            parts: s
+                .name
+                .to_ascii_lowercase()
+                .split(['-', '_', ' '])
+                .filter(|p| p.len() >= 2)
+                .map(str::to_owned)
+                .collect(),
             tags: s.tags.iter().flat_map(|t| word_set(t)).collect(),
             desc: word_set(&s.description),
         })
@@ -627,7 +701,11 @@ pub fn match_for_target<'a>(skills: &'a [Skill], target: &str, max: usize) -> Ve
             }
             // Any long text shares a few words with any description ("status", "resolved"):
             // there the name or a tag has to fit as well.
-            score += if query_tokens.len() > 14 { described.min(4) } else { described };
+            score += if query_tokens.len() > 14 {
+                described.min(4)
+            } else {
+                described
+            };
             (score >= 5).then_some((s, score))
         })
         .collect();
@@ -730,7 +808,8 @@ mod tests {
 
     #[test]
     fn lenient_parser_handles_colons_and_csv_allowed_tools_and_matches_target() {
-        let root = std::env::temp_dir().join(format!("ghost-skills-lenient-{}", uuid::Uuid::new_v4()));
+        let root =
+            std::env::temp_dir().join(format!("ghost-skills-lenient-{}", uuid::Uuid::new_v4()));
         let qa_dir = root.join("advanced-qa");
         let gh_dir = root.join("github");
         std::fs::create_dir_all(&qa_dir).unwrap();
@@ -750,7 +829,11 @@ mod tests {
         assert_eq!(skills.len(), 2);
         let qa = find(&skills, "advanced-qa").unwrap();
         assert_eq!(qa.allowed_tools, vec!["Bash", "Read", "Task"]);
-        let matched = match_for_target(&skills, "https://github.com/org/repo pull request UX audit bugs", 4);
+        let matched = match_for_target(
+            &skills,
+            "https://github.com/org/repo pull request UX audit bugs",
+            4,
+        );
         assert!(!matched.is_empty());
         assert!(matched.iter().any(|s| s.name == "github"));
         std::fs::remove_dir_all(root).ok();
@@ -768,27 +851,72 @@ mod tests {
             file: PathBuf::new(),
         };
         let mut skills = vec![
-            skill("agent-coordination", "Spawning agents and coordinating multi-agent tasks with a tool pool.", &["coordinator"]),
-            skill("browser-use", "Drive web pages in the browser with a tool.", &["web"]),
-            skill("agent-desktop-windows", "Control native Windows desktop apps with a tool.", &["desktop"]),
+            skill(
+                "agent-coordination",
+                "Spawning agents and coordinating multi-agent tasks with a tool pool.",
+                &["coordinator"],
+            ),
+            skill(
+                "browser-use",
+                "Drive web pages in the browser with a tool.",
+                &["web"],
+            ),
+            skill(
+                "agent-desktop-windows",
+                "Control native Windows desktop apps with a tool.",
+                &["desktop"],
+            ),
         ];
         // Enough skills that a word they all share stops counting.
         for i in 0..24 {
-            skills.push(skill(&format!("filler-{i}"), "A tool that helps with code for the user.", &[]));
+            skills.push(skill(
+                &format!("filler-{i}"),
+                "A tool that helps with code for the user.",
+                &[],
+            ));
         }
-        let names = |target: &str| match_for_target(&skills, target, 4).iter().map(|s| s.name.clone()).collect::<Vec<_>>();
-        assert!(names("abhi kitne baje hain aur aaj kaunsa din hai?").is_empty(), "\"din\" is not inside \"coordination\"");
-        assert!(names("use a tool to write code").is_empty(), "words every skill uses pick none");
+        let names = |target: &str| {
+            match_for_target(&skills, target, 4)
+                .iter()
+                .map(|s| s.name.clone())
+                .collect::<Vec<_>>()
+        };
+        assert!(
+            names("abhi kitne baje hain aur aaj kaunsa din hai?").is_empty(),
+            "\"din\" is not inside \"coordination\""
+        );
+        assert!(
+            names("use a tool to write code").is_empty(),
+            "words every skill uses pick none"
+        );
         assert_eq!(names("YouTube kholo browser mein"), ["browser-use"]);
-        assert_eq!(names("minimize all desktop windows"), ["agent-desktop-windows"]);
-        assert!(names("coordinate the agents").contains(&"agent-coordination".to_owned()), "stems still count");
+        assert_eq!(
+            names("minimize all desktop windows"),
+            ["agent-desktop-windows"]
+        );
+        assert!(
+            names("coordinate the agents").contains(&"agent-coordination".to_owned()),
+            "stems still count"
+        );
 
-        skills.push(skill("exposure-monitoring", "Report whether each resolved finding has a new status in the source, with a fallback.", &["asm"]));
+        skills.push(skill(
+            "exposure-monitoring",
+            "Report whether each resolved finding has a new status in the source, with a fallback.",
+            &["asm"],
+        ));
         skills.push(skill("github", "Pull requests and repositories.", &[]));
-        let names = |target: &str| match_for_target(&skills, target, 4).iter().map(|s| s.name.clone()).collect::<Vec<_>>();
+        let names = |target: &str| {
+            match_for_target(&skills, target, 4)
+                .iter()
+                .map(|s| s.name.clone())
+                .collect::<Vec<_>>()
+        };
         let job = "Verify that the notes file exists and is readable, say which path form resolved and use the long form as a fallback. Give the size in bytes, an encoding hint and a language hint from the first sample, and return that status when the source is missing, empty or binary.";
         assert!(names(job).is_empty(), "{:?}", names(job));
-        assert!(names("write my weekly report").is_empty(), "a report is no repo");
+        assert!(
+            names("write my weekly report").is_empty(),
+            "a report is no repo"
+        );
         assert_eq!(names("clone this repo"), ["github"]);
     }
 

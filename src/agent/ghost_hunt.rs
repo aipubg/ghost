@@ -1070,7 +1070,11 @@ mod secret_scan_tests {
 
     #[test]
     fn every_secret_pattern_compiles() {
-        assert_eq!(SECRET_PATS.len(), 10, "a pattern failed to compile and was dropped");
+        assert_eq!(
+            SECRET_PATS.len(),
+            10,
+            "a pattern failed to compile and was dropped"
+        );
     }
 
     #[test]

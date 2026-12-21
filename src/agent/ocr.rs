@@ -3,7 +3,8 @@
 
 use anyhow::{bail, Context, Result};
 use windows::Graphics::Imaging::{
-    BitmapAlphaMode, BitmapDecoder, BitmapInterpolationMode, BitmapPixelFormat, BitmapTransform, ColorManagementMode, ExifOrientationMode, SoftwareBitmap,
+    BitmapAlphaMode, BitmapDecoder, BitmapInterpolationMode, BitmapPixelFormat, BitmapTransform,
+    ColorManagementMode, ExifOrientationMode, SoftwareBitmap,
 };
 use windows::Media::Ocr::OcrEngine;
 use windows::Storage::Streams::{DataWriter, InMemoryRandomAccessStream};
@@ -23,7 +24,12 @@ pub fn read_lines(w: u32, h: u32, rgba: &[u8]) -> Result<Vec<String>> {
     }
     let writer = DataWriter::new()?;
     writer.WriteBytes(&bgra)?;
-    let bitmap = SoftwareBitmap::CreateCopyFromBuffer(&writer.DetachBuffer()?, BitmapPixelFormat::Bgra8, w as i32, h as i32)?;
+    let bitmap = SoftwareBitmap::CreateCopyFromBuffer(
+        &writer.DetachBuffer()?,
+        BitmapPixelFormat::Bgra8,
+        w as i32,
+        h as i32,
+    )?;
     recognise(&bitmap)
 }
 
@@ -36,12 +42,20 @@ pub fn read_image(data: &[u8]) -> Result<Vec<String>> {
     writer.FlushAsync()?.get()?;
     writer.DetachStream()?;
     stream.Seek(0)?;
-    let decoder = BitmapDecoder::CreateAsync(&stream)?.get().context("Windows cannot open this kind of picture")?;
+    let decoder = BitmapDecoder::CreateAsync(&stream)?
+        .get()
+        .context("Windows cannot open this kind of picture")?;
     let (w, h) = (decoder.PixelWidth()?, decoder.PixelHeight()?);
     let most = OcrEngine::MaxImageDimension().unwrap_or(2600);
     // Small print is read better enlarged; a picture that is too large is refused.
     let long = w.max(h).max(1);
-    let scale = if long > most { f64::from(most) / f64::from(long) } else if long < 1_000 { 2.0 } else { 1.0 };
+    let scale = if long > most {
+        f64::from(most) / f64::from(long)
+    } else if long < 1_000 {
+        2.0
+    } else {
+        1.0
+    };
     let transform = BitmapTransform::new()?;
     transform.SetScaledWidth(((f64::from(w) * scale) as u32).max(1))?;
     transform.SetScaledHeight(((f64::from(h) * scale) as u32).max(1))?;
@@ -83,5 +97,13 @@ fn recognise(bitmap: &SoftwareBitmap) -> Result<Vec<String>> {
 
 /// The recognition language Windows will use, if any.
 pub fn language() -> Option<String> {
-    Some(OcrEngine::TryCreateFromUserProfileLanguages().ok()?.RecognizerLanguage().ok()?.LanguageTag().ok()?.to_string())
+    Some(
+        OcrEngine::TryCreateFromUserProfileLanguages()
+            .ok()?
+            .RecognizerLanguage()
+            .ok()?
+            .LanguageTag()
+            .ok()?
+            .to_string(),
+    )
 }

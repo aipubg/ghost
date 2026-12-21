@@ -14,9 +14,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     BringWindowToTop, EnumWindows, GetCursorPos, GetForegroundWindow, GetSystemMetrics,
     GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible,
     IsZoomed, PostMessageW, SetForegroundWindow, SetWindowPos, ShowWindow, SystemParametersInfoW,
-    SM_CXSCREEN, SM_CYSCREEN, SPI_GETWORKAREA, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
-    SW_HIDE, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SW_SHOW, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
-    WM_CLOSE,
+    SM_CXSCREEN, SM_CYSCREEN, SPI_GETWORKAREA, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_NOZORDER, SW_HIDE, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SW_SHOW,
+    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WM_CLOSE,
 };
 
 #[link(name = "user32")]
@@ -157,25 +157,47 @@ pub fn place_window(hwnd_val: isize, placement: &str, _display: &str) -> Result<
 /// Find the best matching window for a process name or title substring.
 /// What people call an app, and what its program file is called.
 const APP_NAMES: &[(&str, &str)] = &[
-    ("google chrome", "chrome"), ("microsoft edge", "msedge"), ("edge", "msedge"), ("mozilla firefox", "firefox"),
-    ("visual studio code", "code"), ("vs code", "code"), ("vscode", "code"), ("file explorer", "explorer"),
-    ("word", "winword"), ("microsoft word", "winword"), ("microsoft excel", "excel"), ("powerpoint", "powerpnt"),
-    ("outlook", "olk"), ("whatsapp", "whatsapp"), ("task manager", "taskmgr"), ("command prompt", "cmd"),
-    ("terminal", "windowsterminal"), ("windows terminal", "windowsterminal"), ("settings", "systemsettings"),
+    ("google chrome", "chrome"),
+    ("microsoft edge", "msedge"),
+    ("edge", "msedge"),
+    ("mozilla firefox", "firefox"),
+    ("visual studio code", "code"),
+    ("vs code", "code"),
+    ("vscode", "code"),
+    ("file explorer", "explorer"),
+    ("word", "winword"),
+    ("microsoft word", "winword"),
+    ("microsoft excel", "excel"),
+    ("powerpoint", "powerpnt"),
+    ("outlook", "olk"),
+    ("whatsapp", "whatsapp"),
+    ("task manager", "taskmgr"),
+    ("command prompt", "cmd"),
+    ("terminal", "windowsterminal"),
+    ("windows terminal", "windowsterminal"),
+    ("settings", "systemsettings"),
 ];
 
 /// The program file (without .exe) people mean by an app's name.
 pub fn program_of(name: &str) -> String {
     let n = name.trim().trim_matches(['"', '\'']).to_lowercase();
     let base = n.strip_suffix(".exe").unwrap_or(&n).trim();
-    APP_NAMES.iter().find(|(a, _)| *a == base).map_or(base, |(_, p)| *p).to_owned()
+    APP_NAMES
+        .iter()
+        .find(|(a, _)| *a == base)
+        .map_or(base, |(_, p)| *p)
+        .to_owned()
 }
 
 /// Is this one of File Explorer's folder windows (and not the desktop or the taskbar)?
 pub fn is_folder_window(hwnd: isize) -> bool {
     let mut name = [0u16; 64];
-    let n = unsafe { windows::Win32::UI::WindowsAndMessaging::GetClassNameW(HWND(hwnd), &mut name) };
-    matches!(String::from_utf16_lossy(&name[..n.max(0) as usize]).as_str(), "CabinetWClass" | "ExploreWClass")
+    let n =
+        unsafe { windows::Win32::UI::WindowsAndMessaging::GetClassNameW(HWND(hwnd), &mut name) };
+    matches!(
+        String::from_utf16_lossy(&name[..n.max(0) as usize]).as_str(),
+        "CabinetWClass" | "ExploreWClass"
+    )
 }
 
 /// Is the window still there for the user?
@@ -191,13 +213,26 @@ fn pick_window(query: &str, windows: &[(String, String)]) -> Option<usize> {
         return None;
     }
     let base = q.strip_suffix(".exe").unwrap_or(&q).to_owned();
-    let program = APP_NAMES.iter().find(|(n, _)| *n == base).map_or(base.as_str(), |(_, p)| *p);
+    let program = APP_NAMES
+        .iter()
+        .find(|(n, _)| *n == base)
+        .map_or(base.as_str(), |(_, p)| *p);
     let words = |s: &str| -> Vec<String> {
-        s.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| w.chars().count() > 1).map(str::to_owned).collect()
+        s.to_lowercase()
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| w.chars().count() > 1)
+            .map(str::to_owned)
+            .collect()
     };
     // "Inbox (17) - Gmail - Google Chrome": the last part names the app.
     let (head, app) = match q.rsplit_once(" - ").or_else(|| q.rsplit_once(" — ")) {
-        Some((h, a)) => (h, APP_NAMES.iter().find(|(n, _)| *n == a.trim()).map(|(_, p)| *p)),
+        Some((h, a)) => (
+            h,
+            APP_NAMES
+                .iter()
+                .find(|(n, _)| *n == a.trim())
+                .map(|(_, p)| *p),
+        ),
         None => (q.as_str(), None),
     };
     let wanted = words(head);
@@ -250,8 +285,14 @@ fn pick_window(query: &str, windows: &[(String, String)]) -> Option<usize> {
 pub fn find_window(query: &str) -> Option<WindowInfo> {
     let self_pid = std::process::id();
     let allow_self = query.to_lowercase().contains("ghost");
-    let windows: Vec<WindowInfo> = list_windows().into_iter().filter(|w| allow_self || w.pid != self_pid).collect();
-    let names: Vec<(String, String)> = windows.iter().map(|w| (w.title.clone(), w.process_name.clone())).collect();
+    let windows: Vec<WindowInfo> = list_windows()
+        .into_iter()
+        .filter(|w| allow_self || w.pid != self_pid)
+        .collect();
+    let names: Vec<(String, String)> = windows
+        .iter()
+        .map(|w| (w.title.clone(), w.process_name.clone()))
+        .collect();
     pick_window(query, &names).map(|i| windows[i].clone())
 }
 
@@ -261,7 +302,13 @@ pub fn front_title() -> String {
     list_windows()
         .into_iter()
         .find(|w| w.hwnd == front)
-        .map(|w| format!("\"{}\" ({})", w.title.chars().take(60).collect::<String>(), w.process_name))
+        .map(|w| {
+            format!(
+                "\"{}\" ({})",
+                w.title.chars().take(60).collect::<String>(),
+                w.process_name
+            )
+        })
         .unwrap_or_else(|| "none that has a title".into())
 }
 
@@ -272,7 +319,11 @@ pub fn open_titles() -> String {
     for w in list_windows().into_iter().filter(|w| w.pid != self_pid) {
         let title: String = w.title.chars().take(60).collect();
         let name = format!("\"{title}\" ({})", w.process_name);
-        if !title.trim().is_empty() && w.title != "Program Manager" && !seen.contains(&name) && seen.len() < 12 {
+        if !title.trim().is_empty()
+            && w.title != "Program Manager"
+            && !seen.contains(&name)
+            && seen.len() < 12
+        {
             seen.push(name);
         }
     }
@@ -480,7 +531,10 @@ mod tests {
         let w: Vec<(String, String)> = [
             ("Program Manager", "explorer.exe"),
             ("Opportunities | HackerOne - Google Chrome", "chrome.exe"),
-            ("Inbox (17) - someone@gmail.com - Gmail - Google Chrome", "chrome.exe"),
+            (
+                "Inbox (17) - someone@gmail.com - Gmail - Google Chrome",
+                "chrome.exe",
+            ),
             ("notes.txt - Notepad", "Notepad.exe"),
             ("main.rs - ghost - Visual Studio Code", "Code.exe"),
             ("Spotify Premium", "Spotify.exe"),
@@ -492,8 +546,15 @@ mod tests {
         assert_eq!(f("chrome"), Some(1));
         assert_eq!(f("Google Chrome"), Some(1));
         assert_eq!(f("Gmail"), Some(2));
-        assert_eq!(f("Inbox (3) - someone@gmail.com - Gmail - Google Chrome"), Some(2), "the count in the title has changed");
-        assert_eq!(f("Salesforce | Response Policy | HackerOne - Google Chrome"), Some(1));
+        assert_eq!(
+            f("Inbox (3) - someone@gmail.com - Gmail - Google Chrome"),
+            Some(2),
+            "the count in the title has changed"
+        );
+        assert_eq!(
+            f("Salesforce | Response Policy | HackerOne - Google Chrome"),
+            Some(1)
+        );
         assert_eq!(f("VS Code"), Some(4));
         assert_eq!(f("notepad.exe"), Some(3));
         assert_eq!(f("spotify"), Some(5));

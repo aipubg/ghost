@@ -24,7 +24,10 @@ use serde_json::{json, Map, Value};
 
 use super::failover::Why;
 use super::gateway::{self, Gateway, GatewayProvider};
-use super::provider::{api_error, error_text, read_json, Block, Effort, Events, Image, Msg, Provider, Request, Role, Stop, ToolSpec, Usage};
+use super::provider::{
+    api_error, error_text, read_json, Block, Effort, Events, Image, Msg, Provider, Request, Role,
+    Stop, ToolSpec, Usage,
+};
 use crate::config::Config;
 
 // Google keeps these two names pointing at its current models.
@@ -158,10 +161,15 @@ pub fn model(dir: &Path, cfg: &Config) -> String {
     };
     // The voice setting names a Gemini model: no other service has it.
     let set = cfg.voice_model.trim();
-    if gw.brain.model.trim().is_empty() && !set.is_empty() && gw.brain_provider().is_none_or(|p| p.id == "gemini") {
+    if gw.brain.model.trim().is_empty()
+        && !set.is_empty()
+        && gw.brain_provider().is_none_or(|p| p.id == "gemini")
+    {
         return set.to_owned();
     }
-    Some(gw.brain_model()).filter(|m| !m.trim().is_empty()).unwrap_or_else(|| DEFAULT_MODEL.into())
+    Some(gw.brain_model())
+        .filter(|m| !m.trim().is_empty())
+        .unwrap_or_else(|| DEFAULT_MODEL.into())
 }
 
 /// Exclusive system instruction for Live Voice Communication Mode.
@@ -183,7 +191,11 @@ struct Manner {
 impl Manner {
     /// Who speaks waits for the first word; who types wants it right.
     fn effort(self) -> Effort {
-        if self.typed { Effort::Medium } else { Effort::Low }
+        if self.typed {
+            Effort::Medium
+        } else {
+            Effort::Low
+        }
     }
 }
 
@@ -200,7 +212,10 @@ fn rules(m: Manner) -> String {
         "Big work goes to `delegate_task`: {}, research reports, editing many files, anything that takes more than a minute. Give a complete, self-contained task description (what, where, done-when) with every detail the user gave. Pick the task `kind`; the configured routing sends it to the right worker when you leave provider/model empty. Then tell the user it is being done and that the result will show up in Ghost.",
         if m.typed { "building or changing a project" } else { "writing or fixing code, building a project" }
     ));
-    rules.push("Never ask for permission; just act. If something is unclear, ask one short question.".into());
+    rules.push(
+        "Never ask for permission; just act. If something is unclear, ask one short question."
+            .into(),
+    );
     rules.push("What can change (news, prices, weather, versions, the files and settings of this PC) you look up with a tool; never guess it. Say that something was done only when a tool's result shows it, and say so when it failed or when you are not sure.".into());
     rules.push(
         match (m.typed, m.aloud) {
@@ -214,10 +229,25 @@ fn rules(m: Manner) -> String {
     format!("\n\n## How you work\n- {}", rules.join("\n- "))
 }
 
-fn build_voice_system(dir: &Path, cfg: &Config, m: Manner, brain: &str, router: &Value, memory_ctx: &str) -> String {
+fn build_voice_system(
+    dir: &Path,
+    cfg: &Config,
+    m: Manner,
+    brain: &str,
+    router: &Value,
+    memory_ctx: &str,
+) -> String {
     let who = persona(dir);
-    let language = if m.typed { TYPED_LANGUAGE } else { LIVE_VOICE_STYLE_RULE };
-    let mut out = format!("{who}{}{}\n\n{language}", super::personal::prompt_block(dir), rules(m));
+    let language = if m.typed {
+        TYPED_LANGUAGE
+    } else {
+        LIVE_VOICE_STYLE_RULE
+    };
+    let mut out = format!(
+        "{who}{}{}\n\n{language}",
+        super::personal::prompt_block(dir),
+        rules(m)
+    );
     if m.typed {
         out.push_str(&super::studio::project_block(dir));
         out.push_str(&super::commands::style_block(&cfg.answer_style));
@@ -333,10 +363,18 @@ fn capped<'a>(cfg: &Config, specs: &'a [ToolSpec]) -> Vec<&'a ToolSpec> {
         FAST_TOOLS
             .iter()
             .position(|t| *t == s.name)
-            .or_else(|| cfg.quick_tools.iter().position(|t| *t == s.name).map(|i| FAST_TOOLS.len() + i))
+            .or_else(|| {
+                cfg.quick_tools
+                    .iter()
+                    .position(|t| *t == s.name)
+                    .map(|i| FAST_TOOLS.len() + i)
+            })
             .unwrap_or(usize::MAX)
     };
-    let mut v: Vec<&ToolSpec> = specs.iter().filter(|s| cfg.is_quick_tool_allowed(&s.name)).collect();
+    let mut v: Vec<&ToolSpec> = specs
+        .iter()
+        .filter(|s| cfg.is_quick_tool_allowed(&s.name))
+        .collect();
     v.sort_by_key(|s| rank(s));
     v.truncate(VOICE_DIRECT_MAX);
     v
@@ -344,9 +382,27 @@ fn capped<'a>(cfg: &Config, specs: &'a [ToolSpec]) -> Vec<&'a ToolSpec> {
 
 /// What the brain begins every message with, once the words are known.
 const ALWAYS: &[&str] = &[
-    "open", "app_launch", "app_close", "list_windows", "focus_window", "window_control", "desktop", "ghosttab", "browser_navigate",
-    "browser_snapshot", "browser_action", "browser_text", "web_search", "fetch_url", "read_file", "list_dir", "search_files", "remember",
-    "recall", "schedule_task", "screen_capture",
+    "open",
+    "app_launch",
+    "app_close",
+    "list_windows",
+    "focus_window",
+    "window_control",
+    "desktop",
+    "ghosttab",
+    "browser_navigate",
+    "browser_snapshot",
+    "browser_action",
+    "browser_text",
+    "web_search",
+    "fetch_url",
+    "read_file",
+    "list_dir",
+    "search_files",
+    "remember",
+    "recall",
+    "schedule_task",
+    "screen_capture",
 ];
 /// And how many more, for what the words are about.
 const FITTING: usize = 7;
@@ -363,16 +419,29 @@ struct Belt {
 impl Belt {
     /// `words`: what the user said, and `before`, what they said last: "now close it" is about that.
     fn new(cfg: &Config, specs: &[ToolSpec], words: &str, before: &str) -> Self {
-        let allowed: Vec<ToolSpec> =
-            specs.iter().filter(|s| cfg.is_quick_tool_allowed(&s.name) || FAST_TOOLS.contains(&s.name.as_str())).cloned().collect();
+        let allowed: Vec<ToolSpec> = specs
+            .iter()
+            .filter(|s| cfg.is_quick_tool_allowed(&s.name) || FAST_TOOLS.contains(&s.name.as_str()))
+            .cloned()
+            .collect();
         // Sound nobody wrote down: there are no words to choose by.
         if words.trim().is_empty() || allowed.len() <= ALWAYS.len() + FITTING {
-            return Self { declared: capped(cfg, specs).into_iter().cloned().collect(), allowed };
+            return Self {
+                declared: capped(cfg, specs).into_iter().cloned().collect(),
+                allowed,
+            };
         }
-        let mut declared: Vec<ToolSpec> = ALWAYS.iter().filter_map(|n| allowed.iter().find(|t| t.name == *n)).cloned().collect();
+        let mut declared: Vec<ToolSpec> = ALWAYS
+            .iter()
+            .filter_map(|n| allowed.iter().find(|t| t.name == *n))
+            .cloned()
+            .collect();
         let mut room = FITTING;
         for (said, most) in [(words, FITTING), (before, 3)] {
-            for t in super::catalog::fitting(&allowed, said).into_iter().take(most) {
+            for t in super::catalog::fitting(&allowed, said)
+                .into_iter()
+                .take(most)
+            {
                 if room > 0 && !declared.iter().any(|d| d.name == t.name) {
                     declared.push(t.clone());
                     room -= 1;
@@ -466,7 +535,11 @@ impl History {
     fn push(&self, user: &str, model: &str) {
         // An attached file or a long answer would come along with every exchange after it.
         let kept = |s: &str, if_empty: &str| {
-            if s.is_empty() { if_empty.to_owned() } else { super::text::truncate_chars(s, 8_000) }
+            if s.is_empty() {
+                if_empty.to_owned()
+            } else {
+                super::text::truncate_chars(s, 8_000)
+            }
         };
         let mut h = self.0.lock().unwrap();
         h.push((kept(user, "(spoken request)"), kept(model, "(done)")));
@@ -478,7 +551,10 @@ impl History {
     /// An exchange that ended without its answer, so that "try again" means something.
     pub fn unfinished(&self, user: &str, why: &str) {
         if !user.trim().is_empty() {
-            self.push(user, &format!("(Not answered: {})", super::text::preview(why, 300)));
+            self.push(
+                user,
+                &format!("(Not answered: {})", super::text::preview(why, 300)),
+            );
         }
     }
     pub fn clear(&self) {
@@ -531,7 +607,11 @@ struct Answer<'a> {
 
 impl<'a> Answer<'a> {
     fn new(piece: &'a (dyn Fn(&str) + Send + Sync)) -> Self {
-        Self { said: Mutex::default(), paused: AtomicBool::new(false), piece }
+        Self {
+            said: Mutex::default(),
+            paused: AtomicBool::new(false),
+            piece,
+        }
     }
 
     fn len(&self) -> usize {
@@ -571,7 +651,14 @@ const OUT_OF_STEPS: &str = "(I stopped here: one message gets a limited number o
 const LAST_STEP: &str = "\n\n[That was the last step for this message. Answer the user now, in words: what is done and what is left.]";
 
 /// Runs one call the brain asked for.
-async fn run_call(cfg: &Config, belt: &mut Belt, name: &str, args: &Value, out: &mut Outcome, hooks: &Hooks<'_>) -> Ran {
+async fn run_call(
+    cfg: &Config,
+    belt: &mut Belt,
+    name: &str,
+    args: &Value,
+    out: &mut Outcome,
+    hooks: &Hooks<'_>,
+) -> Ran {
     let arg = |key: &str| args[key].as_str().unwrap_or_default().trim().to_owned();
     match name {
         "heard" => {
@@ -588,12 +675,20 @@ async fn run_call(cfg: &Config, belt: &mut Belt, name: &str, args: &Value, out: 
                 return ("task is empty".into(), None, true);
             }
             if out.delegated.iter().any(|(previous, _)| previous == &task) {
-                return ("already started in this turn; not started twice".into(), None, false);
+                return (
+                    "already started in this turn; not started twice".into(),
+                    None,
+                    false,
+                );
             }
             match (hooks.delegate)(task.clone(), kind.clone(), arg("provider"), arg("model")) {
                 Ok(()) => {
                     out.delegated.push((task, kind));
-                    ("started; the result will appear in Ghost".into(), None, false)
+                    (
+                        "started; the result will appear in Ghost".into(),
+                        None,
+                        false,
+                    )
                 }
                 Err(e) => (e.to_string(), None, true),
             }
@@ -606,7 +701,11 @@ async fn run_call(cfg: &Config, belt: &mut Belt, name: &str, args: &Value, out: 
             let (text, image, is_error) = (hooks.run_tool)(name.to_owned(), args.clone()).await;
             (super::text::truncate_chars(&text, 6_000), image, is_error)
         }
-        other => (format!("{other} is not available here; use delegate_task"), None, true),
+        other => (
+            format!("{other} is not available here; use delegate_task"),
+            None,
+            true,
+        ),
     }
 }
 
@@ -629,7 +728,10 @@ pub async fn turn(
         .cloned()
         .context("no voice brain: add a provider in the model gateway")?;
     if brain.needs_key && gateway::key(dir, &brain).is_none() {
-        bail!("the voice brain ({}) has no key; add one on the Model gateway page", brain.label);
+        bail!(
+            "the voice brain ({}) has no key; add one on the Model gateway page",
+            brain.label
+        );
     }
     let model = model(dir, cfg);
     let mut out = Outcome::default();
@@ -672,26 +774,53 @@ pub async fn turn(
         aloud,
         hears: words.is_none(),
     };
-    let system = build_voice_system(dir, cfg, manner, &format!("{} ({model})", brain.label), &routing(&gw, dir), memory_ctx);
+    let system = build_voice_system(
+        dir,
+        cfg,
+        manner,
+        &format!("{} ({model})", brain.label),
+        &routing(&gw, dir),
+        memory_ctx,
+    );
     let answer = Answer::new(hooks.piece);
-    let before = history.snapshot().pop().map(|(user, _)| user).unwrap_or_default();
+    let before = history
+        .snapshot()
+        .pop()
+        .map(|(user, _)| user)
+        .unwrap_or_default();
     let belt = Belt::new(cfg, specs, words.as_deref().unwrap_or_default(), &before);
 
     let in_time = if gemini {
         let said = match (&input, &words) {
             (Input::Audio(samples), None) => {
-                let wav = base64::engine::general_purpose::STANDARD.encode(crate::audio::to_wav(samples));
+                let wav =
+                    base64::engine::general_purpose::STANDARD.encode(crate::audio::to_wav(samples));
                 json!([{ "inlineData": { "mimeType": "audio/wav", "data": wav } },
                        { "text": "(The user just spoke this. Listen, then act or answer, and call heard along with it.)" }])
             }
             _ => json!([{ "text": words }]),
         };
         let google = Gemini::new(dir, &gw, &brain, model, manner)?;
-        gemini_turn(google, cfg, &system, history, said, manner, &mut out, &answer, belt, hooks).await?
+        gemini_turn(
+            google, cfg, &system, history, said, manner, &mut out, &answer, belt, hooks,
+        )
+        .await?
     } else {
         let provider = super::failover::wrap(super::provider::from_gateway(&brain, &model)?, dir);
         let words = words.clone().unwrap_or_default();
-        provider_turn(provider.as_ref(), cfg, &system, history, words, manner, &mut out, &answer, belt, hooks).await?
+        provider_turn(
+            provider.as_ref(),
+            cfg,
+            &system,
+            history,
+            words,
+            manner,
+            &mut out,
+            &answer,
+            belt,
+            hooks,
+        )
+        .await?
     };
 
     if !in_time {
@@ -712,9 +841,10 @@ pub async fn turn(
 async fn listen(samples: &[f32], cfg: &Config, can_hear: bool) -> Result<Option<String>> {
     use crate::speech::Heard;
     let (cfg, samples) = (cfg.clone(), samples.to_vec());
-    let heard = tokio::task::spawn_blocking(move || crate::speech::transcribe(&samples, &cfg, false))
-        .await
-        .context("speech recognition stopped")?;
+    let heard =
+        tokio::task::spawn_blocking(move || crate::speech::transcribe(&samples, &cfg, false))
+            .await
+            .context("speech recognition stopped")?;
     let heard = match heard {
         Err(e) if can_hear => {
             tracing::warn!("voice: not written down ({e:#}); the brain gets the sound");
@@ -725,7 +855,9 @@ async fn listen(samples: &[f32], cfg: &Config, can_hear: bool) -> Result<Option<
     match heard {
         Heard::Text(t) => Ok(Some(t)),
         Heard::TooShort => bail!("Please hold the hotkey a little longer while you speak."),
-        Heard::Silent => bail!("The microphone is silent. Check it isn't muted and is the default input device."),
+        Heard::Silent => {
+            bail!("The microphone is silent. Check it isn't muted and is the default input device.")
+        }
         Heard::NoWords => bail!("I could not make out words; please try again."),
     }
 }
@@ -749,7 +881,10 @@ fn routing(gw: &Gateway, dir: &Path) -> Value {
         .routes
         .iter()
         .map(|r| {
-            let label = gw.find(&r.provider).map(|p| p.label.as_str()).unwrap_or(&r.provider);
+            let label = gw
+                .find(&r.provider)
+                .map(|p| p.label.as_str())
+                .unwrap_or(&r.provider);
             json!({ "kind": r.kind, "provider": r.provider, "label": label, "model": r.model })
         })
         .collect();
@@ -790,7 +925,10 @@ struct Reply {
 impl Reply {
     fn take(&mut self, event: &Value, answer: &Answer<'_>) {
         let candidate = &event["candidates"][0];
-        if let Some(why) = candidate["finishReason"].as_str().or_else(|| event["promptFeedback"]["blockReason"].as_str()) {
+        if let Some(why) = candidate["finishReason"]
+            .as_str()
+            .or_else(|| event["promptFeedback"]["blockReason"].as_str())
+        {
             self.end = why.to_owned();
         }
         let used = &event["usageMetadata"];
@@ -802,13 +940,22 @@ impl Reply {
                 cache_read: count("cachedContentTokenCount"),
             };
         }
-        for part in candidate["content"]["parts"].as_array().into_iter().flatten() {
+        for part in candidate["content"]["parts"]
+            .as_array()
+            .into_iter()
+            .flatten()
+        {
             if part.get("functionCall").is_some() {
                 // Whole, with the signature that has to go back with it.
                 self.parts.push(part.clone());
                 continue;
             }
-            let Some(text) = part["text"].as_str().filter(|t| !t.is_empty() && part["thought"] != true) else { continue };
+            let Some(text) = part["text"]
+                .as_str()
+                .filter(|t| !t.is_empty() && part["thought"] != true)
+            else {
+                continue;
+            };
             answer.add(text);
             match self.parts.last_mut().and_then(|p| p.get_mut("text")) {
                 Some(Value::String(so_far)) => so_far.push_str(text),
@@ -829,14 +976,26 @@ fn no_levels() -> &'static Mutex<HashSet<String>> {
 static OVERTAKEN: Mutex<Option<Instant>> = Mutex::new(None);
 
 fn lately_overtaken() -> bool {
-    OVERTAKEN.lock().unwrap().is_some_and(|at| at.elapsed() < Duration::from_secs(10 * 60))
+    OVERTAKEN
+        .lock()
+        .unwrap()
+        .is_some_and(|at| at.elapsed() < Duration::from_secs(10 * 60))
 }
 
 impl<'a> Gemini<'a> {
-    fn new(dir: &'a Path, gw: &Gateway, brain: &GatewayProvider, model: String, manner: Manner) -> Result<Self> {
+    fn new(
+        dir: &'a Path,
+        gw: &Gateway,
+        brain: &GatewayProvider,
+        model: String,
+        manner: Manner,
+    ) -> Result<Self> {
         let mut keys = gateway::live_api_keys_ordered(gw, dir);
         if keys.is_empty() {
-            keys.push((0, gateway::key(dir, brain).context("no key for the voice brain")?));
+            keys.push((
+                0,
+                gateway::key(dir, brain).context("no key for the voice brain")?,
+            ));
         }
         let patience = match (manner.typed, lately_overtaken()) {
             (true, false) => 10_000,
@@ -844,7 +1003,14 @@ impl<'a> Gemini<'a> {
             (false, false) => 5_000,
             (false, true) => 1_500,
         };
-        Ok(Self { client: super::provider::http(), api: API.into(), dir, keys, model, patience: Duration::from_millis(patience) })
+        Ok(Self {
+            client: super::provider::http(),
+            api: API.into(),
+            dir,
+            keys,
+            model,
+            patience: Duration::from_millis(patience),
+        })
     }
 
     /// Asks a model and waits until it begins to think or to answer.
@@ -852,7 +1018,11 @@ impl<'a> Gemini<'a> {
         const LONGEST: Duration = Duration::from_secs(100);
         tokio::time::timeout(LONGEST, self.ask(key, model, body))
             .await
-            .unwrap_or_else(|_| Err(anyhow::anyhow!("Gemini: timed out, the answer did not begin")))
+            .unwrap_or_else(|_| {
+                Err(anyhow::anyhow!(
+                    "Gemini: timed out, the answer did not begin"
+                ))
+            })
     }
 
     async fn ask(&self, key: &str, model: &str, body: &Value) -> Result<Begun> {
@@ -864,7 +1034,10 @@ impl<'a> Gemini<'a> {
             }
             let resp = self
                 .client
-                .post(format!("{}/{model}:streamGenerateContent?alt=sse", self.api))
+                .post(format!(
+                    "{}/{model}:streamGenerateContent?alt=sse",
+                    self.api
+                ))
                 .header("x-goog-api-key", key)
                 .json(&body)
                 .send()
@@ -875,17 +1048,28 @@ impl<'a> Gemini<'a> {
                 break resp;
             }
             let said = read_json(resp).await.unwrap_or_default();
-            if levels && status.as_u16() == 400 && error_text(&said).to_lowercase().contains("thinking") {
+            if levels
+                && status.as_u16() == 400
+                && error_text(&said).to_lowercase().contains("thinking")
+            {
                 no_levels().lock().unwrap().insert(model.to_owned());
                 continue;
             }
             return Err(api_error("Gemini", status, &said));
         };
-        let mut begun = Begun { model: model.to_owned(), waiting: Vec::new(), events: Events::new("Gemini", resp) };
+        let mut begun = Begun {
+            model: model.to_owned(),
+            waiting: Vec::new(),
+            events: Events::new("Gemini", resp),
+        };
         while let Some(data) = begun.events.next().await? {
-            let Ok(event) = serde_json::from_str::<Value>(&data) else { continue };
+            let Ok(event) = serde_json::from_str::<Value>(&data) else {
+                continue;
+            };
             refused(&event)?;
-            let began = event["candidates"][0]["content"]["parts"].as_array().is_some_and(|p| !p.is_empty());
+            let began = event["candidates"][0]["content"]["parts"]
+                .as_array()
+                .is_some_and(|p| !p.is_empty());
             begun.waiting.push(event);
             if began {
                 break;
@@ -959,12 +1143,19 @@ impl<'a> Gemini<'a> {
                             return Ok(reply);
                         }
                         Ok(reply) => {
-                            let why = if reply.end.is_empty() { "an empty reply" } else { &reply.end };
+                            let why = if reply.end.is_empty() {
+                                "an empty reply"
+                            } else {
+                                &reply.end
+                            };
                             anyhow::anyhow!("Gemini gave no answer ({why})")
                         }
                         Err(e) => {
                             let why = super::failover::classify(&format!("{e:#}"));
-                            tracing::warn!("Gemini: {model}, key {} failed ({why:?}): {e:#}", slot + 1);
+                            tracing::warn!(
+                                "Gemini: {model}, key {} failed ({why:?}): {e:#}",
+                                slot + 1
+                            );
                             match why {
                                 // Nobody would take this request.
                                 None => return Err(e),
@@ -989,21 +1180,32 @@ fn refused(event: &Value) -> Result<()> {
     if !event["error"].is_object() {
         return Ok(());
     }
-    let code = event["error"]["code"].as_u64().map(|c| format!(" {c}")).unwrap_or_default();
-    bail!("Gemini API error{code}: {}", super::text::truncate_chars(&error_text(event), 500))
+    let code = event["error"]["code"]
+        .as_u64()
+        .map(|c| format!(" {c}"))
+        .unwrap_or_default();
+    bail!(
+        "Gemini API error{code}: {}",
+        super::text::truncate_chars(&error_text(event), 500)
+    )
 }
 
 impl Begun {
     /// Reads the answer to its end. One that breaks off in the middle is kept as it is:
     /// asking again would say everything twice.
     async fn read(mut self, answer: &Answer<'_>) -> Result<Reply> {
-        let mut reply = Reply { model: self.model, ..Reply::default() };
+        let mut reply = Reply {
+            model: self.model,
+            ..Reply::default()
+        };
         for event in &self.waiting {
             reply.take(event, answer);
         }
         loop {
             let event = match self.events.next().await {
-                Ok(Some(data)) => serde_json::from_str::<Value>(&data).map_err(anyhow::Error::from).and_then(|v| refused(&v).map(|()| v)),
+                Ok(Some(data)) => serde_json::from_str::<Value>(&data)
+                    .map_err(anyhow::Error::from)
+                    .and_then(|v| refused(&v).map(|()| v)),
                 Ok(None) => return Ok(reply),
                 Err(e) => Err(e),
             };
@@ -1052,7 +1254,11 @@ async fn gemini_turn(
         body["tools"] = json!([{ "functionDeclarations": declarations_for(&belt, manner.hears) }]);
         let reply = google.reply(&body, answer).await?;
         (hooks.usage)("gemini", &reply.model, &reply.usage);
-        let calls: Vec<Value> = reply.parts.iter().filter_map(|p| p.get("functionCall").cloned()).collect();
+        let calls: Vec<Value> = reply
+            .parts
+            .iter()
+            .filter_map(|p| p.get("functionCall").cloned())
+            .collect();
         contents.push(json!({ "role": "model", "parts": reply.parts }));
         if calls.is_empty() {
             match reply.end.as_str() {
@@ -1066,8 +1272,11 @@ async fn gemini_turn(
         for call in &calls {
             let name = call["name"].as_str().unwrap_or_default();
             let args = call.get("args").cloned().unwrap_or_else(|| json!({}));
-            let (mut text, image, is_error) = run_call(cfg, &mut belt, name, &args, out, hooks).await;
-            shown.extend(image.map(|i| json!({ "inlineData": { "mimeType": i.media_type, "data": i.data_b64 } })));
+            let (mut text, image, is_error) =
+                run_call(cfg, &mut belt, name, &args, out, hooks).await;
+            shown.extend(image.map(
+                |i| json!({ "inlineData": { "mimeType": i.media_type, "data": i.data_b64 } }),
+            ));
             if round + 1 == MAX_ROUNDS && results.len() + 1 == calls.len() {
                 text.push_str(LAST_STEP);
             }
@@ -1085,7 +1294,10 @@ async fn gemini_turn(
         answer.pause();
         // The newest picture says how things look now; the ones before it only take time.
         if !shown.is_empty() {
-            for parts in contents.iter_mut().filter_map(|c| c["parts"].as_array_mut()) {
+            for parts in contents
+                .iter_mut()
+                .filter_map(|c| c["parts"].as_array_mut())
+            {
                 if parts.iter().any(|p| p.get("functionResponse").is_some()) {
                     parts.retain(|p| p.get("inlineData").is_none());
                 }
@@ -1128,7 +1340,15 @@ async fn provider_turn(
         };
         let before = answer.len();
         let r = provider.stream_complete(&req, &say).await?;
-        (hooks.usage)(if r.provider.is_empty() { provider.name() } else { &r.provider }, &r.model, &r.usage);
+        (hooks.usage)(
+            if r.provider.is_empty() {
+                provider.name()
+            } else {
+                &r.provider
+            },
+            &r.model,
+            &r.usage,
+        );
         if answer.len() == before {
             answer.add(&r.text());
         }
@@ -1136,7 +1356,9 @@ async fn provider_turn(
         if calls.is_empty() {
             match &r.stop {
                 Stop::MaxTokens => answer.note(CUT_OFF),
-                Stop::Refusal(why) if answer.len() == 0 => bail!("the model refused to answer ({why})"),
+                Stop::Refusal(why) if answer.len() == 0 => {
+                    bail!("the model refused to answer ({why})")
+                }
                 _ => {}
             }
             return Ok(true);
@@ -1144,7 +1366,8 @@ async fn provider_turn(
         messages.push(r.as_msg());
         let mut blocks = Vec::new();
         for (i, (id, name, args)) in calls.iter().enumerate() {
-            let (mut text, image, is_error) = run_call(cfg, &mut belt, name, args, out, hooks).await;
+            let (mut text, image, is_error) =
+                run_call(cfg, &mut belt, name, args, out, hooks).await;
             if round + 1 == MAX_ROUNDS && i + 1 == calls.len() {
                 text.push_str(LAST_STEP);
             }
@@ -1156,10 +1379,19 @@ async fn provider_turn(
                     }
                 }
             }
-            blocks.push(Block::ToolResult { id: id.clone(), text, image, is_error });
+            blocks.push(Block::ToolResult {
+                id: id.clone(),
+                text,
+                image,
+                is_error,
+            });
         }
         answer.pause();
-        messages.push(Msg { role: Role::User, blocks, raw: None });
+        messages.push(Msg {
+            role: Role::User,
+            blocks,
+            raw: None,
+        });
     }
     Ok(false)
 }
@@ -1171,15 +1403,28 @@ mod tests {
     use super::*;
     use std::sync::Arc;
 
-    const SPOKEN: Manner = Manner { typed: false, aloud: true, hears: true };
-    const TYPED: Manner = Manner { typed: true, aloud: false, hears: false };
+    const SPOKEN: Manner = Manner {
+        typed: false,
+        aloud: true,
+        hears: true,
+    };
+    const TYPED: Manner = Manner {
+        typed: true,
+        aloud: false,
+        hears: false,
+    };
 
     fn scratch(what: &str) -> PathBuf {
         std::env::temp_dir().join(format!("ghost-voice-{what}-{}", uuid::Uuid::new_v4()))
     }
 
     fn block_on<T>(f: impl std::future::Future<Output = T>) -> T {
-        tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap().block_on(f)
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(f)
     }
 
     #[test]
@@ -1226,7 +1471,10 @@ mod tests {
         assert_eq!(s.len(), HISTORY_TURNS);
         assert_eq!(s[0].0, "q12");
         h.push(&"long ".repeat(5_000), "ok");
-        assert!(h.snapshot().last().unwrap().0.chars().count() < 8_100, "an attached file does not come along whole");
+        assert!(
+            h.snapshot().last().unwrap().0.chars().count() < 8_100,
+            "an attached file does not come along whole"
+        );
     }
 
     #[test]
@@ -1239,7 +1487,13 @@ mod tests {
         assert_eq!(h.messages().len(), 2);
         assert_eq!(h.gemini_contents().len(), 2);
         h.unfinished("now as a PDF", "stopped by the user");
-        assert_eq!(h.snapshot()[1], ("now as a PDF".to_owned(), "(Not answered: stopped by the user)".to_owned()));
+        assert_eq!(
+            h.snapshot()[1],
+            (
+                "now as a PDF".to_owned(),
+                "(Not answered: stopped by the user)".to_owned()
+            )
+        );
         h.unfinished("  ", "nothing was said");
         assert_eq!(h.snapshot().len(), 2);
     }
@@ -1247,7 +1501,10 @@ mod tests {
     #[test]
     fn delegation_schema_exposes_worker_selection() {
         let specs = declarations_for(&Belt::new(&Config::default(), &[], "", ""), false);
-        assert!(!specs.iter().any(|s| s["name"] == "heard"), "nothing to hear in typed words");
+        assert!(
+            !specs.iter().any(|s| s["name"] == "heard"),
+            "nothing to hear in typed words"
+        );
         let d = specs.iter().find(|s| s["name"] == "delegate_task").unwrap();
         assert_eq!(d["parameters"]["properties"]["provider"]["type"], "string");
         assert_eq!(d["parameters"]["properties"]["model"]["type"], "string");
@@ -1259,22 +1516,41 @@ mod tests {
         let dir = scratch("system");
         let mut cfg = Config::default();
         cfg.answer_style = "concise".into();
-        let told = |m: Manner| build_voice_system(&dir, &cfg, m, "Gemini", &json!({}), "Likes tea.");
+        let told =
+            |m: Manner| build_voice_system(&dir, &cfg, m, "Gemini", &json!({}), "Likes tea.");
 
         let spoken = told(SPOKEN);
-        assert!(spoken.contains(LIVE_VOICE_STYLE_RULE) && spoken.contains("spoken aloud") && spoken.contains("`heard`"));
+        assert!(
+            spoken.contains(LIVE_VOICE_STYLE_RULE)
+                && spoken.contains("spoken aloud")
+                && spoken.contains("`heard`")
+        );
         assert!(spoken.contains(DEFAULT_PERSONA.trim()) && !spoken.contains("## Answer style"));
 
         let typed = told(TYPED);
         for wrong in ["aloud", "`heard`", "voice assistant", LIVE_VOICE_STYLE_RULE] {
-            assert!(!typed.contains(wrong), "{wrong:?} is not for a typed message");
+            assert!(
+                !typed.contains(wrong),
+                "{wrong:?} is not for a typed message"
+            );
         }
-        assert!(typed.contains("markdown") && typed.contains("script the user wrote in") && typed.contains("## Answer style"));
+        assert!(
+            typed.contains("markdown")
+                && typed.contains("script the user wrote in")
+                && typed.contains("## Answer style")
+        );
         assert!(spoken.contains("Likes tea.") && typed.contains("Likes tea."));
-        assert!(told(Manner { aloud: true, ..TYPED }).contains("read aloud"));
+        assert!(told(Manner {
+            aloud: true,
+            ..TYPED
+        })
+        .contains("read aloud"));
 
         save_persona(&dir, "You are Chintu, a pirate.").unwrap();
-        assert!(told(SPOKEN).starts_with("You are Chintu, a pirate.") && told(TYPED).starts_with("You are Chintu, a pirate."));
+        assert!(
+            told(SPOKEN).starts_with("You are Chintu, a pirate.")
+                && told(TYPED).starts_with("You are Chintu, a pirate.")
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1291,19 +1567,34 @@ mod tests {
         ($log:expr, |$hooks:ident| $go:expr) => {{
             let log: &Log = &$log;
             let note = |what: String| log.lock().unwrap().push(what);
-            let run_tool = |name: String, args: Value| -> std::pin::Pin<Box<dyn std::future::Future<Output = Ran> + Send>> {
-                note(format!("tool {name} {args}"));
-                let image = (args["target"] == "camera").then(|| Image { media_type: "image/png".into(), data_b64: "AA".into() });
-                Box::pin(async move { (format!("{name} done"), image, false) })
-            };
-            let delegate = |task: String, kind: String, provider: String, model: String| -> Result<()> {
-                note(format!("work {kind}/{provider}/{model}: {task}"));
-                Ok(())
-            };
+            let run_tool =
+                |name: String,
+                 args: Value|
+                 -> std::pin::Pin<Box<dyn std::future::Future<Output = Ran> + Send>> {
+                    note(format!("tool {name} {args}"));
+                    let image = (args["target"] == "camera").then(|| Image {
+                        media_type: "image/png".into(),
+                        data_b64: "AA".into(),
+                    });
+                    Box::pin(async move { (format!("{name} done"), image, false) })
+                };
+            let delegate =
+                |task: String, kind: String, provider: String, model: String| -> Result<()> {
+                    note(format!("work {kind}/{provider}/{model}: {task}"));
+                    Ok(())
+                };
             let heard = |t: &str| note(format!("heard {t}"));
             let piece = |t: &str| note(format!("piece {t}"));
-            let usage = |p: &str, m: &str, u: &Usage| note(format!("usage {p}/{m} {}/{}", u.input, u.output));
-            let $hooks = &Hooks { run_tool: &run_tool, delegate: &delegate, heard: &heard, piece: &piece, usage: &usage };
+            let usage = |p: &str, m: &str, u: &Usage| {
+                note(format!("usage {p}/{m} {}/{}", u.input, u.output))
+            };
+            let $hooks = &Hooks {
+                run_tool: &run_tool,
+                delegate: &delegate,
+                heard: &heard,
+                piece: &piece,
+                usage: &usage,
+            };
             $go
         }};
     }
@@ -1311,7 +1602,10 @@ mod tests {
     /// What the log says about one kind of thing.
     fn of(log: &Log, kind: &str) -> Vec<String> {
         let log = log.lock().unwrap();
-        log.iter().filter_map(|l| l.strip_prefix(kind)?.strip_prefix(' ')).map(str::to_owned).collect()
+        log.iter()
+            .filter_map(|l| l.strip_prefix(kind)?.strip_prefix(' '))
+            .map(str::to_owned)
+            .collect()
     }
 
     fn open_tool() -> Vec<ToolSpec> {
@@ -1331,22 +1625,45 @@ mod tests {
                 r.blocks.insert(0, Block::Text("Opening it.".into()));
                 r
             }
-            1 => Scripted::tool("2", "delegate_task", json!({ "task": "Build a site", "kind": "software" })),
+            1 => Scripted::tool(
+                "2",
+                "delegate_task",
+                json!({ "task": "Build a site", "kind": "software" }),
+            ),
             _ => Scripted::text("  Notepad is open."),
         });
         let mut out = Outcome::default();
         with_hooks!(log, |hooks| {
             let answer = Answer::new(hooks.piece);
             let in_time = block_on(provider_turn(
-                model.as_ref(), &Config::default(), "system", &History::default(), "Notepad kholo".into(), TYPED, &mut out, &answer, open_belt(), hooks,
+                model.as_ref(),
+                &Config::default(),
+                "system",
+                &History::default(),
+                "Notepad kholo".into(),
+                TYPED,
+                &mut out,
+                &answer,
+                open_belt(),
+                hooks,
             ));
             assert!(in_time.unwrap());
-            assert_eq!(*answer.said.lock().unwrap(), "Opening it.\n\nNotepad is open.");
+            assert_eq!(
+                *answer.said.lock().unwrap(),
+                "Opening it.\n\nNotepad is open."
+            );
         });
-        assert_eq!(of(&log, "piece").concat(), "Opening it.\n\nNotepad is open.", "shown as it is kept");
+        assert_eq!(
+            of(&log, "piece").concat(),
+            "Opening it.\n\nNotepad is open.",
+            "shown as it is kept"
+        );
         assert_eq!(of(&log, "tool"), [r#"open {"target":"notepad"}"#]);
         assert_eq!(of(&log, "work"), ["software//: Build a site"]);
-        assert_eq!(out.delegated, [("Build a site".to_owned(), "software".to_owned())]);
+        assert_eq!(
+            out.delegated,
+            [("Build a site".to_owned(), "software".to_owned())]
+        );
         assert_eq!(of(&log, "usage").len(), 3, "each call is booked");
     }
 
@@ -1359,42 +1676,98 @@ mod tests {
         with_hooks!(Log::default(), |hooks| {
             let answer = Answer::new(hooks.piece);
             let in_time = block_on(provider_turn(
-                model.as_ref(), &Config::default(), "system", &History::default(), "What is there?".into(), TYPED, &mut Outcome::default(), &answer, open_belt(), hooks,
+                model.as_ref(),
+                &Config::default(),
+                "system",
+                &History::default(),
+                "What is there?".into(),
+                TYPED,
+                &mut Outcome::default(),
+                &answer,
+                open_belt(),
+                hooks,
             ));
             assert!(in_time.unwrap());
         });
         let pictures = |call: usize| -> Vec<bool> {
-            let blocks = model.calls()[call].messages.iter().flat_map(|m| m.blocks.clone()).collect::<Vec<_>>();
-            blocks.iter().filter_map(|b| if let Block::ToolResult { image, .. } = b { Some(image.is_some()) } else { None }).collect()
+            let blocks = model.calls()[call]
+                .messages
+                .iter()
+                .flat_map(|m| m.blocks.clone())
+                .collect::<Vec<_>>();
+            blocks
+                .iter()
+                .filter_map(|b| {
+                    if let Block::ToolResult { image, .. } = b {
+                        Some(image.is_some())
+                    } else {
+                        None
+                    }
+                })
+                .collect()
         };
         assert_eq!((pictures(1), pictures(2)), (vec![true], vec![false, true]));
 
         let (reply, _, requests) = ask_gemini(TYPED, |n, _, _| {
-            let call = json!([{ "functionCall": { "name": "open", "args": { "target": "camera" } } }]);
-            stream(&[says(if n < 2 { call } else { json!([{ "text": "A cat." }]) }, Some("STOP"))])
+            let call =
+                json!([{ "functionCall": { "name": "open", "args": { "target": "camera" } } }]);
+            stream(&[says(
+                if n < 2 {
+                    call
+                } else {
+                    json!([{ "text": "A cat." }])
+                },
+                Some("STOP"),
+            )])
         });
         assert_eq!(reply.unwrap(), "A cat.");
         let contents = &requests[2].1["contents"];
-        assert_eq!(contents[2]["parts"].as_array().unwrap().len(), 1, "the first picture is gone");
-        assert_eq!(contents[4]["parts"][1], json!({ "inlineData": { "mimeType": "image/png", "data": "AA" } }));
+        assert_eq!(
+            contents[2]["parts"].as_array().unwrap().len(),
+            1,
+            "the first picture is gone"
+        );
+        assert_eq!(
+            contents[4]["parts"][1],
+            json!({ "inlineData": { "mimeType": "image/png", "data": "AA" } })
+        );
     }
 
     #[test]
     fn the_steps_for_one_message_are_limited() {
         let log = Log::default();
-        let model = Scripted::new(|_, n| Scripted::tool(&n.to_string(), "open", json!({ "target": n })));
+        let model =
+            Scripted::new(|_, n| Scripted::tool(&n.to_string(), "open", json!({ "target": n })));
         with_hooks!(log, |hooks| {
             let answer = Answer::new(hooks.piece);
             let in_time = block_on(provider_turn(
-                model.as_ref(), &Config::default(), "system", &History::default(), "Open it".into(), TYPED, &mut Outcome::default(), &answer, open_belt(), hooks,
+                model.as_ref(),
+                &Config::default(),
+                "system",
+                &History::default(),
+                "Open it".into(),
+                TYPED,
+                &mut Outcome::default(),
+                &answer,
+                open_belt(),
+                hooks,
             ));
             assert!(!in_time.unwrap());
         });
         let calls = model.calls();
         assert_eq!(calls.len(), MAX_ROUNDS);
         let told_last = |m: &Msg| matches!(m.blocks.last(), Some(Block::ToolResult { text, .. }) if text.ends_with(LAST_STEP));
-        let told: Vec<usize> = calls.iter().enumerate().filter(|(_, c)| c.messages.last().is_some_and(told_last)).map(|(i, _)| i + 1).collect();
-        assert_eq!(told, [MAX_ROUNDS], "it is told before its last reply, not earlier");
+        let told: Vec<usize> = calls
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| c.messages.last().is_some_and(told_last))
+            .map(|(i, _)| i + 1)
+            .collect();
+        assert_eq!(
+            told,
+            [MAX_ROUNDS],
+            "it is told before its last reply, not earlier"
+        );
     }
 
     // ── Gemini, played by a server on this computer ──────────────────────────
@@ -1405,11 +1778,22 @@ mod tests {
     }
 
     fn stream(events: &[Value]) -> (u16, &'static str, String) {
-        (200, "text/event-stream", events.iter().map(|e| format!("data: {e}\r\n\r\n")).collect())
+        (
+            200,
+            "text/event-stream",
+            events
+                .iter()
+                .map(|e| format!("data: {e}\r\n\r\n"))
+                .collect(),
+        )
     }
 
     fn refusal(code: u16, text: &str) -> (u16, &'static str, String) {
-        (code, "application/json", json!({ "error": { "code": code, "message": text } }).to_string())
+        (
+            code,
+            "application/json",
+            json!({ "error": { "code": code, "message": text } }).to_string(),
+        )
     }
 
     /// One exchange with "some-model", answered by `server`: the reply (or the error), the
@@ -1433,10 +1817,25 @@ mod tests {
             let answer = Answer::new(hooks.piece);
             let said = json!([{ "text": "Notepad kholo" }]);
             let done = gemini_turn(
-                google, &Config::default(), "system", &History::default(), said, manner, &mut Outcome::default(), &answer, open_belt(), hooks,
+                google,
+                &Config::default(),
+                "system",
+                &History::default(),
+                said,
+                manner,
+                &mut Outcome::default(),
+                &answer,
+                open_belt(),
+                hooks,
             )
             .await;
-            let requests = server.requests.lock().unwrap().iter().map(|(path, _, body)| (path.clone(), body.clone())).collect();
+            let requests = server
+                .requests
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|(path, _, body)| (path.clone(), body.clone()))
+                .collect();
             (done.map(|_| answer.said.into_inner().unwrap()), requests)
         }));
         (reply.0, log, reply.1)
@@ -1448,28 +1847,59 @@ mod tests {
         let first = call.clone();
         let (reply, log, requests) = ask_gemini(TYPED, move |n, _, _| match n {
             0 => stream(&[
-                says(json!([{ "text": "The user wants…", "thought": true }]), None),
+                says(
+                    json!([{ "text": "The user wants…", "thought": true }]),
+                    None,
+                ),
                 says(json!([{ "text": "Open" }]), None),
                 says(json!([{ "text": "ing it." }, first.clone()]), Some("STOP")),
             ]),
-            _ => stream(&[says(json!([{ "text": "Notepad " }]), None), says(json!([{ "text": "is open." }, { "text": "", "thoughtSignature": "x" }]), Some("STOP"))]),
+            _ => stream(&[
+                says(json!([{ "text": "Notepad " }]), None),
+                says(
+                    json!([{ "text": "is open." }, { "text": "", "thoughtSignature": "x" }]),
+                    Some("STOP"),
+                ),
+            ]),
         });
         assert_eq!(reply.unwrap(), "Opening it.\n\nNotepad is open.");
-        assert_eq!(of(&log, "piece"), ["Open", "ing it.", "\n\n", "Notepad ", "is open."], "thoughts are not shown");
-        assert_eq!(of(&log, "usage"), ["gemini/some-model 10/7", "gemini/some-model 10/7"]);
+        assert_eq!(
+            of(&log, "piece"),
+            ["Open", "ing it.", "\n\n", "Notepad ", "is open."],
+            "thoughts are not shown"
+        );
+        assert_eq!(
+            of(&log, "usage"),
+            ["gemini/some-model 10/7", "gemini/some-model 10/7"]
+        );
 
-        assert!(requests[0].0.starts_with("/some-model:streamGenerateContent"), "{}", requests[0].0);
+        assert!(
+            requests[0]
+                .0
+                .starts_with("/some-model:streamGenerateContent"),
+            "{}",
+            requests[0].0
+        );
         let room = &requests[0].1["generationConfig"];
         assert_eq!(room["thinkingConfig"]["thinkingLevel"], "medium");
         let contents = &requests[1].1["contents"];
-        assert_eq!(contents[1], json!({ "role": "model", "parts": [{ "text": "Opening it." }, call] }));
-        assert_eq!(contents[2]["parts"][0]["functionResponse"], json!({ "id": "c1", "name": "open", "response": { "output": "open done" } }));
+        assert_eq!(
+            contents[1],
+            json!({ "role": "model", "parts": [{ "text": "Opening it." }, call] })
+        );
+        assert_eq!(
+            contents[2]["parts"][0]["functionResponse"],
+            json!({ "id": "c1", "name": "open", "response": { "output": "open done" } })
+        );
     }
 
     #[test]
     fn what_gemini_heard_may_come_with_the_answer() {
         let (reply, log, requests) = ask_gemini(SPOKEN, |_, _, _| {
-            stream(&[says(json!([{ "functionCall": { "name": "heard", "args": { "text": "kaise ho" } } }, { "text": "Badhiya!" }]), Some("STOP"))])
+            stream(&[says(
+                json!([{ "functionCall": { "name": "heard", "args": { "text": "kaise ho" } } }, { "text": "Badhiya!" }]),
+                Some("STOP"),
+            )])
         });
         assert_eq!(reply.unwrap(), "Badhiya!");
         assert_eq!(of(&log, "heard"), ["kaise ho"]);
@@ -1492,7 +1922,10 @@ mod tests {
         // One that is thinking is left alone.
         let (reply, log, _) = ask_gemini(TYPED, |_, path, _| {
             assert!(path.contains("some-model"), "{path}");
-            stream(&[says(json!([{ "text": "Hm…", "thought": true }]), None), says(json!([{ "text": "thought through" }]), Some("STOP"))])
+            stream(&[
+                says(json!([{ "text": "Hm…", "thought": true }]), None),
+                says(json!([{ "text": "thought through" }]), Some("STOP")),
+            ])
         });
         assert_eq!(reply.unwrap(), "thought through");
         assert_eq!(of(&log, "usage"), ["gemini/some-model 10/7"]);
@@ -1510,7 +1943,10 @@ mod tests {
             stream(&[says(json!([{ "text": "here" }]), Some("STOP"))])
         });
         assert_eq!(reply.unwrap(), "here");
-        let models: Vec<&str> = requests.iter().map(|(p, _)| p.trim_start_matches('/').split(':').next().unwrap()).collect();
+        let models: Vec<&str> = requests
+            .iter()
+            .map(|(p, _)| p.trim_start_matches('/').split(':').next().unwrap())
+            .collect();
         assert_eq!(models, ["some-model", DEFAULT_MODEL, DEFAULT_MODEL]);
         no_levels().lock().unwrap().remove(DEFAULT_MODEL);
     }
@@ -1518,14 +1954,19 @@ mod tests {
     #[test]
     fn an_answer_that_breaks_off_is_kept_and_never_repeated() {
         let broken = || json!({ "error": { "code": 503, "message": "overloaded" } });
-        let (reply, _, requests) = ask_gemini(TYPED, move |_, _, _| stream(&[says(json!([{ "text": "Half of" }]), None), broken()]));
+        let (reply, _, requests) = ask_gemini(TYPED, move |_, _, _| {
+            stream(&[says(json!([{ "text": "Half of" }]), None), broken()])
+        });
         assert_eq!(reply.unwrap(), format!("Half of\n\n{BROKEN_OFF}"));
         assert_eq!(requests.len(), 1);
 
         // Nothing was shown yet: somebody else is asked.
         let (reply, _, _) = ask_gemini(TYPED, move |_, path, _| {
             if path.contains("some-model") {
-                return stream(&[says(json!([{ "text": "Hm…", "thought": true }]), None), broken()]);
+                return stream(&[
+                    says(json!([{ "text": "Hm…", "thought": true }]), None),
+                    broken(),
+                ]);
             }
             stream(&[says(json!([{ "text": "All of it." }]), Some("MAX_TOKENS"))])
         });
@@ -1534,7 +1975,9 @@ mod tests {
 
     #[test]
     fn a_wrong_request_is_not_sent_around() {
-        let (reply, _, requests) = ask_gemini(TYPED, |_, _, _| refusal(400, "Request contains an invalid argument."));
+        let (reply, _, requests) = ask_gemini(TYPED, |_, _, _| {
+            refusal(400, "Request contains an invalid argument.")
+        });
         assert!(reply.unwrap_err().to_string().contains("invalid argument"));
         assert_eq!(requests.len(), 1);
     }
@@ -1549,15 +1992,37 @@ mod tests {
         let dir = Config::dir();
         let cfg = Config::load().unwrap_or_default();
         println!("brain ready: {}, model: {}", ready(&dir), model(&dir, &cfg));
-        for say in ["Hi Ghost, kaise ho? Ek line mein jawab do.", "Notepad kholo", "Build me a small to-do web app in React with tests"] {
+        for say in [
+            "Hi Ghost, kaise ho? Ek line mein jawab do.",
+            "Notepad kholo",
+            "Build me a small to-do web app in React with tests",
+        ] {
             let log = Log::default();
             let started = Instant::now();
-            let r = with_hooks!(log, |hooks| block_on(turn(&dir, &cfg, &History::default(), "", Input::Text(say), false, &open_tool(), hooks)));
+            let r = with_hooks!(log, |hooks| block_on(turn(
+                &dir,
+                &cfg,
+                &History::default(),
+                "",
+                Input::Text(say),
+                false,
+                &open_tool(),
+                hooks
+            )));
             match r {
-                Ok(o) => println!("SAY {say:?}\n  reply={:?}\n  {:.1}s", o.reply, started.elapsed().as_secs_f32()),
+                Ok(o) => println!(
+                    "SAY {say:?}\n  reply={:?}\n  {:.1}s",
+                    o.reply,
+                    started.elapsed().as_secs_f32()
+                ),
                 Err(e) => println!("SAY {say:?}\n  ERROR {e:#}"),
             }
-            for l in log.lock().unwrap().iter().filter(|l| !l.starts_with("piece")) {
+            for l in log
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|l| !l.starts_with("piece"))
+            {
                 println!("  {l}");
             }
         }
@@ -1567,15 +2032,36 @@ mod tests {
     #[test]
     #[ignore]
     fn live_voice_audio() {
-        let Ok(path) = std::env::var("GHOST_VOICE_WAV") else { println!("set GHOST_VOICE_WAV"); return };
+        let Ok(path) = std::env::var("GHOST_VOICE_WAV") else {
+            println!("set GHOST_VOICE_WAV");
+            return;
+        };
         let mut r = hound::WavReader::open(&path).unwrap();
-        let samples: Vec<f32> = r.samples::<i16>().filter_map(|s| s.ok()).map(|s| s as f32 / 32768.0).collect();
+        let samples: Vec<f32> = r
+            .samples::<i16>()
+            .filter_map(|s| s.ok())
+            .map(|s| s as f32 / 32768.0)
+            .collect();
         let dir = Config::dir();
         let cfg = Config::load().unwrap_or_default();
         let log = Log::default();
         let started = Instant::now();
-        match with_hooks!(log, |hooks| block_on(turn(&dir, &cfg, &History::default(), "", Input::Audio(&samples), true, &open_tool(), hooks))) {
-            Ok(o) => println!("AUDIO heard={:?} reply={:?} ({:.1}s)", o.heard, o.reply, started.elapsed().as_secs_f32()),
+        match with_hooks!(log, |hooks| block_on(turn(
+            &dir,
+            &cfg,
+            &History::default(),
+            "",
+            Input::Audio(&samples),
+            true,
+            &open_tool(),
+            hooks
+        ))) {
+            Ok(o) => println!(
+                "AUDIO heard={:?} reply={:?} ({:.1}s)",
+                o.heard,
+                o.reply,
+                started.elapsed().as_secs_f32()
+            ),
             Err(e) => println!("AUDIO ERROR {e:#}"),
         }
     }
@@ -1587,14 +2073,22 @@ mod tests {
         assert_eq!(brain(&dir).unwrap().id, "gemini");
         let mut cfg = Config::default();
         cfg.voice_model = "gemini-flash-lite-latest".into();
-        assert_eq!(model(&dir, &cfg), "gemini-flash-lite-latest", "the voice setting, until a model is chosen for the brain");
+        assert_eq!(
+            model(&dir, &cfg),
+            "gemini-flash-lite-latest",
+            "the voice setting, until a model is chosen for the brain"
+        );
         gw.set_brain("openai", Some("gpt-4o")).unwrap();
         gw.save(&dir).unwrap();
         assert_eq!(brain(&dir).unwrap().id, "openai");
         assert_eq!(model(&dir, &cfg), "gpt-4o");
         gw.set_brain("openai", None).unwrap();
         gw.save(&dir).unwrap();
-        assert_eq!(model(&dir, &cfg), gw.find("openai").unwrap().model, "a Gemini name means nothing to OpenAI");
+        assert_eq!(
+            model(&dir, &cfg),
+            gw.find("openai").unwrap().model,
+            "a Gemini name means nothing to OpenAI"
+        );
         gw.remove_provider("openai").unwrap();
         gw.save(&dir).unwrap();
         assert_eq!(brain(&dir).unwrap().id, "gemini");
@@ -1603,7 +2097,11 @@ mod tests {
 
     #[test]
     fn hundreds_of_picked_tools_are_capped_fast_ones_first() {
-        let spec = |name: &str| ToolSpec { name: name.into(), description: String::new(), input_schema: json!({"type":"object","properties":{}}) };
+        let spec = |name: &str| ToolSpec {
+            name: name.into(),
+            description: String::new(),
+            input_schema: json!({"type":"object","properties":{}}),
+        };
         let mut specs: Vec<ToolSpec> = (0..200).map(|i| spec(&format!("extra_{i}"))).collect();
         specs.push(spec("open"));
         specs.push(spec("list_windows"));
@@ -1612,19 +2110,38 @@ mod tests {
         let mut picks: Vec<String> = vec!["open".into(), "list_windows".into()];
         picks.extend((0..198).map(|i| format!("extra_{i}")));
         cfg.set_quick_tools(picks);
-        let names: Vec<String> = declarations_for(&Belt::new(&cfg, &specs, "", ""), true).iter().map(|d| d["name"].as_str().unwrap().to_owned()).collect();
-        assert_eq!(names.len(), VOICE_DIRECT_MAX + 2, "the cap, plus heard and delegate_task");
-        assert_eq!(&names[..2], ["open", "list_windows"], "the voice model's own fast tools come first");
+        let names: Vec<String> = declarations_for(&Belt::new(&cfg, &specs, "", ""), true)
+            .iter()
+            .map(|d| d["name"].as_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(
+            names.len(),
+            VOICE_DIRECT_MAX + 2,
+            "the cap, plus heard and delegate_task"
+        );
+        assert_eq!(
+            &names[..2],
+            ["open", "list_windows"],
+            "the voice model's own fast tools come first"
+        );
         assert_eq!(names[2], "extra_0", "then the user's picks in their order");
         assert!(names.contains(&"delegate_task".to_owned()));
         // With the words at hand only those that fit them are declared, and the rest can be found.
         let mut belt = Belt::new(&cfg, &specs, "window kholo", "");
-        let told: Vec<String> = provider_tool_specs_for(&belt).into_iter().map(|t| t.name).collect();
-        assert!(told.len() <= ALWAYS.len() + FITTING + 2 && told.iter().any(|n| n == "search_tools"), "{told:?}");
+        let told: Vec<String> = provider_tool_specs_for(&belt)
+            .into_iter()
+            .map(|t| t.name)
+            .collect();
+        assert!(
+            told.len() <= ALWAYS.len() + FITTING + 2 && told.iter().any(|n| n == "search_tools"),
+            "{told:?}"
+        );
         assert!(told.contains(&"open".to_owned()) && !told.contains(&"extra_150".to_owned()));
         let (said, failed) = belt.look_up(&json!({ "query": "extra_150" }));
         assert!(!failed && said.contains("extra_150"), "{said}");
-        assert!(provider_tool_specs_for(&belt).iter().any(|t| t.name == "extra_150"));
+        assert!(provider_tool_specs_for(&belt)
+            .iter()
+            .any(|t| t.name == "extra_150"));
         assert!(belt.look_up(&json!({})).1);
     }
 }

@@ -97,13 +97,27 @@ pub async fn run_forever_with_cancel(
             }
         }
         while let Some(result) = learning_workers.try_join_next() {
-            if let Err(e) = result { tracing::warn!("idle learning worker stopped: {e}"); }
+            if let Err(e) = result {
+                tracing::warn!("idle learning worker stopped: {e}");
+            }
         }
         // Work handed over by voice counts too: idle research must not compete with it for the models.
-        let foreground = shared.foreground_runs.load(std::sync::atomic::Ordering::SeqCst)>0
-            || shared.active_bg_tasks.load(std::sync::atomic::Ordering::SeqCst)>0
+        let foreground = shared
+            .foreground_runs
+            .load(std::sync::atomic::Ordering::SeqCst)
+            > 0
+            || shared
+                .active_bg_tasks
+                .load(std::sync::atomic::Ordering::SeqCst)
+                > 0
             || super::operators::has_running();
-        if foreground || !active.is_empty() || shared.cfg().paused || !super::learning::settings(&shared.db).map(|s|s.enabled).unwrap_or(false) {
+        if foreground
+            || !active.is_empty()
+            || shared.cfg().paused
+            || !super::learning::settings(&shared.db)
+                .map(|s| s.enabled)
+                .unwrap_or(false)
+        {
             learning_cancel.cancel();
         }
         if shared.cfg().paused {
@@ -156,7 +170,7 @@ pub async fn run_forever_with_cancel(
             let cancel = learning_cancel.clone();
             let shared = shared.clone();
             learning_workers.spawn(async move {
-                if let Err(e) = super::learning::cycle(shared,cancel).await {
+                if let Err(e) = super::learning::cycle(shared, cancel).await {
                     tracing::debug!("idle research deferred: {e:#}");
                 }
             });
@@ -184,13 +198,20 @@ async fn run_claimed(
     claim: Claim,
     cancel: CancellationToken,
 ) -> Result<()> {
-    let run = super::runs::start(Some(shared), super::runs::Start {
-        kind: if claim.task.kind == "agent" { "task" } else { claim.task.kind.as_str() },
-        title: &claim.task.title,
-        parent: None,
-        parent_token: Some(&cancel),
-        deadline: None,
-    });
+    let run = super::runs::start(
+        Some(shared),
+        super::runs::Start {
+            kind: if claim.task.kind == "agent" {
+                "task"
+            } else {
+                claim.task.kind.as_str()
+            },
+            title: &claim.task.title,
+            parent: None,
+            parent_token: Some(&cancel),
+            deadline: None,
+        },
+    );
     let cancel = run.token.clone();
     let _cancel_on_drop = scopeguard::guard(cancel.clone(), |token| token.cancel());
     let watchdog = {
@@ -211,7 +232,9 @@ async fn run_claimed(
                 // Heartbeat lease renewal every 60 seconds while running.
                 polls += 1;
                 if polls % 600 == 0 {
-                    if !tasks::renew_lease(&shared.db, &claim, tasks::DEFAULT_LEASE_MS).unwrap_or(false) {
+                    if !tasks::renew_lease(&shared.db, &claim, tasks::DEFAULT_LEASE_MS)
+                        .unwrap_or(false)
+                    {
                         cancel.cancel();
                         break;
                     }
@@ -247,7 +270,10 @@ async fn run_claimed(
             run.finish("failed", &msg);
             tasks::fail(&shared.db, &claim, &msg)?;
             if !ask_after_giving_up(shared, sink, &claim) {
-                super::outbox::say(&shared.db, sink.as_ref(), "task",
+                super::outbox::say(
+                    &shared.db,
+                    sink.as_ref(),
+                    "task",
                     &format!("Background task \"{}\" failed", claim.task.title),
                     &preview(&msg, 220),
                 );
@@ -261,7 +287,10 @@ async fn run_claimed(
             run.finish("timed_out", &msg);
             tasks::time_out(&shared.db, &claim, &msg)?;
             if !ask_after_giving_up(shared, sink, &claim) {
-                super::outbox::say(&shared.db, sink.as_ref(), "task",
+                super::outbox::say(
+                    &shared.db,
+                    sink.as_ref(),
+                    "task",
                     &format!("Background task \"{}\" timed out", claim.task.title),
                     &msg,
                 );
@@ -273,14 +302,23 @@ async fn run_claimed(
 
 /// How the task really ended, for the run history.
 fn final_status(shared: &Arc<Shared>, claim: &Claim) -> (&'static str, String) {
-    let Ok(Some(t)) = tasks::get(&shared.db, &claim.task.id) else { return ("interrupted", String::new()) };
+    let Ok(Some(t)) = tasks::get(&shared.db, &claim.task.id) else {
+        return ("interrupted", String::new());
+    };
     if let Some(q) = super::questions::pending_for(&shared.db, &t.id) {
         return ("waiting_for_user", q);
     }
     let detail = t.error.clone().unwrap_or_default();
     match t.status.as_str() {
         "completed" => ("completed", String::new()),
-        "blocked" => ("blocked", if detail.is_empty() { t.result.unwrap_or_default() } else { detail }),
+        "blocked" => (
+            "blocked",
+            if detail.is_empty() {
+                t.result.unwrap_or_default()
+            } else {
+                detail
+            },
+        ),
         "failed" => ("failed", detail),
         "cancelled" => ("cancelled", detail),
         _ => ("interrupted", detail),
@@ -290,30 +328,59 @@ fn final_status(shared: &Arc<Shared>, claim: &Claim) -> (&'static str, String) {
 /// A recurring task that stopped after too many failures becomes a question, which
 /// is the one way the user can start it again. Returns whether it was asked.
 fn ask_after_giving_up(shared: &Arc<Shared>, sink: &Arc<dyn Sink>, claim: &Claim) -> bool {
-    let Ok(Some(t)) = tasks::get(&shared.db, &claim.task.id) else { return false };
-    if t.status != "blocked" || t.failures < tasks::MAX_FAILURES || super::questions::pending_for(&shared.db, &t.id).is_some() {
+    let Ok(Some(t)) = tasks::get(&shared.db, &claim.task.id) else {
+        return false;
+    };
+    if t.status != "blocked"
+        || t.failures < tasks::MAX_FAILURES
+        || super::questions::pending_for(&shared.db, &t.id).is_some()
+    {
         return false;
     }
     let error = t.error.unwrap_or_default();
-    let question = format!("{} Answer to try again (add anything that helps), or cancel the task.", preview(&error, 400));
+    let question = format!(
+        "{} Answer to try again (add anything that helps), or cancel the task.",
+        preview(&error, 400)
+    );
     if let Err(e) = super::questions::park(&shared.db, &t.id, &question) {
         tracing::warn!("question not saved: {e:#}");
         return false;
     }
-    super::outbox::say(&shared.db, sink.as_ref(), "question", &format!("\"{}\" stopped and needs you", t.title), &preview(&question, 300));
+    super::outbox::say(
+        &shared.db,
+        sink.as_ref(),
+        "question",
+        &format!("\"{}\" stopped and needs you", t.title),
+        &preview(&question, 300),
+    );
     true
 }
 
 /// Park a task until the user answers.
-fn park_for_answer(shared: &Arc<Shared>, sink: &Arc<dyn Sink>, claim: &Claim, q: &str) -> Result<()> {
+fn park_for_answer(
+    shared: &Arc<Shared>,
+    sink: &Arc<dyn Sink>,
+    claim: &Claim,
+    q: &str,
+) -> Result<()> {
     if super::questions::block_task(&shared.db, &claim.task.id, &claim.lease, q)? {
         super::outbox::notify(
             &shared.db,
             sink.as_ref(),
             "question",
             &format!("\"{}\" needs your answer", claim.task.title),
-            &format!("{}\nAnswer it on the Tasks page; the task continues from where it stopped.", preview(q, 300)),
-            Some(format!("question:{}:{}", claim.task.id, super::text::sha256_hex(q.as_bytes())).as_str()),
+            &format!(
+                "{}\nAnswer it on the Tasks page; the task continues from where it stopped.",
+                preview(q, 300)
+            ),
+            Some(
+                format!(
+                    "question:{}:{}",
+                    claim.task.id,
+                    super::text::sha256_hex(q.as_bytes())
+                )
+                .as_str(),
+            ),
         );
     }
     Ok(())
@@ -346,7 +413,11 @@ async fn run_claim(
         let title = format!("Watch \"{}\"", claim.task.title);
         // The alert is saved with the new monitor state in one transaction, then shown.
         // A retry from the old state produces the same key, so it never alerts twice.
-        let dedup = format!("monitor:{}:{}", claim.task.id, super::text::sha256_hex(state_json.as_bytes()));
+        let dedup = format!(
+            "monitor:{}:{}",
+            claim.task.id,
+            super::text::sha256_hex(state_json.as_bytes())
+        );
         tasks::finish_and(&shared.db, claim, &check.summary, Some(&state_json), |c| {
             if check.notify {
                 super::outbox::enqueue_in(c, "monitor", &title, &check.summary, Some(&dedup))?;
@@ -359,9 +430,22 @@ async fn run_claim(
 
     if claim.task.kind == "reminder" {
         // Nothing to think about: the words, at the time.
-        let late = claim.task.next_run_at.map(|t| unix_ms() - t).filter(|ms| *ms > 5 * 60_000);
-        let words = match claim.task.next_run_at.filter(|_| late.is_some()).and_then(chrono::DateTime::from_timestamp_millis) {
-            Some(t) => format!("{} (this was for {})", claim.task.prompt, t.with_timezone(&chrono::Local).format("%a %d %b, %H:%M")),
+        let late = claim
+            .task
+            .next_run_at
+            .map(|t| unix_ms() - t)
+            .filter(|ms| *ms > 5 * 60_000);
+        let words = match claim
+            .task
+            .next_run_at
+            .filter(|_| late.is_some())
+            .and_then(chrono::DateTime::from_timestamp_millis)
+        {
+            Some(t) => format!(
+                "{} (this was for {})",
+                claim.task.prompt,
+                t.with_timezone(&chrono::Local).format("%a %d %b, %H:%M")
+            ),
             None => claim.task.prompt.clone(),
         };
         tasks::finish(&shared.db, claim, &words, None)?;
@@ -436,7 +520,13 @@ async fn run_claim(
         let summary = super::social::summary(&results, &attempted);
         let ok_count = results.iter().filter(|r| r.is_ok()).count();
         if ok_count == 0 {
-            super::outbox::say(&shared.db, sink.as_ref(), "task", &format!("Post failed \"{}\"", claim.task.title), &summary);
+            super::outbox::say(
+                &shared.db,
+                sink.as_ref(),
+                "task",
+                &format!("Post failed \"{}\"", claim.task.title),
+                &summary,
+            );
             tasks::fail(&shared.db, claim, &summary)?;
         } else if !remaining.is_empty() {
             let rem_job = super::social::PostJob {
@@ -444,13 +534,22 @@ async fn run_claim(
                 platforms: remaining,
             };
             let rem_state = serde_json::to_string(&rem_job)?;
-            super::outbox::say(&shared.db, sink.as_ref(), "task", 
+            super::outbox::say(
+                &shared.db,
+                sink.as_ref(),
+                "task",
                 &format!("Partially published \"{}\"", claim.task.title),
                 &summary,
             );
             tasks::fail_with_state(&shared.db, claim, &summary, Some(&rem_state))?;
         } else {
-            super::outbox::say(&shared.db, sink.as_ref(), "task", &format!("Published \"{}\"", claim.task.title), &summary);
+            super::outbox::say(
+                &shared.db,
+                sink.as_ref(),
+                "task",
+                &format!("Published \"{}\"", claim.task.title),
+                &summary,
+            );
             tasks::finish(&shared.db, claim, &summary, None)?;
         }
         return Ok(());
@@ -506,7 +605,10 @@ async fn run_claim(
                 .map(|i| i.title.as_str())
                 .collect::<Vec<_>>()
                 .join("; ");
-            super::outbox::say(&shared.db, sink.as_ref(), "task", 
+            super::outbox::say(
+                &shared.db,
+                sink.as_ref(),
+                "task",
                 &format!(
                     "Feed \"{}\"",
                     if feed_title.is_empty() {
@@ -566,7 +668,11 @@ async fn run_claim(
         let cfg = shared.cfg();
         let provider = shared.provider(&cfg)?;
         let bg: Arc<dyn Sink> = Arc::new(BackgroundSink(sink.clone()));
-        let opts = TurnOptions { background: true, workflow: Some("quick".into()), ..TurnOptions::default() };
+        let opts = TurnOptions {
+            background: true,
+            workflow: Some("quick".into()),
+            ..TurnOptions::default()
+        };
         let answer = run_turn(
             shared.clone(),
             provider,
@@ -612,7 +718,10 @@ async fn run_claim(
                 &format!("Objective completed ({progress}%): {answer}"),
                 Some(&updated_state),
             )?;
-            super::outbox::say(&shared.db, sink.as_ref(), "task", 
+            super::outbox::say(
+                &shared.db,
+                sink.as_ref(),
+                "task",
                 &format!("Autopilot completed: {}", claim.task.title),
                 &preview(&answer, 300),
             );
@@ -624,7 +733,10 @@ async fn run_claim(
                 &format!("Blocked at {progress}%: {answer}"),
                 Some(&updated_state),
             )?;
-            super::outbox::say(&shared.db, sink.as_ref(), "task", 
+            super::outbox::say(
+                &shared.db,
+                sink.as_ref(),
+                "task",
                 &format!("Autopilot blocked: {}", claim.task.title),
                 &format!("Blocked at {progress}%: {}", preview(&answer, 200)),
             );
@@ -636,7 +748,10 @@ async fn run_claim(
                 &format!("Stopped after 3 stalls at {}%", state.best_progress),
                 Some(&updated_state),
             )?;
-            super::outbox::say(&shared.db, sink.as_ref(), "task", 
+            super::outbox::say(
+                &shared.db,
+                sink.as_ref(),
+                "task",
                 &format!("Autopilot stalled: {}", claim.task.title),
                 &format!(
                     "No progress for 3 iterations (stuck at {}%)",
@@ -654,7 +769,10 @@ async fn run_claim(
                 ),
                 Some(&updated_state),
             )?;
-            super::outbox::say(&shared.db, sink.as_ref(), "task", 
+            super::outbox::say(
+                &shared.db,
+                sink.as_ref(),
+                "task",
                 &format!("Autopilot reached max iterations: {}", claim.task.title),
                 &format!(
                     "Finished {} iterations at {}%",
@@ -675,10 +793,22 @@ async fn run_claim(
     let cfg = shared.cfg();
     let provider = shared.provider(&cfg)?;
     let bg: Arc<dyn Sink> = Arc::new(BackgroundSink(sink.clone()));
-    let opts = TurnOptions { background: true, workflow: Some("quick".into()), ..TurnOptions::default() };
+    let opts = TurnOptions {
+        background: true,
+        workflow: Some("quick".into()),
+        ..TurnOptions::default()
+    };
     let (answer, reached_end) = super::board::watch(super::questions::in_task(
         claim.task.id.clone(),
-        run_turn(shared.clone(), provider, bg, cfg, &claim.task.prompt, opts, cancel.clone()),
+        run_turn(
+            shared.clone(),
+            provider,
+            bg,
+            cfg,
+            &claim.task.prompt,
+            opts,
+            cancel.clone(),
+        ),
     ))
     .await;
     let answer = match answer {
@@ -704,11 +834,19 @@ async fn run_claim(
         return park_for_answer(shared, sink, claim, &w.ask);
     }
     if reached_end == Some(false) {
-        tasks::fail_with_result(&shared.db, claim, "It stopped before it was finished.", &answer)?;
+        tasks::fail_with_result(
+            &shared.db,
+            claim,
+            "It stopped before it was finished.",
+            &answer,
+        )?;
         return Ok(());
     }
     if tasks::finish(&shared.db, claim, &answer, None)? {
-        super::outbox::say(&shared.db, sink.as_ref(), "task",
+        super::outbox::say(
+            &shared.db,
+            sink.as_ref(),
+            "task",
             &format!("Background task \"{}\" finished", claim.task.title),
             &preview(&answer, 300),
         );
@@ -734,7 +872,11 @@ async fn run_inbound(
     let cfg = shared.cfg();
     let provider = shared.provider(&cfg)?;
     let bg: Arc<dyn Sink> = Arc::new(BackgroundSink(sink.clone()));
-    let opts = TurnOptions { background: true, workflow: Some(workflow), ..TurnOptions::default() };
+    let opts = TurnOptions {
+        background: true,
+        workflow: Some(workflow),
+        ..TurnOptions::default()
+    };
     let (outcome, reached_end) = super::board::watch(run_turn(
         shared.clone(),
         provider,
@@ -754,7 +896,9 @@ async fn run_inbound(
             Ok(Some((url, body, hook, hops))) => {
                 let dir = shared.dir.clone();
                 tokio::spawn(async move {
-                    if let Err(e) = super::inbound::send_callback(&dir, &url, &body, &hook, hops).await {
+                    if let Err(e) =
+                        super::inbound::send_callback(&dir, &url, &body, &hook, hops).await
+                    {
                         tracing::warn!("inbound callback to {url} failed: {e:#}");
                     }
                 });
@@ -776,11 +920,22 @@ async fn run_inbound(
         Err(e) => return Err(e),
     };
     if reached_end == Some(false) {
-        tasks::fail_with_result(&shared.db, claim, "It stopped before it was finished.", &answer)?;
+        tasks::fail_with_result(
+            &shared.db,
+            claim,
+            "It stopped before it was finished.",
+            &answer,
+        )?;
         return Ok(());
     }
     if tasks::finish(&shared.db, claim, &answer, None)? && notify {
-        super::outbox::say(&shared.db, sink.as_ref(), "task", &claim.task.title, &preview(&answer, 300));
+        super::outbox::say(
+            &shared.db,
+            sink.as_ref(),
+            "task",
+            &claim.task.title,
+            &preview(&answer, 300),
+        );
     }
     Ok(())
 }

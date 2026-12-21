@@ -42,24 +42,39 @@ impl Db {
             cols.iter().any(|c| c == "verified")
         };
         if !has_verified {
-            let _ = conn.execute("ALTER TABLE turns ADD COLUMN verified INTEGER NOT NULL DEFAULT 1", []);
+            let _ = conn.execute(
+                "ALTER TABLE turns ADD COLUMN verified INTEGER NOT NULL DEFAULT 1",
+                [],
+            );
         }
         // `attempts` counts every run; `failures` only those in a row since the last success.
         let has_failures = {
             let mut st = conn.prepare("PRAGMA table_info(tasks)")?;
-            let cols: Vec<String> = st.query_map([], |r| r.get::<_, String>(1))?.filter_map(|r| r.ok()).collect();
+            let cols: Vec<String> = st
+                .query_map([], |r| r.get::<_, String>(1))?
+                .filter_map(|r| r.ok())
+                .collect();
             cols.iter().any(|c| c == "failures")
         };
         if !has_failures {
-            let _ = conn.execute("ALTER TABLE tasks ADD COLUMN failures INTEGER NOT NULL DEFAULT 0", []);
+            let _ = conn.execute(
+                "ALTER TABLE tasks ADD COLUMN failures INTEGER NOT NULL DEFAULT 0",
+                [],
+            );
         }
         let has_hash = {
             let mut st = conn.prepare("PRAGMA table_info(idx_files)")?;
-            let cols: Vec<String> = st.query_map([], |r| r.get::<_, String>(1))?.filter_map(|r| r.ok()).collect();
+            let cols: Vec<String> = st
+                .query_map([], |r| r.get::<_, String>(1))?
+                .filter_map(|r| r.ok())
+                .collect();
             cols.iter().any(|c| c == "hash")
         };
         if !has_hash {
-            let _ = conn.execute("ALTER TABLE idx_files ADD COLUMN hash TEXT NOT NULL DEFAULT ''", []);
+            let _ = conn.execute(
+                "ALTER TABLE idx_files ADD COLUMN hash TEXT NOT NULL DEFAULT ''",
+                [],
+            );
         }
         let fts = conn
             .execute_batch(

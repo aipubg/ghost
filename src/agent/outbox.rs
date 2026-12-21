@@ -33,7 +33,13 @@ pub fn ensure_tables(db: &Db) -> Result<()> {
 
 /// Save a notice inside an existing transaction (so it commits with the job's state).
 /// Returns false when the dedup key was already used.
-pub fn enqueue_in(c: &Connection, source: &str, title: &str, body: &str, dedup: Option<&str>) -> Result<bool> {
+pub fn enqueue_in(
+    c: &Connection,
+    source: &str,
+    title: &str,
+    body: &str,
+    dedup: Option<&str>,
+) -> Result<bool> {
     Ok(c.execute(
         "INSERT OR IGNORE INTO notices (ts, dedup, source, title, body, status) VALUES (?1, ?2, ?3, ?4, ?5, 'pending')",
         params![unix_ms(), dedup, source, preview(title, 200), preview(body, 1200)],
@@ -44,7 +50,9 @@ pub fn enqueue_in(c: &Connection, source: &str, title: &str, body: &str, dedup: 
 pub fn deliver(db: &Db, sink: &dyn Sink) -> usize {
     let pending: Vec<(i64, String, String)> = db
         .with(|c| {
-            let mut st = c.prepare("SELECT id, title, body FROM notices WHERE status = 'pending' ORDER BY ts LIMIT 50")?;
+            let mut st = c.prepare(
+                "SELECT id, title, body FROM notices WHERE status = 'pending' ORDER BY ts LIMIT 50",
+            )?;
             let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
             Ok(rows.filter_map(|r| r.ok()).collect())
         })
@@ -65,7 +73,14 @@ pub fn deliver(db: &Db, sink: &dyn Sink) -> usize {
 }
 
 /// Save and show a notice (the usual path for background work).
-pub fn notify(db: &Db, sink: &dyn Sink, source: &str, title: &str, body: &str, dedup: Option<&str>) {
+pub fn notify(
+    db: &Db,
+    sink: &dyn Sink,
+    source: &str,
+    title: &str,
+    body: &str,
+    dedup: Option<&str>,
+) {
     match db.with(|c| enqueue_in(c, source, title, body, dedup)) {
         Ok(true) => {
             deliver(db, sink);
@@ -86,7 +101,9 @@ pub fn say(db: &Db, sink: &dyn Sink, source: &str, title: &str, body: &str) {
 
 pub fn recent(db: &Db, limit: usize) -> Vec<Value> {
     db.with(|c| {
-        let mut st = c.prepare("SELECT id, ts, source, title, body, status FROM notices ORDER BY ts DESC LIMIT ?1")?;
+        let mut st = c.prepare(
+            "SELECT id, ts, source, title, body, status FROM notices ORDER BY ts DESC LIMIT ?1",
+        )?;
         let rows = st.query_map([limit as i64], |r| {
             Ok(json!({
                 "id": r.get::<_, i64>(0)?,
@@ -103,16 +120,28 @@ pub fn recent(db: &Db, limit: usize) -> Vec<Value> {
 }
 
 pub fn unread(db: &Db) -> i64 {
-    db.with(|c| Ok(c.query_row("SELECT COUNT(*) FROM notices WHERE status != 'acked'", [], |r| r.get(0))?))
-        .unwrap_or(0)
+    db.with(|c| {
+        Ok(c.query_row(
+            "SELECT COUNT(*) FROM notices WHERE status != 'acked'",
+            [],
+            |r| r.get(0),
+        )?)
+    })
+    .unwrap_or(0)
 }
 
 /// The user has seen these (all when `id` is None).
 pub fn ack(db: &Db, id: Option<i64>) -> Result<usize> {
     db.with(|c| {
         Ok(match id {
-            Some(id) => c.execute("UPDATE notices SET status = 'acked', acked = ?2 WHERE id = ?1", params![id, unix_ms()])?,
-            None => c.execute("UPDATE notices SET status = 'acked', acked = ?1 WHERE status != 'acked'", [unix_ms()])?,
+            Some(id) => c.execute(
+                "UPDATE notices SET status = 'acked', acked = ?2 WHERE id = ?1",
+                params![id, unix_ms()],
+            )?,
+            None => c.execute(
+                "UPDATE notices SET status = 'acked', acked = ?1 WHERE status != 'acked'",
+                [unix_ms()],
+            )?,
         })
     })
 }
@@ -147,11 +176,23 @@ mod tests {
         let db = Db::in_memory().unwrap();
         let sink = Rec::default();
         // Saved, then the app "crashed" before showing it.
-        db.with(|c| enqueue_in(c, "monitor", "Price dropped", "now 99", Some("m1:abc"))).unwrap();
+        db.with(|c| enqueue_in(c, "monitor", "Price dropped", "now 99", Some("m1:abc")))
+            .unwrap();
         assert_eq!(deliver(&db, &sink), 1, "replayed on start");
         assert_eq!(deliver(&db, &sink), 0, "shown only once");
-        notify(&db, &sink, "monitor", "Price dropped", "now 99", Some("m1:abc"));
-        assert_eq!(sink.0.lock().unwrap().len(), 1, "same dedup key never alerts twice");
+        notify(
+            &db,
+            &sink,
+            "monitor",
+            "Price dropped",
+            "now 99",
+            Some("m1:abc"),
+        );
+        assert_eq!(
+            sink.0.lock().unwrap().len(),
+            1,
+            "same dedup key never alerts twice"
+        );
         notify(&db, &sink, "task", "Done", "ok", None);
         assert_eq!(sink.0.lock().unwrap().len(), 2);
         assert_eq!(unread(&db), 2);

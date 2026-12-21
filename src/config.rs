@@ -106,9 +106,27 @@ fn default_true() -> bool {
 
 /// Tools that were replaced by `desktop` (see agent::tools::REPLACED_BY_DESKTOP).
 const RETIRED_INPUT_TOOLS: &[&str] = &[
-    "computer", "move_mouse", "mouse_click", "mouse_drag", "mouse_wheel", "mouse_move_smooth", "mouse_move_bezier",
-    "drag_smooth", "scroll_precise", "desktop_snapshot", "desktop_find", "desktop_action", "desktop_wait",
-    "agent_desktop", "winapp_driver", "type_fast", "type_chars", "send_keys", "key_down", "key_up", "hotkey_press",
+    "computer",
+    "move_mouse",
+    "mouse_click",
+    "mouse_drag",
+    "mouse_wheel",
+    "mouse_move_smooth",
+    "mouse_move_bezier",
+    "drag_smooth",
+    "scroll_precise",
+    "desktop_snapshot",
+    "desktop_find",
+    "desktop_action",
+    "desktop_wait",
+    "agent_desktop",
+    "winapp_driver",
+    "type_fast",
+    "type_chars",
+    "send_keys",
+    "key_down",
+    "key_up",
+    "hotkey_press",
 ];
 
 pub fn default_quick_tools() -> Vec<String> {
@@ -202,19 +220,33 @@ pub fn clone_beside_source(name: &str) -> Option<PathBuf> {
 /// Ghost's own folder: the one GHOST_DIR names, else `data` beside ghost.exe when there is one
 /// (a portable copy, which carries its settings with it), else the user's Ghost folder in
 /// %APPDATA%. The second value says whether memory belongs in it too.
-fn own_dir(named: Option<String>, exe: Option<PathBuf>, roaming: Option<PathBuf>) -> (PathBuf, bool) {
+fn own_dir(
+    named: Option<String>,
+    exe: Option<PathBuf>,
+    roaming: Option<PathBuf>,
+) -> (PathBuf, bool) {
     if let Some(named) = named.map(|n| n.trim().to_owned()).filter(|n| !n.is_empty()) {
         return (PathBuf::from(named), true);
     }
-    if let Some(data) = exe.and_then(|e| e.parent().map(|d| d.join("data"))).filter(|d| d.is_dir()) {
+    if let Some(data) = exe
+        .and_then(|e| e.parent().map(|d| d.join("data")))
+        .filter(|d| d.is_dir())
+    {
         return (data, true);
     }
-    (roaming.unwrap_or_else(|| PathBuf::from(".")).join("Ghost"), false)
+    (
+        roaming.unwrap_or_else(|| PathBuf::from(".")).join("Ghost"),
+        false,
+    )
 }
 
 impl Config {
     fn home() -> (PathBuf, bool) {
-        own_dir(std::env::var("GHOST_DIR").ok(), std::env::current_exe().ok(), dirs::config_dir())
+        own_dir(
+            std::env::var("GHOST_DIR").ok(),
+            std::env::current_exe().ok(),
+            dirs::config_dir(),
+        )
     }
 
     /// settings.json in Ghost's own folder.
@@ -282,9 +314,7 @@ impl Config {
 
     /// Active portable memory database path for the current config (migrating on first access).
     pub fn active_db_path() -> PathBuf {
-        Self::load()
-            .unwrap_or_default()
-            .migrate_legacy_memory()
+        Self::load().unwrap_or_default().migrate_legacy_memory()
     }
 
     /// Active portable memory vault directory for the current config.
@@ -330,14 +360,21 @@ impl Config {
                 let digest = {
                     use sha2::Digest;
                     let h = sha2::Sha256::digest(text.as_bytes());
-                    h.iter().take(6).map(|b| format!("{b:02x}")).collect::<String>()
+                    h.iter()
+                        .take(6)
+                        .map(|b| format!("{b:02x}"))
+                        .collect::<String>()
                 };
                 let keep = path.with_extension(format!("json.bad-{digest}"));
                 let kept = keep.exists() || std::fs::copy(&path, &keep).is_ok();
                 tracing::warn!(
                     "{} is not valid settings JSON ({e}); using defaults{}",
                     path.display(),
-                    if kept { format!(". The damaged file is kept as {}", keep.display()) } else { String::new() }
+                    if kept {
+                        format!(". The damaged file is kept as {}", keep.display())
+                    } else {
+                        String::new()
+                    }
                 );
                 Self::default()
             }
@@ -404,7 +441,11 @@ impl Config {
                 self.corner = val.into()
             }
             "talk_mode" if ["hold", "toggle"].contains(&val) => self.talk_mode = val.into(),
-            "microphone" if !val.trim().is_empty() && val.len() <= 300 && !val.contains(['\n', '\r']) => self.microphone = val.trim().into(),
+            "microphone"
+                if !val.trim().is_empty() && val.len() <= 300 && !val.contains(['\n', '\r']) =>
+            {
+                self.microphone = val.trim().into()
+            }
             "voice_brain" if ["auto", "classic"].contains(&val) => self.voice_brain = val.into(),
             "voice_name" if crate::speech::VOICES.contains(&val) => self.voice_name = val.into(),
             "voice_model"
@@ -464,7 +505,8 @@ impl Config {
             let s = item.trim().to_ascii_lowercase();
             if !s.is_empty()
                 && s.len() <= 64
-                && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+                && s.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
                 && !clean.contains(&s)
             {
                 clean.push(s);
@@ -485,7 +527,12 @@ impl Config {
             return true;
         }
         // The old mouse and key tools became one, `desktop`: a pick of any of them is a pick of it.
-        if t == "desktop" && self.quick_tools.iter().any(|x| RETIRED_INPUT_TOOLS.contains(&x.as_str())) {
+        if t == "desktop"
+            && self
+                .quick_tools
+                .iter()
+                .any(|x| RETIRED_INPUT_TOOLS.contains(&x.as_str()))
+        {
             return true;
         }
         if t.starts_with("browser_") && self.quick_tools.iter().any(|x| x == "ghosttab") {
@@ -510,7 +557,8 @@ mod tests {
 
     #[test]
     fn damaged_settings_are_kept_and_saves_are_whole() {
-        let root = std::env::temp_dir().join(format!("ghost-settings-{}", uuid::Uuid::new_v4().simple()));
+        let root =
+            std::env::temp_dir().join(format!("ghost-settings-{}", uuid::Uuid::new_v4().simple()));
         std::fs::create_dir_all(&root).unwrap();
         let path = root.join("settings.json");
 
@@ -518,18 +566,35 @@ mod tests {
         c.theme = "light".into();
         c.save_to(&path).unwrap();
         assert_eq!(Config::load_from(&path).unwrap().theme, "light");
-        let leftovers = std::fs::read_dir(&root).unwrap().filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().ends_with(".tmp")).count();
+        let leftovers = std::fs::read_dir(&root)
+            .unwrap()
+            .filter(|e| {
+                e.as_ref()
+                    .unwrap()
+                    .file_name()
+                    .to_string_lossy()
+                    .ends_with(".tmp")
+            })
+            .count();
         assert_eq!(leftovers, 0, "no staging file is left behind");
 
         // Half a file (a crash mid-write): defaults are used, but the file is kept, once.
         std::fs::write(&path, "{\"theme\": \"li").unwrap();
-        assert_eq!(Config::load_from(&path).unwrap().theme, Config::default().theme);
+        assert_eq!(
+            Config::load_from(&path).unwrap().theme,
+            Config::default().theme
+        );
         Config::load_from(&path).unwrap();
-        let kept: Vec<_> = std::fs::read_dir(&root).unwrap()
+        let kept: Vec<_> = std::fs::read_dir(&root)
+            .unwrap()
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-            .filter(|n| n.starts_with("settings.json.bad-")).collect();
+            .filter(|n| n.starts_with("settings.json.bad-"))
+            .collect();
         assert_eq!(kept.len(), 1, "{kept:?}");
-        assert_eq!(std::fs::read_to_string(root.join(&kept[0])).unwrap(), "{\"theme\": \"li");
+        assert_eq!(
+            std::fs::read_to_string(root.join(&kept[0])).unwrap(),
+            "{\"theme\": \"li"
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -541,10 +606,20 @@ mod tests {
         let roaming = Some(PathBuf::from(r"C:\roaming"));
         let usual = (PathBuf::from(r"C:\roaming\Ghost"), false);
         assert_eq!(own_dir(None, exe.clone(), roaming.clone()), usual);
-        assert_eq!(own_dir(Some(" ".into()), exe.clone(), roaming.clone()), usual, "an empty GHOST_DIR names nothing");
+        assert_eq!(
+            own_dir(Some(" ".into()), exe.clone(), roaming.clone()),
+            usual,
+            "an empty GHOST_DIR names nothing"
+        );
         std::fs::create_dir_all(root.join("data")).unwrap();
-        assert_eq!(own_dir(None, exe.clone(), roaming.clone()), (root.join("data"), true));
-        assert_eq!(own_dir(Some(r"D:\g".into()), exe, roaming), (PathBuf::from(r"D:\g"), true));
+        assert_eq!(
+            own_dir(None, exe.clone(), roaming.clone()),
+            (root.join("data"), true)
+        );
+        assert_eq!(
+            own_dir(Some(r"D:\g".into()), exe, roaming),
+            (PathBuf::from(r"D:\g"), true)
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -556,7 +631,10 @@ mod tests {
         assert!(!cfg.is_quick_tool_allowed("run_shell"));
 
         cfg.set_quick_tools(vec!["open".into(), "RUN_SHELL".into(), "open".into()]);
-        assert_eq!(cfg.quick_tools, vec!["open".to_owned(), "run_shell".to_owned()]);
+        assert_eq!(
+            cfg.quick_tools,
+            vec!["open".to_owned(), "run_shell".to_owned()]
+        );
         assert!(!cfg.is_quick_tool_allowed("browser_navigate"));
         assert!(cfg.is_quick_tool_allowed("run_shell"));
         assert!(!cfg.is_quick_tool_allowed("desktop"));

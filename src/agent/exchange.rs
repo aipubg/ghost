@@ -15,8 +15,8 @@ use tokio_util::sync::CancellationToken;
 use super::choice::{Ask, Panel};
 use super::provider::Usage;
 use super::{
-    commands, failover, gateway, goals, memory, outbox, patterns, provider, run_turn, runs, step_line, take_in, text,
-    tools, traces, voice, RunCtx, Shared, Sink, TurnOptions, PRIVATE,
+    commands, failover, gateway, goals, memory, outbox, patterns, provider, run_turn, runs,
+    step_line, take_in, text, tools, traces, voice, RunCtx, Shared, Sink, TurnOptions, PRIVATE,
 };
 use crate::config::Config;
 
@@ -42,7 +42,10 @@ pub struct Marked {
 impl Marked {
     #[allow(clippy::new_ret_no_self)]
     pub fn new(id: &str, window: &Arc<dyn Sink>) -> Arc<dyn Sink> {
-        Arc::new(Self { id: id.to_owned(), window: window.clone() })
+        Arc::new(Self {
+            id: id.to_owned(),
+            window: window.clone(),
+        })
     }
 }
 
@@ -51,10 +54,16 @@ impl Sink for Marked {
         self.window.step(&self.id, line);
     }
     fn choice(&self, p: &Panel) {
-        self.window.choice(&Panel { from: self.id.clone(), ..p.clone() });
+        self.window.choice(&Panel {
+            from: self.id.clone(),
+            ..p.clone()
+        });
     }
     fn ask(&self, a: &Ask) {
-        self.window.ask(&Ask { from: self.id.clone(), ..a.clone() });
+        self.window.ask(&Ask {
+            from: self.id.clone(),
+            ..a.clone()
+        });
     }
     fn ask_over(&self, id: &str) {
         self.window.ask_over(id);
@@ -118,8 +127,18 @@ impl Exchange {
                     r = self.answer(&ctx, &said, &words) => r,
                     _ = self.cancel.cancelled() => Err(anyhow::anyhow!(STOPPED)),
                 };
-                let channel = if matches!(said, Said::Text(_)) { "chat" } else { "voice" };
-                self.write_down(&ctx, channel, &words.lock().unwrap(), &result, started.elapsed());
+                let channel = if matches!(said, Said::Text(_)) {
+                    "chat"
+                } else {
+                    "voice"
+                };
+                self.write_down(
+                    &ctx,
+                    channel,
+                    &words.lock().unwrap(),
+                    &result,
+                    started.elapsed(),
+                );
                 result
             }
             Err(e) => Err(e.context("there is no model to answer with")),
@@ -159,7 +178,12 @@ impl Exchange {
         }))
     }
 
-    async fn answer(&self, ctx: &Arc<RunCtx>, said: &Said, words: &Mutex<String>) -> Result<voice::Outcome> {
+    async fn answer(
+        &self,
+        ctx: &Arc<RunCtx>,
+        said: &Said,
+        words: &Mutex<String>,
+    ) -> Result<voice::Outcome> {
         let db = &self.shared.db;
         let typed = words.lock().unwrap().clone();
         let request = match said {
@@ -176,14 +200,15 @@ impl Exchange {
         let specs = tools::specs(tools::Access::All, ctx);
         let aloud = self.cfg.speak || matches!(said, Said::Audio(_));
 
-        let run_tool = |name: String, args: Value| -> Pin<Box<dyn Future<Output = voice::Ran> + Send>> {
-            let ctx = ctx.clone();
-            Box::pin(async move {
-                ctx.sink.line(&step_line(&name, &args));
-                let done = tools::run(&ctx, &name, &args).await;
-                (done.text, done.image, done.is_error)
-            })
-        };
+        let run_tool =
+            |name: String, args: Value| -> Pin<Box<dyn Future<Output = voice::Ran> + Send>> {
+                let ctx = ctx.clone();
+                Box::pin(async move {
+                    ctx.sink.line(&step_line(&name, &args));
+                    let done = tools::run(&ctx, &name, &args).await;
+                    (done.text, done.image, done.is_error)
+                })
+            };
         let delegate = |task: String, kind: String, service: String, model: String| {
             let words = words.lock().unwrap().clone();
             self.hand_on(ctx, &words, task, &kind, &service, &model)
@@ -204,27 +229,55 @@ impl Exchange {
             read_out(reader.lock().unwrap().add(t));
         };
         let usage = |service: &str, model: &str, used: &Usage| {
-            let _ = memory::record_usage(db, service, model, used.input, used.output, used.cache_read);
+            let _ =
+                memory::record_usage(db, service, model, used.input, used.output, used.cache_read);
             let mut sum = ctx.usage.lock().unwrap();
             sum.input += used.input;
             sum.output += used.output;
             sum.cache_read += used.cache_read;
         };
-        let hooks = voice::Hooks { run_tool: &run_tool, delegate: &delegate, heard: &heard, piece: &piece, usage: &usage };
+        let hooks = voice::Hooks {
+            run_tool: &run_tool,
+            delegate: &delegate,
+            heard: &heard,
+            piece: &piece,
+            usage: &usage,
+        };
         let input = match said {
             Said::Text(_) => voice::Input::Text(&request),
             Said::Audio(sound) => voice::Input::Audio(sound),
         };
-        let out = voice::turn(&self.shared.dir, &self.cfg, &self.history, &memory_ctx, input, aloud, &specs, &hooks).await?;
+        let out = voice::turn(
+            &self.shared.dir,
+            &self.cfg,
+            &self.history,
+            &memory_ctx,
+            input,
+            aloud,
+            &specs,
+            &hooks,
+        )
+        .await?;
         read_out(reader.lock().unwrap().end());
         Ok(out)
     }
 
     /// Keeps what came of it, as far as the settings allow.
-    fn write_down(&self, ctx: &RunCtx, channel: &str, words: &str, result: &Result<voice::Outcome>, took: Duration) {
+    fn write_down(
+        &self,
+        ctx: &RunCtx,
+        channel: &str,
+        words: &str,
+        result: &Result<voice::Outcome>,
+        took: Duration,
+    ) {
         let db = &self.shared.db;
         let private = !self.cfg.save_chats;
-        let words = if words.is_empty() { "(spoken request)" } else { words };
+        let words = if words.is_empty() {
+            "(spoken request)"
+        } else {
+            words
+        };
         let kept = if private { PRIVATE } else { words };
         let trail = ctx.trail.lock().unwrap().clone();
         let used = ctx.usage.lock().unwrap().clone();
@@ -238,7 +291,11 @@ impl Exchange {
             source: "chat".into(),
             ms,
             ok: result.is_ok(),
-            error: result.as_ref().err().map(|e| format!("{e:#}")).unwrap_or_default(),
+            error: result
+                .as_ref()
+                .err()
+                .map(|e| format!("{e:#}"))
+                .unwrap_or_default(),
             input_tokens: used.input,
             output_tokens: used.output,
             steps: traces::steps(&trail, private),
@@ -261,13 +318,23 @@ impl Exchange {
             );
         let mut observed = None;
         if !private {
-            if let Err(e) = memory::record_turn_with_status(db, words, &out.reply, channel, verified) {
+            if let Err(e) =
+                memory::record_turn_with_status(db, words, &out.reply, channel, verified)
+            {
                 tracing::warn!("the exchange was not saved: {e:#}");
             }
             if !handed_on && !tainted {
                 let notes = self.shared.memory_vault_dir(&self.cfg);
                 let intent = patterns::classify_intent(words);
-                let _ = memory::consolidate_turn(db, Some(&notes), words, &out.reply, verified, intent, &trail);
+                let _ = memory::consolidate_turn(
+                    db,
+                    Some(&notes),
+                    words,
+                    &out.reply,
+                    verified,
+                    intent,
+                    &trail,
+                );
                 observed = patterns::observe(db, words, &trail, true).ok().flatten();
             }
         }
@@ -275,7 +342,15 @@ impl Exchange {
     }
 
     /// Starts big work as a job of the main agent, which goes on when this exchange is over.
-    fn hand_on(&self, ctx: &RunCtx, words: &str, task: String, kind: &str, service: &str, model: &str) -> Result<()> {
+    fn hand_on(
+        &self,
+        ctx: &RunCtx,
+        words: &str,
+        task: String,
+        kind: &str,
+        service: &str,
+        model: &str,
+    ) -> Result<()> {
         if !kind.is_empty() && !gateway::kind_known(kind) {
             bail!("Unknown task workflow: {kind}");
         }
@@ -289,15 +364,25 @@ impl Exchange {
         let worker = if service.is_empty() {
             ctx.provider.clone()
         } else {
-            let p = gw.find(service).with_context(|| format!("Provider is not configured: {service}"))?;
+            let p = gw
+                .find(service)
+                .with_context(|| format!("Provider is not configured: {service}"))?;
             let usual = gw.model_for(p);
-            let chosen = if model.is_empty() { usual.clone() } else { model.to_owned() };
+            let chosen = if model.is_empty() {
+                usual.clone()
+            } else {
+                model.to_owned()
+            };
             if chosen != usual && chosen != p.model && !p.models.contains(&chosen) {
                 bail!("Model is not configured for {}: {chosen}", p.label);
             }
             failover::wrap(provider::from_gateway(p, &chosen)?, &shared.dir)
         };
-        let request = if matches!(kind, "" | "quick") { task.clone() } else { format!("/{kind} {task}") };
+        let request = if matches!(kind, "" | "quick") {
+            task.clone()
+        } else {
+            format!("/{kind} {task}")
+        };
         let run = runs::start(
             Some(&shared),
             runs::Start {
@@ -311,10 +396,21 @@ impl Exchange {
         );
         self.window.job_started(&run.id, &task);
         let (window, cfg, history) = (self.window.clone(), self.cfg.clone(), self.history.clone());
-        let opts = TurnOptions { job_for: Some(words.to_owned()), ..TurnOptions::default() };
+        let opts = TurnOptions {
+            job_for: Some(words.to_owned()),
+            ..TurnOptions::default()
+        };
         let job = tokio::spawn(async move {
             let sink = Marked::new(&run.id, &window);
-            let turn = run_turn(shared.clone(), worker, sink, cfg.clone(), &request, opts, run.token.clone());
+            let turn = run_turn(
+                shared.clone(),
+                worker,
+                sink,
+                cfg.clone(),
+                &request,
+                opts,
+                run.token.clone(),
+            );
             let result = run.bounded(turn).await;
             let (ok, answer) = match &result {
                 Ok(answer) => (true, answer.clone()),
@@ -327,13 +423,24 @@ impl Exchange {
             };
             let id = run.id.clone();
             run.finish_with(&result);
-            history.worker_result(&task, &if ok { answer.clone() } else { format!("Failed: {answer}") });
+            history.worker_result(
+                &task,
+                &if ok {
+                    answer.clone()
+                } else {
+                    format!("Failed: {answer}")
+                },
+            );
             window.ended(&id, ok, &answer);
             if !ok && answer == STOPPED {
                 return;
             }
             // The user may have turned to something else in the meantime.
-            let head = format!("{}: {}", if ok { "Done" } else { "Not done" }, text::preview(&task, 80));
+            let head = format!(
+                "{}: {}",
+                if ok { "Done" } else { "Not done" },
+                text::preview(&task, 80)
+            );
             let body = text::preview(&answer, 220);
             if cfg.save_chats {
                 outbox::say(&shared.db, window.as_ref(), "voice_task", &head, &body);
@@ -390,7 +497,8 @@ impl Reader {
 
     fn sentence_end(&self) -> Option<usize> {
         // A line of code, or one that may begin some, is looked at as a whole.
-        let whole_line = self.in_code || (!self.mid_line && self.rest.trim_start().starts_with('`'));
+        let whole_line =
+            self.in_code || (!self.mid_line && self.rest.trim_start().starts_with('`'));
         let mut chars = self.rest.char_indices().peekable();
         while let Some((i, c)) = chars.next() {
             let ends = match c {
@@ -398,7 +506,9 @@ impl Reader {
                 _ if whole_line => false,
                 '।' => true,
                 // Not the point in "3.5", and not the "1." of a list.
-                '.' | '!' | '?' => i >= 12 && chars.peek().is_some_and(|(_, next)| next.is_whitespace()),
+                '.' | '!' | '?' => {
+                    i >= 12 && chars.peek().is_some_and(|(_, next)| next.is_whitespace())
+                }
                 _ => false,
             };
             if ends {
@@ -435,7 +545,9 @@ mod tests {
             out.extend(reader.add(&piece.iter().collect::<String>()));
         }
         out.extend(reader.end());
-        out.iter().map(|t| t.split_whitespace().collect::<Vec<_>>().join(" ")).collect()
+        out.iter()
+            .map(|t| t.split_whitespace().collect::<Vec<_>>().join(" "))
+            .collect()
     }
 
     #[test]
@@ -453,8 +565,15 @@ mod tests {
         let long = "This is one sentence of it. ".repeat(40);
         let said = read_out(&long, 9);
         assert_eq!(said[0], "This is one sentence of it.");
-        assert!(said[1..].iter().all(|t| t.len() > 100) || said.len() < 10, "{said:?}");
-        assert!(said.len() <= 8, "one request for several sentences: {}", said.len());
+        assert!(
+            said[1..].iter().all(|t| t.len() > 100) || said.len() < 10,
+            "{said:?}"
+        );
+        assert!(
+            said.len() <= 8,
+            "one request for several sentences: {}",
+            said.len()
+        );
         assert!(read_out("```\ncode\n```", 3).is_empty());
         assert_eq!(read_out("Haan", 2), ["Haan"]);
     }
@@ -521,7 +640,11 @@ mod tests {
             id: "t1".into(),
             shared: shared.clone(),
             window: window.clone(),
-            cfg: Config { speak: false, save_chats, ..Config::default() },
+            cfg: Config {
+                speak: false,
+                save_chats,
+                ..Config::default()
+            },
             cancel: CancellationToken::new(),
             history: Arc::default(),
             jobs: Arc::default(),
@@ -540,7 +663,10 @@ mod tests {
             };
             out.push_str(&format!("data: {}\n\n", json!({ "model": "m1", "choices": [{ "index": 0, "delta": d, "finish_reason": end }] })));
         }
-        out.push_str(&format!("data: {}\n\ndata: [DONE]\n\n", json!({ "choices": [], "usage": { "prompt_tokens": 7, "completion_tokens": 5 } })));
+        out.push_str(&format!(
+            "data: {}\n\ndata: [DONE]\n\n",
+            json!({ "choices": [], "usage": { "prompt_tokens": 7, "completion_tokens": 5 } })
+        ));
         (200, "text/event-stream", out)
     }
 
@@ -550,7 +676,10 @@ mod tests {
 
     fn saved(shared: &Shared) -> Vec<(String, String, String)> {
         let turns = memory::recent_turns(&shared.db, 10, 60_000).unwrap();
-        turns.into_iter().map(|t| (t.request, t.answer, t.workflow)).collect()
+        turns
+            .into_iter()
+            .map(|t| (t.request, t.answer, t.workflow))
+            .collect()
     }
 
     fn traced(shared: &Shared) -> (String, bool, String, u64) {
@@ -560,19 +689,46 @@ mod tests {
 
     #[tokio::test]
     async fn a_typed_exchange_is_shown_as_it_grows_and_kept() {
-        let (shared, window, _server) =
-            ghost(|_, _, _| stream(&[json!({ "content": "Namaste. " }), json!({ "content": "Sab theek." })])).await;
-        exchange(&shared, &window, true).run(Said::Text("  kaise ho?  ".into())).await;
-        assert_eq!(window.seen(), ["t1 + Namaste. ", "t1 + Sab theek.", "t1 ok Namaste. Sab theek."]);
-        assert_eq!(saved(&shared), [("kaise ho?".to_owned(), "Namaste. Sab theek.".to_owned(), "chat".to_owned())]);
-        assert_eq!(traced(&shared), ("kaise ho?".to_owned(), true, String::new(), 7));
+        let (shared, window, _server) = ghost(|_, _, _| {
+            stream(&[
+                json!({ "content": "Namaste. " }),
+                json!({ "content": "Sab theek." }),
+            ])
+        })
+        .await;
+        exchange(&shared, &window, true)
+            .run(Said::Text("  kaise ho?  ".into()))
+            .await;
+        assert_eq!(
+            window.seen(),
+            [
+                "t1 + Namaste. ",
+                "t1 + Sab theek.",
+                "t1 ok Namaste. Sab theek."
+            ]
+        );
+        assert_eq!(
+            saved(&shared),
+            [(
+                "kaise ho?".to_owned(),
+                "Namaste. Sab theek.".to_owned(),
+                "chat".to_owned()
+            )]
+        );
+        assert_eq!(
+            traced(&shared),
+            ("kaise ho?".to_owned(), true, String::new(), 7)
+        );
         assert_eq!(shared.foreground_runs.load(Ordering::SeqCst), 0);
     }
 
     #[tokio::test]
     async fn nothing_is_written_down_of_a_private_exchange() {
-        let (shared, window, _server) = ghost(|_, _, _| stream(&[json!({ "content": "It is zebraword." })])).await;
-        exchange(&shared, &window, false).run(Said::Text("what is my zebraword?".into())).await;
+        let (shared, window, _server) =
+            ghost(|_, _, _| stream(&[json!({ "content": "It is zebraword." })])).await;
+        exchange(&shared, &window, false)
+            .run(Said::Text("what is my zebraword?".into()))
+            .await;
         assert_eq!(window.seen().last().unwrap(), "t1 ok It is zebraword.");
         assert!(saved(&shared).is_empty());
         assert_eq!(traced(&shared).0, PRIVATE);
@@ -581,7 +737,11 @@ mod tests {
     #[tokio::test]
     async fn a_failed_exchange_says_why_and_the_next_one_knows_of_it() {
         let (shared, window, server) = ghost(|n, _, _| match n {
-            0 => (400, "application/json", json!({ "error": { "message": "the request has a wrong field" } }).to_string()),
+            0 => (
+                400,
+                "application/json",
+                json!({ "error": { "message": "the request has a wrong field" } }).to_string(),
+            ),
             _ => stream(&[json!({ "content": "Now it works." })]),
         })
         .await;
@@ -589,13 +749,22 @@ mod tests {
         let history = first.history.clone();
         first.run(Said::Text("make a table".into())).await;
         let seen = window.seen();
-        assert!(seen.len() == 1 && seen[0].starts_with("t1 failed ") && seen[0].contains("wrong field"), "{seen:?}");
+        assert!(
+            seen.len() == 1 && seen[0].starts_with("t1 failed ") && seen[0].contains("wrong field"),
+            "{seen:?}"
+        );
         assert!(saved(&shared).is_empty());
         assert!(!traced(&shared).1);
-        let next = Exchange { history, ..exchange(&shared, &window, true) };
+        let next = Exchange {
+            history,
+            ..exchange(&shared, &window, true)
+        };
         next.run(Said::Text("try again".into())).await;
         let asked = server.requests.lock().unwrap().last().unwrap().2["messages"].to_string();
-        assert!(asked.contains("make a table") && asked.contains("Not answered"), "{asked}");
+        assert!(
+            asked.contains("make a table") && asked.contains("Not answered"),
+            "{asked}"
+        );
     }
 
     #[tokio::test]
@@ -610,9 +779,20 @@ mod tests {
         let running = tokio::spawn(ex.run(Said::Text("write a long story".into())));
         tokio::time::sleep(Duration::from_millis(60)).await;
         cancel.cancel();
-        tokio::time::timeout(Duration::from_secs(5), running).await.expect("it stops at once").unwrap();
+        tokio::time::timeout(Duration::from_secs(5), running)
+            .await
+            .expect("it stops at once")
+            .unwrap();
         assert_eq!(window.seen(), ["t1 failed Stopped."]);
-        assert_eq!(traced(&shared), ("write a long story".to_owned(), false, STOPPED.to_owned(), 0));
+        assert_eq!(
+            traced(&shared),
+            (
+                "write a long story".to_owned(),
+                false,
+                STOPPED.to_owned(),
+                0
+            )
+        );
         assert_eq!(shared.foreground_runs.load(Ordering::SeqCst), 0);
     }
 
@@ -621,12 +801,20 @@ mod tests {
         let (shared, window, _server) = ghost(|_, _, _| stream(&[json!({ "content": "" })])).await;
         let ex = exchange(&shared, &window, true);
         let ctx = ex.context(&Mutex::default()).unwrap();
-        let asking = tokio::time::timeout(Duration::from_millis(30), super::super::ask_user(&ctx, "Which folder?"));
+        let asking = tokio::time::timeout(
+            Duration::from_millis(30),
+            super::super::ask_user(&ctx, "Which folder?"),
+        );
         assert!(asking.await.is_err(), "nobody answers");
         let panel = json!({ "kind": "clarification", "title": "Which one?", "options": [{ "id": "a", "label": "A" }] });
         let panel: Panel = serde_json::from_value(panel).unwrap();
         ctx.cancel.cancel();
-        assert_eq!(super::super::ask_choice(&ctx, panel, "choice").await.unwrap(), None);
+        assert_eq!(
+            super::super::ask_choice(&ctx, panel, "choice")
+                .await
+                .unwrap(),
+            None
+        );
         assert_eq!(
             window.seen(),
             [
@@ -642,9 +830,15 @@ mod tests {
 
     #[tokio::test]
     async fn what_the_user_wants_kept_is_kept() {
-        let (shared, window, _server) = ghost(|_, _, _| stream(&[json!({ "content": "Theek hai." })])).await;
-        exchange(&shared, &window, false).run(Said::Text("Remember that my car is a red Alto".into())).await;
-        assert_eq!(window.seen()[0], "t1 · Saved to memory: my car is a red Alto");
+        let (shared, window, _server) =
+            ghost(|_, _, _| stream(&[json!({ "content": "Theek hai." })])).await;
+        exchange(&shared, &window, false)
+            .run(Said::Text("Remember that my car is a red Alto".into()))
+            .await;
+        assert_eq!(
+            window.seen()[0],
+            "t1 · Saved to memory: my car is a red Alto"
+        );
         assert_eq!(window.seen().last().unwrap(), "t1 ok Theek hai.");
     }
 
@@ -670,21 +864,63 @@ mod tests {
         let started = std::mem::take(&mut *jobs.lock().unwrap());
         assert_eq!(started.len(), 1);
         for job in started {
-            tokio::time::timeout(Duration::from_secs(60), job).await.expect("the job ends").unwrap();
+            tokio::time::timeout(Duration::from_secs(60), job)
+                .await
+                .expect("the job ends")
+                .unwrap();
         }
         let seen = window.seen();
-        let job = seen.iter().find_map(|l| l.strip_suffix(" job Say that the report is written")).expect("the window is told of the job").to_owned();
+        let job = seen
+            .iter()
+            .find_map(|l| l.strip_suffix(" job Say that the report is written"))
+            .expect("the window is told of the job")
+            .to_owned();
         assert_ne!(job, "t1");
-        assert_eq!(seen.iter().filter(|l| l.starts_with("t1 ok ")).collect::<Vec<_>>(), ["t1 ok It is being done."]);
-        assert_eq!(seen.iter().filter(|l| l.starts_with(&format!("{job} ok "))).count(), 1, "{seen:?}");
-        assert!(seen.iter().any(|l| l.starts_with("notice Done: Say that")), "{seen:?}");
+        assert_eq!(
+            seen.iter()
+                .filter(|l| l.starts_with("t1 ok "))
+                .collect::<Vec<_>>(),
+            ["t1 ok It is being done."]
+        );
+        assert_eq!(
+            seen.iter()
+                .filter(|l| l.starts_with(&format!("{job} ok ")))
+                .count(),
+            1,
+            "{seen:?}"
+        );
+        assert!(
+            seen.iter().any(|l| l.starts_with("notice Done: Say that")),
+            "{seen:?}"
+        );
         let kept = saved(&shared);
-        assert!(kept.iter().any(|t| t.0 == "report likho" && t.2 == "chat"), "{kept:?}");
-        assert!(kept.iter().any(|t| t.0 == "Say that the report is written" && t.2 == "job"), "{kept:?}");
+        assert!(
+            kept.iter().any(|t| t.0 == "report likho" && t.2 == "chat"),
+            "{kept:?}"
+        );
+        assert!(
+            kept.iter()
+                .any(|t| t.0 == "Say that the report is written" && t.2 == "job"),
+            "{kept:?}"
+        );
         // The main agent knows the user's own words, and the brain hears how it went.
-        let asked = server.requests.lock().unwrap().iter().find(|r| r.2["stream"] != true).unwrap().2.to_string();
-        assert!(asked.contains("in their own words: “report likho”"), "{asked}");
+        let asked = server
+            .requests
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|r| r.2["stream"] != true)
+            .unwrap()
+            .2
+            .to_string();
+        assert!(
+            asked.contains("in their own words: “report likho”"),
+            "{asked}"
+        );
         let told = format!("{:?}", history.snapshot());
-        assert!(told.contains("Background task status") && told.contains("The report is written."), "{told}");
+        assert!(
+            told.contains("Background task status") && told.contains("The report is written."),
+            "{told}"
+        );
     }
 }

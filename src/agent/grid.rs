@@ -48,14 +48,21 @@ pub fn shrink(src: &[u8], sw: u32, sh: u32, bpp: usize, max_edge: u32) -> (u32, 
     if scale >= 1.0 {
         return (sw, sh, src.to_vec());
     }
-    let (dw, dh) = (((sw as f64 * scale).round() as u32).max(1), ((sh as f64 * scale).round() as u32).max(1));
+    let (dw, dh) = (
+        ((sw as f64 * scale).round() as u32).max(1),
+        ((sh as f64 * scale).round() as u32).max(1),
+    );
     let mut out = vec![0u8; dw as usize * dh as usize * bpp];
     for y in 0..dh {
         let y0 = (y as u64 * sh as u64 / dh as u64) as u32;
-        let y1 = (((y + 1) as u64 * sh as u64 / dh as u64) as u32).max(y0 + 1).min(sh);
+        let y1 = (((y + 1) as u64 * sh as u64 / dh as u64) as u32)
+            .max(y0 + 1)
+            .min(sh);
         for x in 0..dw {
             let x0 = (x as u64 * sw as u64 / dw as u64) as u32;
-            let x1 = (((x + 1) as u64 * sw as u64 / dw as u64) as u32).max(x0 + 1).min(sw);
+            let x1 = (((x + 1) as u64 * sw as u64 / dw as u64) as u32)
+                .max(x0 + 1)
+                .min(sw);
             let mut acc = [0u64; 4];
             for sy in y0..y1 {
                 for sx in x0..x1 {
@@ -85,8 +92,26 @@ mod tests {
         let src = vec![128u8; (w * h * 3) as usize];
         let (sw, sh, mut px) = shrink(&src, w, h, 3, 300);
         assert_eq!((sw, sh), (300, 200));
-        draw_pointer(&mut Canvas { px: &mut px, w: sw, h: sh, bpp: 3 }, 299, 199);
-        draw_pointer(&mut Canvas { px: &mut px, w: sw, h: sh, bpp: 3 }, -50, 5000);
+        draw_pointer(
+            &mut Canvas {
+                px: &mut px,
+                w: sw,
+                h: sh,
+                bpp: 3,
+            },
+            299,
+            199,
+        );
+        draw_pointer(
+            &mut Canvas {
+                px: &mut px,
+                w: sw,
+                h: sh,
+                bpp: 3,
+            },
+            -50,
+            5000,
+        );
         assert!(px.iter().any(|v| *v != 128));
     }
 }

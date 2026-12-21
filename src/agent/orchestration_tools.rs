@@ -157,7 +157,10 @@ pub fn resolve_tool_resources(
         } else {
             p
         };
-        format!("file:{}", resolved.to_string_lossy().replace('\\', "/").to_lowercase())
+        format!(
+            "file:{}",
+            resolved.to_string_lossy().replace('\\', "/").to_lowercase()
+        )
     };
     let req = |resource: String, mode: ResourceMode| ResourceRequest { resource, mode };
 
@@ -167,7 +170,8 @@ pub fn resolve_tool_resources(
                 return vec![req(canon(p), ResourceMode::Shared)];
             }
         }
-        "write_file" | "edit_lines" | "replace_text" | "recycle_path" | "make_folder" | "undo_file_change" => {
+        "write_file" | "edit_lines" | "replace_text" | "recycle_path" | "make_folder"
+        | "undo_file_change" => {
             if let Some(p) = input["path"].as_str().filter(|s| !s.trim().is_empty()) {
                 return vec![req(canon(p), ResourceMode::Exclusive)];
             }
@@ -180,7 +184,9 @@ pub fn resolve_tool_resources(
             if let Some(o) = input["output"].as_str().filter(|s| !s.trim().is_empty()) {
                 out.push(req(canon(o), ResourceMode::Exclusive));
             }
-            if !out.is_empty() { return out; }
+            if !out.is_empty() {
+                return out;
+            }
         }
         "copy_path" => {
             let mut out = Vec::new();
@@ -190,7 +196,9 @@ pub fn resolve_tool_resources(
             if let Some(t) = input["to"].as_str().filter(|s| !s.trim().is_empty()) {
                 out.push(req(canon(t), ResourceMode::Exclusive));
             }
-            if !out.is_empty() { return out; }
+            if !out.is_empty() {
+                return out;
+            }
         }
         "move_path" => {
             let mut out = Vec::new();
@@ -200,21 +208,32 @@ pub fn resolve_tool_resources(
             if let Some(t) = input["to"].as_str().filter(|s| !s.trim().is_empty()) {
                 out.push(req(canon(t), ResourceMode::Exclusive));
             }
-            if !out.is_empty() { return out; }
+            if !out.is_empty() {
+                return out;
+            }
         }
         "page_read" | "page_outline" => {
             if let Some(n) = input["name"].as_str().filter(|s| !s.trim().is_empty()) {
-                return vec![req(format!("page:{}", n.trim().to_lowercase()), ResourceMode::Shared)];
+                return vec![req(
+                    format!("page:{}", n.trim().to_lowercase()),
+                    ResourceMode::Shared,
+                )];
             }
         }
         "page_write_section" | "page_delete_section" | "page_reorder" => {
             if let Some(n) = input["name"].as_str().filter(|s| !s.trim().is_empty()) {
-                return vec![req(format!("page:{}", n.trim().to_lowercase()), ResourceMode::Exclusive)];
+                return vec![req(
+                    format!("page:{}", n.trim().to_lowercase()),
+                    ResourceMode::Exclusive,
+                )];
             }
         }
         "update_artifact" => {
             if let Some(id) = input["id"].as_str().filter(|s| !s.trim().is_empty()) {
-                return vec![req(format!("artifact:{}", id.trim()), ResourceMode::Exclusive)];
+                return vec![req(
+                    format!("artifact:{}", id.trim()),
+                    ResourceMode::Exclusive,
+                )];
             }
         }
         "clipboard" => return vec![req("desktop:clipboard".into(), ResourceMode::Exclusive)],
@@ -235,7 +254,10 @@ pub fn resolve_tool_resources(
         }
         "run_python" | "run_shell" | "pty_terminal" => {
             if let Some(sc) = scope {
-                return vec![req(format!("workspace:{}", sc.agent_id), ResourceMode::Exclusive)];
+                return vec![req(
+                    format!("workspace:{}", sc.agent_id),
+                    ResourceMode::Exclusive,
+                )];
             }
             return vec![req("os:shell".into(), ResourceMode::Exclusive)];
         }
@@ -357,15 +379,44 @@ pub fn failure_kind(text: &str) -> &'static str {
         "timeout or still running"
     } else if has(&["not confirmed", "not sent", "did not change"]) {
         "ran, but no visible effect"
-    } else if has(&["is missing", "is required", "unknown step", "invalid", "bad arguments", "expected", "no longer exists"]) {
+    } else if has(&[
+        "is missing",
+        "is required",
+        "unknown step",
+        "invalid",
+        "bad arguments",
+        "expected",
+        "no longer exists",
+    ]) {
         "wrong arguments"
-    } else if has(&["401", "403", "api key", "unauthor", "rejected the", "forbidden"]) {
+    } else if has(&[
+        "401",
+        "403",
+        "api key",
+        "unauthor",
+        "rejected the",
+        "forbidden",
+    ]) {
         "authentication"
     } else if has(&["access is denied", "permission", "not allowed", "refused"]) {
         "permission"
-    } else if has(&["connection", "network", "dns", "could not reach", "unreachable", "offline"]) {
+    } else if has(&[
+        "connection",
+        "network",
+        "dns",
+        "could not reach",
+        "unreachable",
+        "offline",
+    ]) {
         "network"
-    } else if has(&["changed since it was read", "not there any more", "not a text field", "covers that spot", "is disabled", "not in a text field"]) {
+    } else if has(&[
+        "changed since it was read",
+        "not there any more",
+        "not a text field",
+        "covers that spot",
+        "is disabled",
+        "not in a text field",
+    ]) {
         "app state changed"
     } else if has(&["closed", "not running", "not found", "no window"]) {
         "app or window not there"
@@ -429,12 +480,22 @@ pub fn suggest_recovery_hint(failed_tools: &[&str]) -> String {
     for tool in failed_tools {
         let alts = alternative_tools(tool);
         if !alts.is_empty() {
-            let ranked: Vec<String> = alts.iter().map(|alt| {
-                let fail_rate = health.get(*alt).map(|h| {
-                    if h.calls == 0 { 0.0 } else { h.failures as f64 / h.calls as f64 }
-                }).unwrap_or(0.0);
-                format!("{alt} (fail_rate={:.0}%)", fail_rate * 100.0)
-            }).collect();
+            let ranked: Vec<String> = alts
+                .iter()
+                .map(|alt| {
+                    let fail_rate = health
+                        .get(*alt)
+                        .map(|h| {
+                            if h.calls == 0 {
+                                0.0
+                            } else {
+                                h.failures as f64 / h.calls as f64
+                            }
+                        })
+                        .unwrap_or(0.0);
+                    format!("{alt} (fail_rate={:.0}%)", fail_rate * 100.0)
+                })
+                .collect();
             hints.push(format!("`{tool}` alternatives -> [{}]", ranked.join(", ")));
         }
     }
@@ -445,9 +506,23 @@ pub fn suggest_recovery_hint(failed_tools: &[&str]) -> String {
 /// they worked since. Empty when nothing failed.
 pub fn tool_health_text(now_ms: i64) -> String {
     let mut out = String::new();
-    for h in tool_health_snapshot().into_iter().filter(|h| h.failures > 0).take(8) {
-        let ago = |ms: i64| if ms <= 0 { "never".to_owned() } else { format!("{} s ago", (now_ms - ms).max(0) / 1000) };
-        let state = if h.consecutive_failures == 0 { "working again".to_owned() } else { format!("{} failure(s) in a row", h.consecutive_failures) };
+    for h in tool_health_snapshot()
+        .into_iter()
+        .filter(|h| h.failures > 0)
+        .take(8)
+    {
+        let ago = |ms: i64| {
+            if ms <= 0 {
+                "never".to_owned()
+            } else {
+                format!("{} s ago", (now_ms - ms).max(0) / 1000)
+            }
+        };
+        let state = if h.consecutive_failures == 0 {
+            "working again".to_owned()
+        } else {
+            format!("{} failure(s) in a row", h.consecutive_failures)
+        };
         out.push_str(&format!(
             "- {}: {} of {} calls failed; {state}; last failure {} ({}): {}; last success {}; about {:.0} ms a call\n",
             h.name, h.failures, h.calls, ago(h.last_fail_ms), if h.last_kind.is_empty() { "tool error" } else { &h.last_kind }, h.last_error, ago(h.last_ok_ms), h.avg_ms
@@ -459,7 +534,11 @@ pub fn tool_health_text(now_ms: i64) -> String {
 pub fn tool_health_snapshot() -> Vec<ToolHealth> {
     let map = TOOL_HEALTH.lock().unwrap_or_else(|p| p.into_inner());
     let mut list: Vec<_> = map.values().cloned().collect();
-    list.sort_by(|a, b| b.failures.cmp(&a.failures).then_with(|| a.name.cmp(&b.name)));
+    list.sort_by(|a, b| {
+        b.failures
+            .cmp(&a.failures)
+            .then_with(|| a.name.cmp(&b.name))
+    });
     list
 }
 
@@ -469,15 +548,29 @@ mod tests {
 
     #[test]
     fn failures_are_named_not_guessed() {
-        assert_eq!(failure_kind("Tool `x` is still running [task 1]"), "timeout or still running");
+        assert_eq!(
+            failure_kind("Tool `x` is still running [task 1]"),
+            "timeout or still running"
+        );
         assert_eq!(failure_kind("Step 1: several controls now look like 62 in the app (it changed since it was read)"), "app state changed");
-        assert_eq!(failure_kind("`id` (the control's number) is missing"), "wrong arguments");
+        assert_eq!(
+            failure_kind("`id` (the control's number) is missing"),
+            "wrong arguments"
+        );
         assert_eq!(failure_kind("HTTP 401 from host"), "authentication");
         assert_eq!(failure_kind("Could not reach Google"), "network");
-        record_tool_outcome("health_probe_tool", false, 120, "Step 1: control 3 is not there any more");
+        record_tool_outcome(
+            "health_probe_tool",
+            false,
+            120,
+            "Step 1: control 3 is not there any more",
+        );
         record_tool_outcome("health_probe_tool", true, 80, "");
         let text = tool_health_text(super::super::text::unix_ms() as i64);
-        assert!(text.contains("health_probe_tool: 1 of 2 calls failed; working again"), "{text}");
+        assert!(
+            text.contains("health_probe_tool: 1 of 2 calls failed; working again"),
+            "{text}"
+        );
         assert!(text.contains("app state changed"), "{text}");
     }
 
@@ -554,11 +647,27 @@ mod tests {
     fn disjoint_files_and_isolated_browsers_resolve_non_conflicting_resources() {
         let s1 = scope("w1", false);
         let s2 = scope("w2", false);
-        let r1 = resolve_tool_resources(Some(&s1), "write_file", &serde_json::json!({"path": "C:\\tmp\\a.txt"}));
-        let r2 = resolve_tool_resources(Some(&s2), "write_file", &serde_json::json!({"path": "C:\\tmp\\b.txt"}));
+        let r1 = resolve_tool_resources(
+            Some(&s1),
+            "write_file",
+            &serde_json::json!({"path": "C:\\tmp\\a.txt"}),
+        );
+        let r2 = resolve_tool_resources(
+            Some(&s2),
+            "write_file",
+            &serde_json::json!({"path": "C:\\tmp\\b.txt"}),
+        );
         assert_ne!(r1[0].resource, r2[0].resource);
-        let b1 = resolve_tool_resources(Some(&s1), "browser_navigate", &serde_json::json!({"url": "https://a.com"}));
-        let b2 = resolve_tool_resources(Some(&s2), "browser_navigate", &serde_json::json!({"url": "https://b.com"}));
+        let b1 = resolve_tool_resources(
+            Some(&s1),
+            "browser_navigate",
+            &serde_json::json!({"url": "https://a.com"}),
+        );
+        let b2 = resolve_tool_resources(
+            Some(&s2),
+            "browser_navigate",
+            &serde_json::json!({"url": "https://b.com"}),
+        );
         assert_ne!(b1[0].resource, b2[0].resource);
         assert!(suggest_recovery_hint(&["web_search"]).contains("fetch_url"));
     }

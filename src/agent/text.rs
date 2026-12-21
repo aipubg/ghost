@@ -62,7 +62,11 @@ pub fn keywords(s: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for w in s.split(|c: char| !c.is_alphanumeric() && !devanagari(c)) {
         let w = w.to_lowercase();
-        if w.is_empty() || w.chars().count() < 2 && !w.chars().all(|c| c.is_ascii_digit()) || small_word(&w) || out.contains(&w) {
+        if w.is_empty()
+            || w.chars().count() < 2 && !w.chars().all(|c| c.is_ascii_digit())
+            || small_word(&w)
+            || out.contains(&w)
+        {
             continue;
         }
         out.push(w);
@@ -165,7 +169,11 @@ pub fn same_word(a: &str, b: &str) -> bool {
         return false;
     }
     // Across scripts three consonants are enough; within Latin letters spellings of Hindi vary too.
-    if hindi(a) != hindi(b) { sa.len() >= 3 } else { sa.len() >= 4 && a.chars().next() == b.chars().next() }
+    if hindi(a) != hindi(b) {
+        sa.len() >= 3
+    } else {
+        sa.len() >= 4 && a.chars().next() == b.chars().next()
+    }
 }
 
 /// How much of what the query is about each text is about, 0 to 1. A word that nearly every
@@ -179,7 +187,10 @@ pub fn relevance(query: &str, texts: &[&str]) -> Vec<f64> {
         .iter()
         .map(|t| {
             let have = keywords(t);
-            wanted.iter().map(|w| have.iter().any(|h| same_word(w, h))).collect()
+            wanted
+                .iter()
+                .map(|w| have.iter().any(|h| same_word(w, h)))
+                .collect()
         })
         .collect();
     let n = texts.len() as f64;
@@ -190,8 +201,25 @@ pub fn relevance(query: &str, texts: &[&str]) -> Vec<f64> {
         })
         .collect();
     // A word found nowhere is not held against any of them in full.
-    let total: f64 = (0..wanted.len()).map(|k| if found.iter().any(|f| f[k]) { weight[k] } else { 0.4 }).sum();
-    found.iter().map(|f| (0..wanted.len()).filter(|k| f[*k]).map(|k| weight[k]).sum::<f64>() / total.max(0.1)).collect()
+    let total: f64 = (0..wanted.len())
+        .map(|k| {
+            if found.iter().any(|f| f[k]) {
+                weight[k]
+            } else {
+                0.4
+            }
+        })
+        .sum();
+    found
+        .iter()
+        .map(|f| {
+            (0..wanted.len())
+                .filter(|k| f[*k])
+                .map(|k| weight[k])
+                .sum::<f64>()
+                / total.max(0.1)
+        })
+        .collect()
 }
 
 /// The share of the query's words that a text has, 0 to 1. Unlike `relevance` it does not
@@ -202,14 +230,21 @@ pub fn shared_words(query: &str, text: &str) -> f64 {
         return 0.0;
     }
     let have = keywords(text);
-    wanted.iter().filter(|w| have.iter().any(|h| same_word(w, h))).count() as f64 / wanted.len() as f64
+    wanted
+        .iter()
+        .filter(|w| have.iter().any(|h| same_word(w, h)))
+        .count() as f64
+        / wanted.len() as f64
 }
 
 /// Where the tags `<name …>` start, at or after `from`. `lower` is the page in small letters.
 fn tags<'a>(lower: &'a str, name: &'a str, from: usize) -> impl Iterator<Item = usize> + 'a {
     lower[from..].match_indices(name).filter_map(move |(i, _)| {
         let at = from + i;
-        let ended = !lower.as_bytes().get(at + name.len()).is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'-');
+        let ended = !lower
+            .as_bytes()
+            .get(at + name.len())
+            .is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'-');
         ended.then_some(at)
     })
 }
@@ -236,21 +271,35 @@ fn element_end(lower: &str, from: usize, name: &str) -> Option<usize> {
 pub fn main_html(html: &str) -> Option<String> {
     let lower = html.to_ascii_lowercase();
     let role = || {
-        let marked = regex::Regex::new(r#"<([a-z][a-z0-9]*)\s[^<>]*\brole\s*=\s*["']?main\b"#).expect("role regex");
-        marked.captures(&lower).map(|c| (c.get(0).map_or(0, |m| m.start()), c[1].to_owned()))
+        let marked = regex::Regex::new(r#"<([a-z][a-z0-9]*)\s[^<>]*\brole\s*=\s*["']?main\b"#)
+            .expect("role regex");
+        marked
+            .captures(&lower)
+            .map(|c| (c.get(0).map_or(0, |m| m.start()), c[1].to_owned()))
     };
-    let (start, name) = tags(&lower, "<main", 0).next().map(|at| (at, "main".to_owned())).or_else(role).or_else(|| {
-        // Several articles are a list of them: none is the page's content.
-        let mut articles = tags(&lower, "<article", 0);
-        articles.next().filter(|_| articles.next().is_none()).map(|at| (at, "article".to_owned()))
-    })?;
+    let (start, name) = tags(&lower, "<main", 0)
+        .next()
+        .map(|at| (at, "main".to_owned()))
+        .or_else(role)
+        .or_else(|| {
+            // Several articles are a list of them: none is the page's content.
+            let mut articles = tags(&lower, "<article", 0);
+            articles
+                .next()
+                .filter(|_| articles.next().is_none())
+                .map(|at| (at, "article".to_owned()))
+        })?;
     let end = element_end(&lower, start, &name)?;
     let mut out = String::with_capacity(end - start);
     let mut at = start;
     while at < end {
         let next = ["nav", "footer"]
             .into_iter()
-            .filter_map(|n| tags(&lower[..end], &format!("<{n}"), at).next().map(|i| (i, n)))
+            .filter_map(|n| {
+                tags(&lower[..end], &format!("<{n}"), at)
+                    .next()
+                    .map(|i| (i, n))
+            })
             .filter_map(|(i, n)| element_end(&lower[..end], i, n).map(|e| (i, e)))
             .min();
         match next {
@@ -310,7 +359,10 @@ pub fn html_to_text(html: &str) -> String {
                 continue;
             }
             // "5 < 10" in the text is not the start of a tag.
-            if !bytes.get(i + 1).is_some_and(|b| b.is_ascii_alphabetic() || matches!(b, b'/' | b'!' | b'?')) {
+            if !bytes
+                .get(i + 1)
+                .is_some_and(|b| b.is_ascii_alphabetic() || matches!(b, b'/' | b'!' | b'?'))
+            {
                 out.push('<');
                 i += 1;
                 continue;
@@ -321,7 +373,9 @@ pub fn html_to_text(html: &str) -> String {
                 let whole = |at: usize| !bytes.get(at).is_some_and(|b| b.is_ascii_alphanumeric());
                 if lower[i..].starts_with(&open) && whole(i + open.len()) {
                     let close = format!("</{skip}");
-                    let end = lower[i..].match_indices(&close).find(|(e, _)| whole(i + e + close.len()));
+                    let end = lower[i..]
+                        .match_indices(&close)
+                        .find(|(e, _)| whole(i + e + close.len()));
                     if let Some((end, _)) = end {
                         i += end;
                     }
@@ -333,11 +387,41 @@ pub fn html_to_text(html: &str) -> String {
                 None => break,
             };
             let tag = &lower[i..tag_end];
-            let name: String = tag[1..].trim_start_matches('/').chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
+            let name: String = tag[1..]
+                .trim_start_matches('/')
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric())
+                .collect();
             let block = matches!(
                 name.as_str(),
-                "br" | "p" | "div" | "li" | "ul" | "ol" | "tr" | "table" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "section" | "article"
-                    | "header" | "footer" | "main" | "nav" | "aside" | "blockquote" | "pre" | "hr" | "dt" | "dd" | "option" | "figcaption" | "form"
+                "br" | "p"
+                    | "div"
+                    | "li"
+                    | "ul"
+                    | "ol"
+                    | "tr"
+                    | "table"
+                    | "h1"
+                    | "h2"
+                    | "h3"
+                    | "h4"
+                    | "h5"
+                    | "h6"
+                    | "section"
+                    | "article"
+                    | "header"
+                    | "footer"
+                    | "main"
+                    | "nav"
+                    | "aside"
+                    | "blockquote"
+                    | "pre"
+                    | "hr"
+                    | "dt"
+                    | "dd"
+                    | "option"
+                    | "figcaption"
+                    | "form"
             );
             if block {
                 out.push('\n');
@@ -370,9 +454,20 @@ pub fn bot_wall(text: &str) -> Option<&'static str> {
     }
     let t = text.to_lowercase();
     [
-        "verify you are human", "verify that you are human", "verifying you are human", "are you a robot", "not a robot", "unusual traffic",
-        "checking your browser", "checking if the site connection is secure", "enable javascript and cookies to continue", "complete the security check",
-        "enter the characters you see below", "pardon our interruption", "request unsuccessful. incapsula", "press & hold to confirm",
+        "verify you are human",
+        "verify that you are human",
+        "verifying you are human",
+        "are you a robot",
+        "not a robot",
+        "unusual traffic",
+        "checking your browser",
+        "checking if the site connection is secure",
+        "enable javascript and cookies to continue",
+        "complete the security check",
+        "enter the characters you see below",
+        "pardon our interruption",
+        "request unsuccessful. incapsula",
+        "press & hold to confirm",
     ]
     .into_iter()
     .find(|w| t.contains(w))
@@ -525,9 +620,18 @@ mod tests {
                     <p>Only if score 5 < 10 &mdash; see <a href='/a'>terms</a><a href='/b'>FAQ</a></p><svg><text>icon</text></svg></body></html>";
         let text = html_to_text(html);
         assert!(text.starts_with("Bounty rules"), "{text}");
-        assert!(text.contains("| Severity | Reward") && text.contains("| Critical | \u{20AC}5000"), "{text}");
-        assert!(text.contains("score 5 < 10 \u{2014} see terms FAQ"), "{text}");
-        assert!(!text.contains("rule</p>") && !text.contains("old") && !text.contains("icon"), "{text}");
+        assert!(
+            text.contains("| Severity | Reward") && text.contains("| Critical | \u{20AC}5000"),
+            "{text}"
+        );
+        assert!(
+            text.contains("score 5 < 10 \u{2014} see terms FAQ"),
+            "{text}"
+        );
+        assert!(
+            !text.contains("rule</p>") && !text.contains("old") && !text.contains("icon"),
+            "{text}"
+        );
     }
 
     #[test]
@@ -536,23 +640,44 @@ mod tests {
         let html = "<table data-mw='{\"parts\":[{\"wt\":\"a > b\"}]}' class=infobox><tr><td title=\"x>y\">Agra</td></tr></table>\
                     <img alt=\"1 > 0\" src=x.png><p>Built 1631<a href=/b>next</a></p>";
         let text = html_to_text(html);
-        assert!(text.contains("Agra") && text.contains("Built 1631 next"), "{text}");
-        assert!(!text.contains("parts") && !text.contains("y\"") && !text.contains("0\""), "{text}");
+        assert!(
+            text.contains("Agra") && text.contains("Built 1631 next"),
+            "{text}"
+        );
+        assert!(
+            !text.contains("parts") && !text.contains("y\"") && !text.contains("0\""),
+            "{text}"
+        );
     }
 
     #[test]
     fn the_content_of_a_page_is_found() {
         let page = "<html><nav>Menu</nav><MAIN id=x><h1>Title</h1><nav class='in'>On this page <nav>deep</nav></nav><p>The text.</p>\
             <main-menu>kept</main-menu><footer>small print</footer> End</main><footer>Site footer</footer></html>";
-        assert_eq!(html_to_text(&main_html(page).unwrap()), "Title\nThe text.\nkept\nEnd");
-        let role = r#"<div class="a"><div data-x="1" role="main"><div>One</div> two</div> three</div>"#;
+        assert_eq!(
+            html_to_text(&main_html(page).unwrap()),
+            "Title\nThe text.\nkept\nEnd"
+        );
+        let role =
+            r#"<div class="a"><div data-x="1" role="main"><div>One</div> two</div> three</div>"#;
         assert_eq!(html_to_text(&main_html(role).unwrap()), "One\ntwo");
-        assert_eq!(html_to_text(&main_html("<p>x</p><article>Only one</article>").unwrap()), "Only one");
+        assert_eq!(
+            html_to_text(&main_html("<p>x</p><article>Only one</article>").unwrap()),
+            "Only one"
+        );
         // A list of articles, nothing marked, and a part that is never closed: the whole page is taken.
-        for whole in ["<article>a</article><article>b</article>", "<p>plain</p>", "<main><p>open", ""] {
+        for whole in [
+            "<article>a</article><article>b</article>",
+            "<p>plain</p>",
+            "<main><p>open",
+            "",
+        ] {
             assert!(main_html(whole).is_none(), "{whole}");
         }
-        assert_eq!(shared_words("Rust traits kya hain", "About a trait in rust"), 1.0);
+        assert_eq!(
+            shared_words("Rust traits kya hain", "About a trait in rust"),
+            1.0
+        );
         assert_eq!(shared_words("kya hai", "anything"), 0.0);
     }
 
@@ -566,15 +691,46 @@ mod tests {
     #[test]
     fn words_meet_across_scripts() {
         assert_eq!(keywords("मेरा पसंदीदा एडिटर क्या है?"), vec!["पसंदीदा", "एडिटर"]);
-        assert_eq!(keywords("mera favourite editor kya hai"), vec!["favourite", "editor"]);
-        assert_eq!(keywords("What is the Wi-Fi password, please?"), vec!["wi", "fi", "password"]);
-        for (a, b) in [("एडिटर", "editor"), ("नोटपैड", "notepad"), ("पासवर्ड", "password"), ("मीटिंग", "meeting"), ("प्रोजेक्ट", "project"), ("बर्थडे", "birthday"), ("invoice", "invoices"), ("गूगल", "google")] {
-            assert!(same_word(a, b) && same_word(b, a), "{a} {b} ({} {})", sound(a), sound(b));
+        assert_eq!(
+            keywords("mera favourite editor kya hai"),
+            vec!["favourite", "editor"]
+        );
+        assert_eq!(
+            keywords("What is the Wi-Fi password, please?"),
+            vec!["wi", "fi", "password"]
+        );
+        for (a, b) in [
+            ("एडिटर", "editor"),
+            ("नोटपैड", "notepad"),
+            ("पासवर्ड", "password"),
+            ("मीटिंग", "meeting"),
+            ("प्रोजेक्ट", "project"),
+            ("बर्थडे", "birthday"),
+            ("invoice", "invoices"),
+            ("गूगल", "google"),
+        ] {
+            assert!(
+                same_word(a, b) && same_word(b, a),
+                "{a} {b} ({} {})",
+                sound(a),
+                sound(b)
+            );
         }
-        for (a, b) in [("editor", "auditor"), ("cat", "cut"), ("note", "net"), ("निशा", "नाश्ता"), ("report", "repeat"), ("paris", "press")] {
+        for (a, b) in [
+            ("editor", "auditor"),
+            ("cat", "cut"),
+            ("note", "net"),
+            ("निशा", "नाश्ता"),
+            ("report", "repeat"),
+            ("paris", "press"),
+        ] {
             assert!(!same_word(a, b), "{a} {b} ({} {})", sound(a), sound(b));
         }
-        let texts = ["Favourite editor is Helix", "The user likes tea", "Wi-Fi password is on the router"];
+        let texts = [
+            "Favourite editor is Helix",
+            "The user likes tea",
+            "Wi-Fi password is on the router",
+        ];
         let r = relevance("मेरा फेवरेट एडिटर कौन सा है", &texts);
         assert!(r[0] > 0.5 && r[1] == 0.0 && r[2] == 0.0, "{r:?}");
         assert_eq!(relevance("kya hai", &texts), vec![0.0; 3]);
@@ -585,7 +741,11 @@ mod tests {
         assert!(bot_wall("Just a moment...\nEnable JavaScript and cookies to continue").is_some());
         assert!(bot_wall("Our systems have detected unusual traffic from your network").is_some());
         assert!(bot_wall("Bounty rules: critical 5000, high 2000").is_none());
-        assert!(bot_wall(&format!("How to tell whether you are a robot: are you a robot? {}", "Long article. ".repeat(300))).is_none());
+        assert!(bot_wall(&format!(
+            "How to tell whether you are a robot: are you a robot? {}",
+            "Long article. ".repeat(300)
+        ))
+        .is_none());
     }
 
     #[test]

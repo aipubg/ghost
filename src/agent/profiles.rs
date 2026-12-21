@@ -33,21 +33,38 @@ pub struct Profile {
 }
 
 /// Tools any agent keeps, whatever its allow-list says.
-const ALWAYS: &[&str] = &["search_tools", "agent_memory_read", "agent_memory_write", "activate_skill"];
+const ALWAYS: &[&str] = &[
+    "search_tools",
+    "agent_memory_read",
+    "agent_memory_write",
+    "activate_skill",
+];
 
 /// Tools that can write anywhere, so a confined agent can't use them.
-const UNCONFINABLE: &[&str] = &["run_shell", "run_python", "pty_terminal", "cli_anything", "powershell", "custom_tool"];
+const UNCONFINABLE: &[&str] = &[
+    "run_shell",
+    "run_python",
+    "pty_terminal",
+    "cli_anything",
+    "powershell",
+    "custom_tool",
+];
 
 /// Tools that write to the path arguments listed.
 fn write_paths(tool: &str, input: &Value) -> Option<Vec<String>> {
     let keys: &[&str] = match tool {
-        "write_file" | "edit_lines" | "replace_text" | "make_folder" | "recycle_path" | "undo_file_change" => &["path"],
+        "write_file" | "edit_lines" | "replace_text" | "make_folder" | "recycle_path"
+        | "undo_file_change" => &["path"],
         "copy_path" => &["to"],
         "move_path" => &["from", "to"],
         "fill_pdf_form" => &["output"],
         _ => return None,
     };
-    Some(keys.iter().filter_map(|k| input[*k].as_str().map(str::to_owned)).collect())
+    Some(
+        keys.iter()
+            .filter_map(|k| input[*k].as_str().map(str::to_owned))
+            .collect(),
+    )
 }
 
 pub fn agent_of(request: &str) -> Option<String> {
@@ -57,7 +74,16 @@ pub fn agent_of(request: &str) -> Option<String> {
 }
 
 fn agent_dir(dir: &Path, id: &str) -> PathBuf {
-    let safe: String = id.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
+    let safe: String = id
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
     dir.join("agents").join(safe)
 }
 
@@ -71,8 +97,14 @@ pub fn load(dir: &Path, id: &str) -> Option<Profile> {
         Ok(p) => Some(p),
         Err(e) => {
             // A broken profile must not silently lift the limits: deny everything but the basics.
-            tracing::warn!("agent profile for {id} is not valid JSON ({e}); limiting it to basic tools");
-            Some(Profile { tools_allow: vec!["read_file".into(), "list_dir".into()], confine_writes: true, ..Default::default() })
+            tracing::warn!(
+                "agent profile for {id} is not valid JSON ({e}); limiting it to basic tools"
+            );
+            Some(Profile {
+                tools_allow: vec!["read_file".into(), "list_dir".into()],
+                confine_writes: true,
+                ..Default::default()
+            })
         }
     }
 }
@@ -104,29 +136,45 @@ fn plain(p: &Path) -> Option<String> {
 }
 
 fn inside(path: &str, roots: &[PathBuf]) -> bool {
-    let Some(p) = plain(Path::new(path)) else { return false };
-    roots.iter().filter_map(|r| plain(r)).any(|r| p == r || p.starts_with(&format!("{r}\\")))
+    let Some(p) = plain(Path::new(path)) else {
+        return false;
+    };
+    roots
+        .iter()
+        .filter_map(|r| plain(r))
+        .any(|r| p == r || p.starts_with(&format!("{r}\\")))
 }
 
 /// Is this agent allowed to make this call? `Err` carries the reason shown to the model.
 pub fn check(ctx: &RunCtx, tool: &str, input: &Value) -> Result<(), String> {
-    let Some(id) = agent_of(&ctx.request) else { return Ok(()) };
+    let Some(id) = agent_of(&ctx.request) else {
+        return Ok(());
+    };
     if tool == "agent_profile_set" {
         return Err("a helper agent can't change agent profiles".into());
     }
-    let Some(p) = load(&ctx.shared.dir, &id) else { return Ok(()) };
+    let Some(p) = load(&ctx.shared.dir, &id) else {
+        return Ok(());
+    };
     if ALWAYS.contains(&tool) {
         return Ok(());
     }
     if matches(&p.tools_deny, tool) {
-        return Err(format!("agent `{id}` is not allowed to use `{tool}` (its profile denies it)"));
+        return Err(format!(
+            "agent `{id}` is not allowed to use `{tool}` (its profile denies it)"
+        ));
     }
     if !p.tools_allow.is_empty() && !matches(&p.tools_allow, tool) {
-        return Err(format!("agent `{id}` may only use: {}", p.tools_allow.join(", ")));
+        return Err(format!(
+            "agent `{id}` may only use: {}",
+            p.tools_allow.join(", ")
+        ));
     }
     if p.confine_writes {
         if UNCONFINABLE.contains(&tool) {
-            return Err(format!("agent `{id}` is confined to its workspace, so it can't use `{tool}`"));
+            return Err(format!(
+                "agent `{id}` is confined to its workspace, so it can't use `{tool}`"
+            ));
         }
         if let Some(paths) = write_paths(tool, input) {
             let mut roots = vec![workspace(&ctx.shared.dir, &id)];
@@ -134,7 +182,11 @@ pub fn check(ctx: &RunCtx, tool: &str, input: &Value) -> Result<(), String> {
             if let Some(bad) = paths.iter().find(|path| !inside(path, &roots)) {
                 return Err(format!(
                     "agent `{id}` may only write inside {} — `{bad}` is outside",
-                    roots.iter().map(|r| r.display().to_string()).collect::<Vec<_>>().join(", ")
+                    roots
+                        .iter()
+                        .map(|r| r.display().to_string())
+                        .collect::<Vec<_>>()
+                        .join(", ")
                 ));
             }
         }
@@ -150,12 +202,17 @@ pub fn workspace_note(dir: &Path, id: &str) -> String {
         Some(p) if p.confine_writes => " You may only write inside this folder.",
         _ => "",
     };
-    format!("## Your workspace\nKeep your own scratch files and outputs in `{}`.{limits}\n", ws.display())
+    format!(
+        "## Your workspace\nKeep your own scratch files and outputs in `{}`.{limits}\n",
+        ws.display()
+    )
 }
 
 /// Profiles the user set, for the agent_profile tools.
 pub fn list(dir: &Path) -> Vec<(String, Profile)> {
-    let Ok(entries) = std::fs::read_dir(dir.join("agents")) else { return Vec::new() };
+    let Ok(entries) = std::fs::read_dir(dir.join("agents")) else {
+        return Vec::new();
+    };
     let mut out: Vec<(String, Profile)> = entries
         .flatten()
         .filter_map(|e| {
@@ -177,11 +234,17 @@ mod tests {
         assert!(inside(r"C:\Ghost\agents\coder\workspace\out.txt", &root));
         assert!(inside(r"c:/ghost/agents/coder/workspace/sub/a.rs", &root));
         assert!(!inside(r"C:\Ghost\agents\coder\workspace2\x", &root));
-        assert!(!inside(r"C:\Ghost\agents\coder\workspace\..\..\secrets", &root));
+        assert!(!inside(
+            r"C:\Ghost\agents\coder\workspace\..\..\secrets",
+            &root
+        ));
         assert!(!inside("relative.txt", &root));
         assert!(matches(&["mcp_github_*".into()], "mcp_github_create_issue"));
         assert!(!matches(&["read_file".into()], "read_files"));
-        assert_eq!(agent_of("[subagent:coder] fix the bug").as_deref(), Some("coder"));
+        assert_eq!(
+            agent_of("[subagent:coder] fix the bug").as_deref(),
+            Some("coder")
+        );
         assert_eq!(agent_of("fix the bug"), None);
     }
 }

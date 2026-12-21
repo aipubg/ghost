@@ -51,7 +51,11 @@ impl FlowClient {
     }
 
     /// A server that is not there says so once, in words, instead of a socket error.
-    fn send(&self, request: reqwest::blocking::RequestBuilder, what: String) -> Result<reqwest::blocking::Response> {
+    fn send(
+        &self,
+        request: reqwest::blocking::RequestBuilder,
+        what: String,
+    ) -> Result<reqwest::blocking::Response> {
         request.send().map_err(|e| {
             if e.is_connect() || e.is_timeout() {
                 anyhow::anyhow!(

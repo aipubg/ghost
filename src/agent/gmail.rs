@@ -76,7 +76,9 @@ pub fn begin_auth(dir: &Path) -> Result<String> {
     let cfg = Config::load(dir)?;
     let client_id = cfg.gmail.client_id.trim();
     if client_id.is_empty() {
-        bail!("Paste your Google OAuth client ID first (Google Cloud → Credentials → Desktop app).");
+        bail!(
+            "Paste your Google OAuth client ID first (Google Cloud → Credentials → Desktop app)."
+        );
     }
     if vault::get(dir, GMAIL_SECRET)?.is_none() {
         bail!("Save the OAuth client secret first.");
@@ -207,7 +209,11 @@ fn header(m: &Value, name: &str) -> String {
         .as_array()
         .into_iter()
         .flatten()
-        .find(|h| h["name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(name)))
+        .find(|h| {
+            h["name"]
+                .as_str()
+                .is_some_and(|n| n.eq_ignore_ascii_case(name))
+        })
         .and_then(|h| h["value"].as_str())
         .unwrap_or("")
         .to_owned()
@@ -271,7 +277,11 @@ pub fn sync(dir: &Path, db: &Db) -> Result<String> {
         })?;
         return Ok("Baseline recorded; mail that arrives from now on will be handled.".into());
     }
-    let label = if g.label.trim().is_empty() { "INBOX" } else { g.label.trim() };
+    let label = if g.label.trim().is_empty() {
+        "INBOX"
+    } else {
+        g.label.trim()
+    };
     let mut ids: Vec<String> = Vec::new();
     let mut newest = g.history_id.clone();
     let mut page = String::new();
@@ -318,7 +328,11 @@ pub fn sync(dir: &Path, db: &Db) -> Result<String> {
     let account = g.account.trim().to_lowercase();
     let (mut handled, mut skipped) = (0usize, 0usize);
     for id in ids.iter().take(MAX_PER_SYNC) {
-        let (code, m) = api(&c, &format!("{API}/messages/{}?format=full", enc(id)), &token)?;
+        let (code, m) = api(
+            &c,
+            &format!("{API}/messages/{}?format=full", enc(id)),
+            &token,
+        )?;
         if code == 404 {
             continue;
         }
@@ -332,9 +346,12 @@ pub fn sync(dir: &Path, db: &Db) -> Result<String> {
             .filter_map(Value::as_str)
             .collect();
         let own = labels.iter().any(|l| matches!(*l, "SENT" | "DRAFT"));
-        let noise = labels
-            .iter()
-            .any(|l| matches!(*l, "CATEGORY_PROMOTIONS" | "CATEGORY_SOCIAL" | "SPAM" | "TRASH"));
+        let noise = labels.iter().any(|l| {
+            matches!(
+                *l,
+                "CATEGORY_PROMOTIONS" | "CATEGORY_SOCIAL" | "SPAM" | "TRASH"
+            )
+        });
         let from = header(&m, "From");
         // Auto-replies and our own mail would start mail loops.
         let auto = header(&m, "Auto-Submitted");
@@ -373,7 +390,11 @@ pub fn sync(dir: &Path, db: &Db) -> Result<String> {
     })?;
     Ok(format!(
         "{handled} new email(s) handed to Ghost, {skipped} skipped{}",
-        if more > 0 { format!(", {more} older ones left out") } else { String::new() }
+        if more > 0 {
+            format!(", {more} older ones left out")
+        } else {
+            String::new()
+        }
     ))
 }
 
@@ -383,7 +404,11 @@ fn ensure_watch(dir: &Path, cfg: &Config) -> Result<()> {
         return Ok(());
     }
     let token = access_token(dir, cfg)?;
-    let label = if g.label.trim().is_empty() { "INBOX" } else { g.label.trim() };
+    let label = if g.label.trim().is_empty() {
+        "INBOX"
+    } else {
+        g.label.trim()
+    };
     let r = client()?
         .post(format!("{API}/watch"))
         .bearer_auth(&token)
@@ -474,7 +499,8 @@ mod tests {
             ]
         });
         assert_eq!(body_text(&payload), "Hi there");
-        let html_only = json!({ "mimeType": "text/html", "body": { "data": enc("<p>Only html</p>") } });
+        let html_only =
+            json!({ "mimeType": "text/html", "body": { "data": enc("<p>Only html</p>") } });
         assert!(body_text(&html_only).contains("Only html"));
     }
 }

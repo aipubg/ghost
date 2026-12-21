@@ -76,7 +76,8 @@ pub fn remember(db: &Db, text: &str, source: &str) -> Result<bool> {
 /// Saved facts for the Memory page, newest first.
 pub fn facts(db: &Db, limit: usize) -> Result<Vec<serde_json::Value>> {
     db.with(|c| {
-        let mut st = c.prepare("SELECT id, ts, text, source FROM memories ORDER BY ts DESC LIMIT ?1")?;
+        let mut st =
+            c.prepare("SELECT id, ts, text, source FROM memories ORDER BY ts DESC LIMIT ?1")?;
         let rows = st.query_map([limit as i64], |r| {
             Ok(serde_json::json!({
                 "id": r.get::<_, i64>(0)?,
@@ -118,7 +119,9 @@ pub fn forget_matching(db: &Db, needle: &str) -> Result<Vec<String>> {
     let needle = normalize(needle);
     let wanted = super::text::keywords(&needle);
     if needle.chars().count() < 3 || wanted.is_empty() {
-        anyhow::bail!("say more exactly what to forget; {needle:?} could be anything. Nothing was deleted");
+        anyhow::bail!(
+            "say more exactly what to forget; {needle:?} could be anything. Nothing was deleted"
+        );
     }
     let matches = |text: &str| {
         let t = normalize(text);
@@ -126,25 +129,47 @@ pub fn forget_matching(db: &Db, needle: &str) -> Result<Vec<String>> {
             return true;
         }
         let have = super::text::keywords(&t);
-        wanted.iter().all(|w| have.iter().any(|h| super::text::same_word(w, h)))
+        wanted
+            .iter()
+            .all(|w| have.iter().any(|h| super::text::same_word(w, h)))
     };
     db.with(|c| {
         let tx = c.transaction()?;
         // Some stores may not exist yet in a fresh database.
-        let there = |name: &str| tx.query_row("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1", [name], |_| Ok(())).is_ok();
+        let there = |name: &str| {
+            tx.query_row(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1",
+                [name],
+                |_| Ok(()),
+            )
+            .is_ok()
+        };
         let mut found: Vec<(&str, String, String)> = Vec::new();
         for (table, key, text) in [
             ("memories", "CAST(id AS TEXT)", "text"),
             ("ghost_mem_facts", "id", "text"),
-            ("ghost_recall_facts", "CAST(id AS TEXT)", "title || ': ' || content"),
-            ("ghost_claw_dream_diary", "CAST(id AS TEXT)", "topic || ': ' || fact"),
+            (
+                "ghost_recall_facts",
+                "CAST(id AS TEXT)",
+                "title || ': ' || content",
+            ),
+            (
+                "ghost_claw_dream_diary",
+                "CAST(id AS TEXT)",
+                "topic || ': ' || fact",
+            ),
         ] {
             if !there(table) {
                 continue;
             }
             let mut st = tx.prepare(&format!("SELECT {key}, {text} FROM {table}"))?;
-            let rows = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
-            found.extend(rows.flatten().filter(|(_, t)| matches(t)).map(|(id, t)| (table, id, t)));
+            let rows =
+                st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+            found.extend(
+                rows.flatten()
+                    .filter(|(_, t)| matches(t))
+                    .map(|(id, t)| (table, id, t)),
+            );
         }
         let mut distinct: Vec<String> = Vec::new();
         for (_, _, t) in &found {
@@ -157,15 +182,27 @@ pub fn forget_matching(db: &Db, needle: &str) -> Result<Vec<String>> {
             anyhow::bail!(
                 "{} memories match that; nothing was deleted. Which of these? {}",
                 distinct.len(),
-                distinct.iter().take(FORGET_AT_ONCE).cloned().collect::<Vec<_>>().join(" | ")
+                distinct
+                    .iter()
+                    .take(FORGET_AT_ONCE)
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join(" | ")
             );
         }
         for (table, id, _) in &found {
-            let key = if *table == "ghost_mem_facts" { "id" } else { "CAST(id AS TEXT)" };
+            let key = if *table == "ghost_mem_facts" {
+                "id"
+            } else {
+                "CAST(id AS TEXT)"
+            };
             tx.execute(&format!("DELETE FROM {table} WHERE {key} = ?1"), [id])?;
             if *table == "memories" {
                 let index_table = if db.fts { "search_fts" } else { "search_like" };
-                tx.execute(&format!("DELETE FROM {index_table} WHERE kind = 'fact' AND ref = ?1"), [id.parse::<i64>().unwrap_or(-1)])?;
+                tx.execute(
+                    &format!("DELETE FROM {index_table} WHERE kind = 'fact' AND ref = ?1"),
+                    [id.parse::<i64>().unwrap_or(-1)],
+                )?;
             }
         }
         tx.commit()?;
@@ -218,7 +255,10 @@ pub fn forget_turns(db: &Db, id: Option<i64>) -> Result<()> {
         match id {
             Some(id) => {
                 tx.execute("DELETE FROM turns WHERE id = ?1", [id])?;
-                tx.execute(&format!("DELETE FROM {table} WHERE kind = 'turn' AND ref = ?1"), [id])?;
+                tx.execute(
+                    &format!("DELETE FROM {table} WHERE kind = 'turn' AND ref = ?1"),
+                    [id],
+                )?;
             }
             None => {
                 tx.execute("DELETE FROM turns", [])?;
@@ -238,12 +278,25 @@ pub fn clean_turn_index(db: &Db) -> Result<usize> {
     let table = if db.fts { "search_fts" } else { "search_like" };
     db.with(|c| {
         let tx = c.transaction()?;
-        tx.execute_batch("CREATE TABLE IF NOT EXISTS maintenance (name TEXT PRIMARY KEY, ts INTEGER NOT NULL)")?;
-        if tx.execute("INSERT OR IGNORE INTO maintenance (name, ts) VALUES ('turn_index_1', ?1)", [unix_ms()])? == 0 {
+        tx.execute_batch(
+            "CREATE TABLE IF NOT EXISTS maintenance (name TEXT PRIMARY KEY, ts INTEGER NOT NULL)",
+        )?;
+        if tx.execute(
+            "INSERT OR IGNORE INTO maintenance (name, ts) VALUES ('turn_index_1', ?1)",
+            [unix_ms()],
+        )? == 0
+        {
             return Ok(0);
         }
-        tx.execute("UPDATE turns SET verified = 0 WHERE workflow IN ('live_voice', 'voice', 'background')", [])?;
-        let before: i64 = tx.query_row(&format!("SELECT COUNT(*) FROM {table} WHERE kind = 'turn'"), [], |r| r.get(0))?;
+        tx.execute(
+            "UPDATE turns SET verified = 0 WHERE workflow IN ('live_voice', 'voice', 'background')",
+            [],
+        )?;
+        let before: i64 = tx.query_row(
+            &format!("SELECT COUNT(*) FROM {table} WHERE kind = 'turn'"),
+            [],
+            |r| r.get(0),
+        )?;
         tx.execute(&format!("DELETE FROM {table} WHERE kind = 'turn'"), [])?;
         let keep: Vec<(i64, String, String)> = {
             let mut st = tx.prepare("SELECT id, request, answer FROM turns WHERE verified = 1")?;
@@ -252,8 +305,16 @@ pub fn clean_turn_index(db: &Db) -> Result<usize> {
         };
         let mut kept = 0i64;
         for (id, request, answer) in keep {
-            if super::shield::injection(&request).is_empty() && super::shield::injection(&answer).is_empty() {
-                index(&tx, db.fts, &format!("User: {request}\nGhost: {answer}"), "turn", id)?;
+            if super::shield::injection(&request).is_empty()
+                && super::shield::injection(&answer).is_empty()
+            {
+                index(
+                    &tx,
+                    db.fts,
+                    &format!("User: {request}\nGhost: {answer}"),
+                    "turn",
+                    id,
+                )?;
                 kept += 1;
             }
         }
@@ -394,7 +455,11 @@ pub fn recall(db: &Db, query: &str, limit: usize) -> Result<Vec<Recall>> {
                     Kind::Turn
                 },
                 text,
-                score: if about[i] < MIN_ABOUT { 0.0 } else { 0.70 * about[i].min(1.0) + 0.18 * rrf[i] / top + 0.12 * recency },
+                score: if about[i] < MIN_ABOUT {
+                    0.0
+                } else {
+                    0.70 * about[i].min(1.0) + 0.18 * rrf[i] / top + 0.12 * recency
+                },
             }
         })
         .filter(|r| r.score > 0.0)
@@ -498,10 +563,21 @@ pub fn recall_unified(db: &Db, query: &str, limit: usize) -> Result<Vec<Recall>>
 
     // Every store counts in its own way (one by confidence, one by rank). What they found is put
     // in order by the question; "this" and "that" also by what was being talked about.
-    let texts: Vec<&str> = results.iter().map(|r| done_before(&r.text).unwrap_or(&r.text)).collect();
+    let texts: Vec<&str> = results
+        .iter()
+        .map(|r| done_before(&r.text).unwrap_or(&r.text))
+        .collect();
     let direct = super::text::relevance(query, &texts);
-    let around = if expanded == query { direct.clone() } else { super::text::relevance(&expanded, &texts) };
-    let scores: Vec<f64> = direct.iter().zip(&around).map(|(d, a)| d.max(a * 0.6)).collect();
+    let around = if expanded == query {
+        direct.clone()
+    } else {
+        super::text::relevance(&expanded, &texts)
+    };
+    let scores: Vec<f64> = direct
+        .iter()
+        .zip(&around)
+        .map(|(d, a)| d.max(a * 0.6))
+        .collect();
     let mut results: Vec<Recall> = results
         .into_iter()
         .zip(scores)
@@ -509,7 +585,10 @@ pub fn recall_unified(db: &Db, query: &str, limit: usize) -> Result<Vec<Recall>>
             Some(earlier) => super::text::shared_words(query, earlier) >= 0.6,
             None => *about >= MIN_ABOUT,
         })
-        .map(|(r, about)| Recall { score: 0.8 * about.min(1.0) + 0.2 * r.score.clamp(0.0, 1.0), ..r })
+        .map(|(r, about)| Recall {
+            score: 0.8 * about.min(1.0) + 0.2 * r.score.clamp(0.0, 1.0),
+            ..r
+        })
         .collect();
     results.sort_by(|a, b| {
         b.score
@@ -525,32 +604,98 @@ pub fn recall_unified(db: &Db, query: &str, limit: usize) -> Result<Vec<Recall>>
 /// the request counts when it is looked for, not the tools and the answer.
 fn done_before(text: &str) -> Option<&str> {
     let from = text.find("For \"")? + 5;
-    let to = ["\", did [", "\", verified ["].iter().filter_map(|m| text[from..].find(m)).min()?;
+    let to = ["\", did [", "\", verified ["]
+        .iter()
+        .filter_map(|m| text[from..].find(m))
+        .min()?;
     Some(&text[from..from + to])
 }
 
 /// The user asks about work itself: what is left, how far it is, to go on with it.
 fn asks_about_work(request: &str) -> bool {
     const WORDS: &[&str] = &[
-        "status", "pending", "remaining", "unfinished", "incomplete", "continue", "resume", "progress", "baaki", "baki", "bacha", "bache",
-        "adhura", "adhoora", "adhure", "adhoore", "jaari", "jari", "pichla", "pichle", "pichli", "बाकी", "बाक़ी", "बचा", "अधूरा", "अधूरे",
-        "अधूरी", "जारी", "पिछला", "पिछले", "पिछली", "स्टेटस",
+        "status",
+        "pending",
+        "remaining",
+        "unfinished",
+        "incomplete",
+        "continue",
+        "resume",
+        "progress",
+        "baaki",
+        "baki",
+        "bacha",
+        "bache",
+        "adhura",
+        "adhoora",
+        "adhure",
+        "adhoore",
+        "jaari",
+        "jari",
+        "pichla",
+        "pichle",
+        "pichli",
+        "बाकी",
+        "बाक़ी",
+        "बचा",
+        "अधूरा",
+        "अधूरे",
+        "अधूरी",
+        "जारी",
+        "पिछला",
+        "पिछले",
+        "पिछली",
+        "स्टेटस",
     ];
     const PHRASES: &[&str] = &[
-        "left off", "go on", "carry on", "last time", "what did", "what were we", "what was i", "yesterday", "aage badh", "kahan tak",
-        "kaha tak", "kya kiya", "kya kar rahe", "kya chal raha", "kya ho raha", "आगे बढ़", "आगे बढ", "कहाँ तक", "कहां तक", "क्या किया", "क्या चल रहा",
+        "left off",
+        "go on",
+        "carry on",
+        "last time",
+        "what did",
+        "what were we",
+        "what was i",
+        "yesterday",
+        "aage badh",
+        "kahan tak",
+        "kaha tak",
+        "kya kiya",
+        "kya kar rahe",
+        "kya chal raha",
+        "kya ho raha",
+        "आगे बढ़",
+        "आगे बढ",
+        "कहाँ तक",
+        "कहां तक",
+        "क्या किया",
+        "क्या चल रहा",
     ];
     let said = request.to_lowercase();
-    said.split(|c: char| c.is_whitespace() || c.is_ascii_punctuation() || c == '।').any(|w| WORDS.contains(&w))
+    said.split(|c: char| c.is_whitespace() || c.is_ascii_punctuation() || c == '।')
+        .any(|w| WORDS.contains(&w))
         || PHRASES.iter().any(|p| said.contains(p))
 }
 
 /// The user asks how much work something took.
 fn asks_about_effort(request: &str) -> bool {
     let said = request.to_lowercase();
-    ["how long", "how many steps", "how much time", "effort", "retries", "kitna time", "kitna samay", "kitni der", "kitne step", "mehnat", "कितना समय", "कितनी देर", "मेहनत"]
-        .iter()
-        .any(|p| said.contains(p))
+    [
+        "how long",
+        "how many steps",
+        "how much time",
+        "effort",
+        "retries",
+        "kitna time",
+        "kitna samay",
+        "kitni der",
+        "kitne step",
+        "mehnat",
+        "कितना समय",
+        "कितनी देर",
+        "मेहनत",
+    ]
+    .iter()
+    .any(|p| said.contains(p))
 }
 
 /// Chronological recent turns across ALL interaction windows (Chat UI, Voice, Dev, CLI).
@@ -928,7 +1073,10 @@ pub fn record_raw_effort(
     notes: &str,
 ) -> Result<()> {
     let now = unix_ms();
-    let clean_sum: String = super::shield::redact(task_summary).chars().take(180).collect();
+    let clean_sum: String = super::shield::redact(task_summary)
+        .chars()
+        .take(180)
+        .collect();
     if clean_sum.trim().is_empty() {
         return Ok(());
     }
@@ -1025,7 +1173,11 @@ pub fn continuity_and_presence_block(db: &Db, effort: bool) -> String {
             format_local_ts(*en),
             format_duration_ms(*en - *st),
             format_age(now - *en),
-            if reason.is_empty() { "closed" } else { reason.as_str() }
+            if reason.is_empty() {
+                "closed"
+            } else {
+                reason.as_str()
+            }
         ));
         if !focus.trim().is_empty() {
             out.push_str(&format!(
@@ -1150,7 +1302,18 @@ pub fn add_remaining_work(db: &Db, title: &str, detail: &str, location: &str) ->
         anyhow::bail!("remaining work title cannot be empty");
     }
     let id = format!("rem-{}", &sha256_hex(normalize(clean).as_bytes())[..12]);
-    upsert_session_work(db, &id, "remaining", clean, detail, "gemini_live", "", "pending", location, 0.0)?;
+    upsert_session_work(
+        db,
+        &id,
+        "remaining",
+        clean,
+        detail,
+        "gemini_live",
+        "",
+        "pending",
+        location,
+        0.0,
+    )?;
     Ok(id)
 }
 
@@ -1196,7 +1359,11 @@ pub fn recover_interrupted_session_work(db: &Db) -> Result<usize> {
     })
 }
 
-pub fn list_session_work(db: &Db, kind: Option<&str>, limit: usize) -> Result<Vec<SessionWorkItem>> {
+pub fn list_session_work(
+    db: &Db,
+    kind: Option<&str>,
+    limit: usize,
+) -> Result<Vec<SessionWorkItem>> {
     let lim = limit.max(1) as i64;
     db.with(|c| {
         let mut items = Vec::new();
@@ -1269,15 +1436,24 @@ pub fn session_status_block(db: &Db) -> String {
 fn work_block(db: &Db, request: Option<&str>) -> String {
     let now = unix_ms();
     let mut running = list_session_work(db, Some("running"), 8).unwrap_or_default();
-    let mut remaining = list_session_work(db, Some("remaining"), if request.is_some() { 30 } else { 8 }).unwrap_or_default();
-    let mut done = list_session_work(db, Some("done"), if request.is_some() { 30 } else { 6 }).unwrap_or_default();
+    let mut remaining = list_session_work(
+        db,
+        Some("remaining"),
+        if request.is_some() { 30 } else { 8 },
+    )
+    .unwrap_or_default();
+    let mut done = list_session_work(db, Some("done"), if request.is_some() { 30 } else { 6 })
+        .unwrap_or_default();
     // Work handed to the background workers is on their notice board, which says what is new
     // and what was already told. Listed here as well, the same job reached Gemini twice and was
     // told (or reminded of) twice: here it is left out.
     let on_board: std::collections::HashSet<String> = db
         .with(|c| {
             let mut st = c.prepare("SELECT id FROM board_cards")?;
-            let ids = st.query_map([], |r| r.get::<_, String>(0))?.filter_map(|r| r.ok()).collect();
+            let ids = st
+                .query_map([], |r| r.get::<_, String>(0))?
+                .filter_map(|r| r.ok())
+                .collect();
             Ok(ids)
         })
         .unwrap_or_default();
@@ -1307,8 +1483,14 @@ fn work_block(db: &Db, request: Option<&str>) -> String {
 
     if let Some(request) = request {
         let keep = |work: &mut Vec<SessionWorkItem>, fresh_ms: i64, most: usize| {
-            let texts: Vec<String> = work.iter().map(|w| format!("{} {}", w.title, w.location)).collect();
-            let about = super::text::relevance(request, &texts.iter().map(String::as_str).collect::<Vec<_>>());
+            let texts: Vec<String> = work
+                .iter()
+                .map(|w| format!("{} {}", w.title, w.location))
+                .collect();
+            let about = super::text::relevance(
+                request,
+                &texts.iter().map(String::as_str).collect::<Vec<_>>(),
+            );
             let mut about = about.into_iter();
             work.retain(|w| {
                 let fits = about.next().is_some_and(|a| a >= MIN_ABOUT_WORK);
@@ -1327,8 +1509,17 @@ fn work_block(db: &Db, request: Option<&str>) -> String {
     }
 
     // Along with a request the goals come in a block of their own.
-    let goals_blk = if request.is_some() { String::new() } else { super::goals::context_block(db).unwrap_or_default() };
-    if running.is_empty() && remaining.is_empty() && done.is_empty() && queued_tasks.is_empty() && goals_blk.trim().is_empty() {
+    let goals_blk = if request.is_some() {
+        String::new()
+    } else {
+        super::goals::context_block(db).unwrap_or_default()
+    };
+    if running.is_empty()
+        && remaining.is_empty()
+        && done.is_empty()
+        && queued_tasks.is_empty()
+        && goals_blk.trim().is_empty()
+    {
         return String::new();
     }
 
@@ -1336,16 +1527,32 @@ fn work_block(db: &Db, request: Option<&str>) -> String {
     if !running.is_empty() || queued_tasks.iter().any(|t| t.2 == "running") {
         out.push_str("Running Now & Where:\n");
         for w in &running {
-            let loc = if w.location.is_empty() { "workspace/system" } else { w.location.as_str() };
-            let mdl = if w.model_id.is_empty() { "default" } else { w.model_id.as_str() };
-            let role = if w.agent_role.is_empty() { "worker" } else { w.agent_role.as_str() };
+            let loc = if w.location.is_empty() {
+                "workspace/system"
+            } else {
+                w.location.as_str()
+            };
+            let mdl = if w.model_id.is_empty() {
+                "default"
+            } else {
+                w.model_id.as_str()
+            };
+            let role = if w.agent_role.is_empty() {
+                "worker"
+            } else {
+                w.agent_role.as_str()
+            };
             out.push_str(&format!(
                 "- [{}] {} ({} @ {}, workflow={}, loc={}, {})\n",
                 w.id,
                 super::text::preview(&w.title, 110),
                 role,
                 mdl,
-                if w.workflow.is_empty() { "quick" } else { w.workflow.as_str() },
+                if w.workflow.is_empty() {
+                    "quick"
+                } else {
+                    w.workflow.as_str()
+                },
                 loc,
                 format_age(now - w.created_at),
             ));
@@ -1362,26 +1569,46 @@ fn work_block(db: &Db, request: Option<&str>) -> String {
         }
     }
 
-    let has_pending_tasks = queued_tasks.iter().any(|t| t.2 == "queued" || t.2 == "interrupted");
+    let has_pending_tasks = queued_tasks
+        .iter()
+        .any(|t| t.2 == "queued" || t.2 == "interrupted");
     if !remaining.is_empty() || has_pending_tasks {
         out.push_str("Remaining / Pending Work:\n");
         for w in &remaining {
-            let loc = if w.location.is_empty() { "" } else { w.location.as_str() };
+            let loc = if w.location.is_empty() {
+                ""
+            } else {
+                w.location.as_str()
+            };
             let extra = if w.detail.is_empty() {
                 String::new()
             } else {
                 format!(" — {}", super::text::preview(&w.detail, 120))
             };
             if loc.is_empty() {
-                out.push_str(&format!("- [{}] {}{}\n", w.id, super::text::preview(&w.title, 110), extra));
+                out.push_str(&format!(
+                    "- [{}] {}{}\n",
+                    w.id,
+                    super::text::preview(&w.title, 110),
+                    extra
+                ));
             } else {
-                out.push_str(&format!("- [{}] {} [loc: {}]{}\n", w.id, super::text::preview(&w.title, 100), loc, extra));
+                out.push_str(&format!(
+                    "- [{}] {} [loc: {}]{}\n",
+                    w.id,
+                    super::text::preview(&w.title, 100),
+                    loc,
+                    extra
+                ));
             }
         }
         for (id, title, status, ..) in &queued_tasks {
             if status != "running" {
                 let short = &id[..id.len().min(8)];
-                out.push_str(&format!("- [task:{short}|{status}] {}\n", super::text::preview(title, 100)));
+                out.push_str(&format!(
+                    "- [task:{short}|{status}] {}\n",
+                    super::text::preview(title, 100)
+                ));
             }
         }
     }
@@ -1389,7 +1616,11 @@ fn work_block(db: &Db, request: Option<&str>) -> String {
     if !done.is_empty() {
         out.push_str("Completed Recently:\n");
         for w in &done {
-            let mdl = if w.model_id.is_empty() { "direct" } else { w.model_id.as_str() };
+            let mdl = if w.model_id.is_empty() {
+                "direct"
+            } else {
+                w.model_id.as_str()
+            };
             let detail_txt = if w.detail.is_empty() {
                 String::new()
             } else {
@@ -1449,13 +1680,18 @@ pub fn consolidate_turn(
 
     // 1. Explicit user directives, preferences, identity & corrections (English + Hindi/Hinglish)
     if let Some(fact) = learnable_fact(&clean_req) {
-        let mtype = if lower.contains("prefer") || lower.contains("like ") || lower.contains("pasand") {
-            super::ghost_recall::MemoryType::Preference
-        } else if lower.contains("always") || lower.contains("never") || lower.contains("hamesha") || lower.contains("kabhi mat") {
-            super::ghost_recall::MemoryType::Instruction
-        } else {
-            super::ghost_recall::MemoryType::Fact
-        };
+        let mtype =
+            if lower.contains("prefer") || lower.contains("like ") || lower.contains("pasand") {
+                super::ghost_recall::MemoryType::Preference
+            } else if lower.contains("always")
+                || lower.contains("never")
+                || lower.contains("hamesha")
+                || lower.contains("kabhi mat")
+            {
+                super::ghost_recall::MemoryType::Instruction
+            } else {
+                super::ghost_recall::MemoryType::Fact
+            };
         extracted.push(super::ghost_recall::ExtractedMemory {
             memory_type: mtype,
             title: "User Directive".into(),
@@ -1470,18 +1706,49 @@ pub fn consolidate_turn(
             linked_ids: vec![],
         });
     } else {
-        let is_correction = ["actually", "instead of", "not ", "don't ", "dont ", "never ", "always ", "i prefer ", "my name is ", "mera naam", "hamesha ", "kabhi mat ", "nahi ", "galat "]
-            .iter()
-            .any(|k| lower.contains(k));
+        let is_correction = [
+            "actually",
+            "instead of",
+            "not ",
+            "don't ",
+            "dont ",
+            "never ",
+            "always ",
+            "i prefer ",
+            "my name is ",
+            "mera naam",
+            "hamesha ",
+            "kabhi mat ",
+            "nahi ",
+            "galat ",
+        ]
+        .iter()
+        .any(|k| lower.contains(k));
         let looks_like_rule_or_profile = clean_req.chars().count() >= 10
             && clean_req.chars().count() <= 260
-            && ["always ", "never ", "don't ", "i prefer ", "prefer ", "my name is ", "i live in ", "i work ", "mera naam", "hamesha ", "kabhi mat ", "instead of "]
-                .iter()
-                .any(|k| lower.contains(k));
+            && [
+                "always ",
+                "never ",
+                "don't ",
+                "i prefer ",
+                "prefer ",
+                "my name is ",
+                "i live in ",
+                "i work ",
+                "mera naam",
+                "hamesha ",
+                "kabhi mat ",
+                "instead of ",
+            ]
+            .iter()
+            .any(|k| lower.contains(k));
         if looks_like_rule_or_profile {
             let mtype = if lower.contains("prefer") || lower.contains("instead") {
                 super::ghost_recall::MemoryType::Preference
-            } else if lower.contains("my name") || lower.contains("i live") || lower.contains("mera naam") {
+            } else if lower.contains("my name")
+                || lower.contains("i live")
+                || lower.contains("mera naam")
+            {
                 super::ghost_recall::MemoryType::Fact
             } else {
                 super::ghost_recall::MemoryType::Instruction
@@ -1534,13 +1801,7 @@ pub fn consolidate_turn(
                 tags: vec!["observed".into(), intent.into()],
                 provenance: super::ghost_recall::ProvenanceType::Observed,
             });
-            let _ = super::ghost_claw::dream_record(
-                db,
-                intent,
-                &obs,
-                0.70,
-                Some("ghost"),
-            );
+            let _ = super::ghost_claw::dream_record(db, intent, &obs, 0.70, Some("ghost"));
         }
 
         // Hebbian boost for recalled typed memories that matched the active turn.
@@ -1580,7 +1841,11 @@ pub fn export_markdown_snapshot(db: &Db, vault_dir: &std::path::Path) -> Result<
         200,
     )
     .unwrap_or_default();
-    let pinned: Vec<_> = pinned.into_iter().filter(|p| !is_routine_noise(&p.content)).take(40).collect();
+    let pinned: Vec<_> = pinned
+        .into_iter()
+        .filter(|p| !is_routine_noise(&p.content))
+        .take(40)
+        .collect();
     let dreams: Vec<_> = super::ghost_claw::dream_recall(db, "", Some("ghost"), 200)
         .unwrap_or_default()
         .into_iter()
@@ -1774,7 +2039,8 @@ pub fn agent_context_block(db: &Db, agent_id: &str, query: &str, background: boo
             5,
         )
         .unwrap_or_default();
-        let priv_dreams = super::ghost_claw::dream_recall(db, query, Some(&norm), 4).unwrap_or_default();
+        let priv_dreams =
+            super::ghost_claw::dream_recall(db, query, Some(&norm), 4).unwrap_or_default();
 
         if !priv_pinned.is_empty()
             || !priv_recall.is_empty()
@@ -1860,13 +2126,8 @@ pub fn record_agent_memory(
         tags: vec![target_agent.to_owned()],
         provenance: super::ghost_recall::ProvenanceType::Observed,
     }];
-    let _ = super::ghost_recall::ghost_recall_learn(
-        db,
-        &cands,
-        Some(target_agent),
-        target_agent,
-        0.5,
-    )?;
+    let _ =
+        super::ghost_recall::ghost_recall_learn(db, &cands, Some(target_agent), target_agent, 0.5)?;
     let _ = super::ghost_mem::ghost_mem_learn(
         db,
         &[super::ghost_mem::ExtractedFact {
@@ -1993,8 +2254,10 @@ pub fn consolidate_agent_step(
     _ok: bool,
     _share_to_team: bool,
 ) -> Result<()> {
-    if output.trim().is_empty() || !super::shield::injection(output).is_empty() { return Ok(()); }
-    super::learning::record_episode(db,agent_id,role,task,output)
+    if output.trim().is_empty() || !super::shield::injection(output).is_empty() {
+        return Ok(());
+    }
+    super::learning::record_episode(db, agent_id, role, task, output)
 }
 
 /// Export an agent's isolated private memory snapshot into `<vault>/agents/<agent_id>.md`.
@@ -2103,7 +2366,8 @@ pub fn learnable_fact(request: &str) -> Option<String> {
         if lower.starts_with(prefix) {
             let fact = trimmed[prefix.len()..].trim().trim_end_matches(['.', '!']);
             // "Remember to call Ravi" is a thing to do, for the agent to note as one.
-            return (!fact.is_empty() && !fact.to_ascii_lowercase().starts_with("to ")).then(|| fact.to_owned());
+            return (!fact.is_empty() && !fact.to_ascii_lowercase().starts_with("to "))
+                .then(|| fact.to_owned());
         }
     }
     for marker in ["याद रखना", "याद रखो", "याद रख", "yaad rakhna", "yaad rakho"]
@@ -2180,11 +2444,23 @@ mod tests {
 
         // Asked in Hindi, kept in English; and nothing that only shares small words.
         let hits = recall(&db, "मेरा फेवरेट एडिटर कौन सा है", 3).unwrap();
-        assert!(hits.len() == 1 && hits[0].text.contains("Helix"), "{hits:?}");
-        assert!(recall(&db, "mera kya hai aur kaise karna", 3).unwrap().is_empty());
+        assert!(
+            hits.len() == 1 && hits[0].text.contains("Helix"),
+            "{hits:?}"
+        );
+        assert!(recall(&db, "mera kya hai aur kaise karna", 3)
+            .unwrap()
+            .is_empty());
         // The newest is not the best when it is about something else.
-        remember(&db, "My car is parked on level 3 of the editor building", "user").unwrap();
-        assert!(recall(&db, "favourite editor", 3).unwrap()[0].text.contains("Helix"));
+        remember(
+            &db,
+            "My car is parked on level 3 of the editor building",
+            "user",
+        )
+        .unwrap();
+        assert!(recall(&db, "favourite editor", 3).unwrap()[0]
+            .text
+            .contains("Helix"));
         assert!(forget(&db, "%").is_err() && forget(&db, "is").is_err());
         assert_eq!(forget(&db, "car parked").unwrap(), 1);
 
@@ -2205,8 +2481,16 @@ mod tests {
             learnable_fact("मेरा नाम राहुल है, याद रखना"),
             Some("मेरा नाम राहुल है".into())
         );
-        assert_eq!(learnable_fact("Yaad rakhna, meri gaadi laal hai"), Some("meri gaadi laal hai".into()));
-        for t in ["what is the time", "Remember when we went to Goa?", "remember to call Ravi at 5", "kya tumhe yaad rakhna aata hai?"] {
+        assert_eq!(
+            learnable_fact("Yaad rakhna, meri gaadi laal hai"),
+            Some("meri gaadi laal hai".into())
+        );
+        for t in [
+            "what is the time",
+            "Remember when we went to Goa?",
+            "remember to call Ravi at 5",
+            "kya tumhe yaad rakhna aata hai?",
+        ] {
             assert_eq!(learnable_fact(t), None, "{t}");
         }
     }
@@ -2263,21 +2547,51 @@ mod tests {
     fn unchecked_and_deleted_answers_leave_memory_search_but_not_history() {
         let db = Db::in_memory().unwrap();
         clean_turn_index(&db).unwrap();
-        db.with(|c| Ok(c.execute("DELETE FROM maintenance", [])?)).unwrap();
-        record_turn_with_status(&db, "capital of zedland", "The capital is Wrongville", "live_voice", true).unwrap();
-        record_turn_with_status(&db, "read the sodium file", "sodium file has five rows", "quick", true).unwrap();
+        db.with(|c| Ok(c.execute("DELETE FROM maintenance", [])?))
+            .unwrap();
+        record_turn_with_status(
+            &db,
+            "capital of zedland",
+            "The capital is Wrongville",
+            "live_voice",
+            true,
+        )
+        .unwrap();
+        record_turn_with_status(
+            &db,
+            "read the sodium file",
+            "sodium file has five rows",
+            "quick",
+            true,
+        )
+        .unwrap();
         let hits = |q: &str| recall(&db, q, 5).unwrap().len();
         assert_eq!((hits("zedland"), hits("sodium")), (1, 1));
         assert_eq!(clean_turn_index(&db).unwrap(), 1);
         assert_eq!(clean_turn_index(&db).unwrap(), 0, "only once");
         assert_eq!((hits("zedland"), hits("sodium")), (0, 1));
-        assert_eq!(recent_turns(&db, 10, 60_000).unwrap().len(), 2, "the conversation is still there");
-        let id: i64 = db.with(|c| Ok(c.query_row("SELECT id FROM turns WHERE workflow = 'quick'", [], |r| r.get(0))?)).unwrap();
+        assert_eq!(
+            recent_turns(&db, 10, 60_000).unwrap().len(),
+            2,
+            "the conversation is still there"
+        );
+        let id: i64 = db
+            .with(|c| {
+                Ok(
+                    c.query_row("SELECT id FROM turns WHERE workflow = 'quick'", [], |r| {
+                        r.get(0)
+                    })?,
+                )
+            })
+            .unwrap();
         forget_turns(&db, Some(id)).unwrap();
         assert_eq!(hits("sodium"), 0, "a deleted chat cannot be recalled");
         record_turn_with_status(&db, "helium notes", "helium checked", "quick", true).unwrap();
         forget_turns(&db, None).unwrap();
-        assert_eq!((hits("helium"), recent_turns(&db, 10, 60_000).unwrap().len()), (0, 0));
+        assert_eq!(
+            (hits("helium"), recent_turns(&db, 10, 60_000).unwrap().len()),
+            (0, 0)
+        );
     }
 
     #[test]
@@ -2445,7 +2759,11 @@ mod tests {
         let temps: Vec<_> = std::fs::read_dir(&dir)
             .unwrap()
             .filter_map(|e| e.ok())
-            .filter(|e| e.file_name().to_string_lossy().starts_with("MEMORY.md.tmp."))
+            .filter(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with("MEMORY.md.tmp.")
+            })
             .collect();
         assert_eq!(temps.len(), 1, "staging file must remain on failure");
         let _ = std::fs::remove_dir_all(&dir);
@@ -2467,7 +2785,13 @@ mod tests {
             0.35,
         )
         .unwrap();
-        let rem_id = add_remaining_work(&db, "Write integration tests", "Cover live routing", "e:/ghost/src").unwrap();
+        let rem_id = add_remaining_work(
+            &db,
+            "Write integration tests",
+            "Cover live routing",
+            "e:/ghost/src",
+        )
+        .unwrap();
         upsert_session_work(
             &db,
             "direct-1",
@@ -2484,9 +2808,21 @@ mod tests {
 
         let status = session_status_block(&db);
         assert!(status.contains("Running Now & Where:"), "{status}");
-        assert!(status.contains("voice-101") && status.contains("anthropic:claude-sonnet-4-6") && status.contains("e:/ghost"), "{status}");
-        assert!(status.contains("Remaining / Pending Work:") && status.contains("Write integration tests"), "{status}");
-        assert!(status.contains("Completed Recently:") && status.contains("Open YouTube in browser"), "{status}");
+        assert!(
+            status.contains("voice-101")
+                && status.contains("anthropic:claude-sonnet-4-6")
+                && status.contains("e:/ghost"),
+            "{status}"
+        );
+        assert!(
+            status.contains("Remaining / Pending Work:")
+                && status.contains("Write integration tests"),
+            "{status}"
+        );
+        assert!(
+            status.contains("Completed Recently:") && status.contains("Open YouTube in browser"),
+            "{status}"
+        );
 
         let ctx = cognitive_context_block(&db, "status check", false);
         assert!(ctx.contains("Session Work & Live Execution State"), "{ctx}");
@@ -2495,13 +2831,22 @@ mod tests {
         let recovered = recover_interrupted_session_work(&db).unwrap();
         assert_eq!(recovered, 1);
         let after_restart = session_status_block(&db);
-        assert!(!after_restart.contains("Running Now & Where:"), "{after_restart}");
-        assert!(after_restart.contains("interrupted across restart"), "{after_restart}");
+        assert!(
+            !after_restart.contains("Running Now & Where:"),
+            "{after_restart}"
+        );
+        assert!(
+            after_restart.contains("interrupted across restart"),
+            "{after_restart}"
+        );
 
         // Marking remaining item done moves it out of Remaining into Completed.
         assert!(resolve_session_work(&db, &rem_id, "Tests written and passing").unwrap());
         let final_rem = list_session_work(&db, Some("remaining"), 10).unwrap();
-        assert!(!final_rem.iter().any(|i| i.id == rem_id), "resolved item must not stay remaining");
+        assert!(
+            !final_rem.iter().any(|i| i.id == rem_id),
+            "resolved item must not stay remaining"
+        );
     }
 
     #[test]
@@ -2526,14 +2871,18 @@ mod tests {
         // Second session opens later -> sees previous arrival/departure timestamps & raw effort.
         let _s2 = start_presence_session(&db).unwrap();
         let plain = continuity_and_presence_block(&db, false);
-        assert!(plain.contains("Previous Visit: came at ") && !plain.contains("DPI calibration"), "{plain}");
+        assert!(
+            plain.contains("Previous Visit: came at ") && !plain.contains("DPI calibration"),
+            "{plain}"
+        );
         let blk = continuity_and_presence_block(&db, true);
         assert!(blk.contains("Previous Visit: came at "), "{blk}");
         assert!(blk.contains("left at "), "{blk}");
         assert!(blk.contains("Fixing mouse coordinates"), "{blk}");
         assert!(blk.contains("7 steps, 2 retries"), "{blk}");
         assert!(blk.contains("DPI calibration"), "{blk}");
-        assert!(cognitive_context_block(&db, "isme kitna time laga?", false).contains("DPI calibration"));
+        assert!(cognitive_context_block(&db, "isme kitna time laga?", false)
+            .contains("DPI calibration"));
         assert!(!cognitive_context_block(&db, "notepad kholo", false).contains("DPI calibration"));
     }
 
@@ -2543,32 +2892,102 @@ mod tests {
         let db = Db::in_memory().unwrap();
         let old = unix_ms() - 14 * 86_400_000;
         let work = |id: &str, kind: &str, title: &str, ts: i64| {
-            upsert_session_work(&db, id, kind, title, "provider error 404", "engineer", "m", "software", "", 0.0).unwrap();
-            db.with(|c| Ok(c.execute("UPDATE session_work_items SET updated_at = ?2 WHERE id = ?1", params![id, ts])?)).unwrap();
+            upsert_session_work(
+                &db,
+                id,
+                kind,
+                title,
+                "provider error 404",
+                "engineer",
+                "m",
+                "software",
+                "",
+                0.0,
+            )
+            .unwrap();
+            db.with(|c| {
+                Ok(c.execute(
+                    "UPDATE session_work_items SET updated_at = ?2 WHERE id = ?1",
+                    params![id, ts],
+                )?)
+            })
+            .unwrap();
         };
-        work("a", "remaining", "Research the HackerOne scope of Example Corp", old);
-        work("b", "remaining", "Write the parser tests", unix_ms() - 3_600_000);
+        work(
+            "a",
+            "remaining",
+            "Research the HackerOne scope of Example Corp",
+            old,
+        );
+        work(
+            "b",
+            "remaining",
+            "Write the parser tests",
+            unix_ms() - 3_600_000,
+        );
         work("c", "done", "Open the invoices spreadsheet", old);
         let note = |request: &str, tool: &str| {
-            let step = super::super::patterns::Step { tool: tool.into(), hint: String::new(), ok: true, ms: 5, why: String::new() };
-            consolidate_turn(&db, None, request, "Done, the folder window is closed.", true, "desktop", &[step]).unwrap();
+            let step = super::super::patterns::Step {
+                tool: tool.into(),
+                hint: String::new(),
+                ok: true,
+                ms: 5,
+                why: String::new(),
+            };
+            consolidate_turn(
+                &db,
+                None,
+                request,
+                "Done, the folder window is closed.",
+                true,
+                "desktop",
+                &[step],
+            )
+            .unwrap();
         };
-        note("Close the File Explorer window showing the debug folder", "list_windows");
+        note(
+            "Close the File Explorer window showing the debug folder",
+            "list_windows",
+        );
         note("Open the files folder in E", "focus_window");
 
         let ctx = |q: &str| cognitive_context_block(&db, q, false);
         let plain = ctx("Downloads folder ki sabse badi 5 files batao");
-        assert!(!plain.contains("HackerOne") && !plain.contains("invoices") && !plain.contains("list_windows") && !plain.contains("focus_window"), "{plain}");
-        assert!(plain.contains("parser tests"), "open work of today is mentioned: {plain}");
+        assert!(
+            !plain.contains("HackerOne")
+                && !plain.contains("invoices")
+                && !plain.contains("list_windows")
+                && !plain.contains("focus_window"),
+            "{plain}"
+        );
+        assert!(
+            plain.contains("parser tests"),
+            "open work of today is mentioned: {plain}"
+        );
         // What it is about comes back, however old.
-        assert!(ctx("HackerOne ka scope dobara dekho").contains("HackerOne scope of Example"), "{}", ctx("HackerOne ka scope dobara dekho"));
+        assert!(
+            ctx("HackerOne ka scope dobara dekho").contains("HackerOne scope of Example"),
+            "{}",
+            ctx("HackerOne ka scope dobara dekho")
+        );
         assert!(ctx("close the explorer window with the debug folder").contains("list_windows"));
         // And all of it when the user asks what there is.
-        for q in ["kya kaam baaki hai?", "Aage badho", "what is pending", "कौन सा काम बाकी है?"] {
-            assert!(ctx(q).contains("HackerOne") && ctx(q).contains("parser tests"), "{q}");
+        for q in [
+            "kya kaam baaki hai?",
+            "Aage badho",
+            "what is pending",
+            "कौन सा काम बाकी है?",
+        ] {
+            assert!(
+                ctx(q).contains("HackerOne") && ctx(q).contains("parser tests"),
+                "{q}"
+            );
         }
         assert!(looked_up_block(&db, "anything").contains("HackerOne"));
-        assert_eq!(done_before("How a desktop request was done before: For \"say \"hi\" twice\", did [a]"), Some("say \"hi\" twice"));
+        assert_eq!(
+            done_before("How a desktop request was done before: For \"say \"hi\" twice\", did [a]"),
+            Some("say \"hi\" twice")
+        );
         assert_eq!(done_before("The user lives in Pune"), None);
     }
 }

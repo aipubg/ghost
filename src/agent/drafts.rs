@@ -74,15 +74,27 @@ pub fn ensure_tables(db: &Db) -> Result<()> {
             c.execute_batch("ALTER TABLE drafts ADD COLUMN confirmed_ts INTEGER")?;
         }
         // Earlier versions called a draft sent as soon as it was opened in the mail app.
-        c.execute("UPDATE drafts SET status = 'opened' WHERE status = 'sent' AND confirmed_ts IS NULL", [])?;
+        c.execute(
+            "UPDATE drafts SET status = 'opened' WHERE status = 'sent' AND confirmed_ts IS NULL",
+            [],
+        )?;
         Ok(())
     })
 }
 
 fn list_field(v: &Value) -> Vec<String> {
     match v {
-        Value::Array(a) => a.iter().filter_map(|x| x.as_str()).map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()).collect(),
-        Value::String(s) => s.split([',', ';']).map(|x| x.trim().to_owned()).filter(|x| !x.is_empty()).collect(),
+        Value::Array(a) => a
+            .iter()
+            .filter_map(|x| x.as_str())
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty())
+            .collect(),
+        Value::String(s) => s
+            .split([',', ';'])
+            .map(|x| x.trim().to_owned())
+            .filter(|x| !x.is_empty())
+            .collect(),
         _ => Vec::new(),
     }
 }
@@ -196,7 +208,10 @@ pub fn create(db: &Db, kind: &str, input: &Value) -> Result<Draft> {
 pub fn update(db: &Db, id: &str, expected_version: i64, input: &Value) -> Result<Draft> {
     let d = get(db, id)?;
     if d.status == "sent" {
-        bail!("this draft was already sent (version {}); make a new draft for a follow-up", d.sent_version.unwrap_or(d.version));
+        bail!(
+            "this draft was already sent (version {}); make a new draft for a follow-up",
+            d.sent_version.unwrap_or(d.version)
+        );
     }
     if d.version != expected_version {
         bail!("conflict: the draft is now at version {}, not {expected_version}. Show it again and apply your change to the latest version.", d.version);
@@ -228,9 +243,27 @@ pub fn update(db: &Db, id: &str, expected_version: i64, input: &Value) -> Result
 /// What the user sees before approving: every field, exactly.
 pub fn preview_text(d: &Draft) -> String {
     let f = &d.fields;
-    let mut s = format!("{} draft {} · version {}\n", if d.kind == "event" { "Calendar" } else { "Email" }, d.id, d.version);
+    let mut s = format!(
+        "{} draft {} · version {}\n",
+        if d.kind == "event" {
+            "Calendar"
+        } else {
+            "Email"
+        },
+        d.id,
+        d.version
+    );
     if d.kind == "event" {
-        s.push_str(&format!("Title: {}\nWhen: {}{}\n", f.subject, f.start, if f.end.is_empty() { String::new() } else { format!(" – {}", f.end) }));
+        s.push_str(&format!(
+            "Title: {}\nWhen: {}{}\n",
+            f.subject,
+            f.start,
+            if f.end.is_empty() {
+                String::new()
+            } else {
+                format!(" – {}", f.end)
+            }
+        ));
         if !f.location.is_empty() {
             s.push_str(&format!("Where: {}\n", f.location));
         }
@@ -250,14 +283,25 @@ pub fn preview_text(d: &Draft) -> String {
 
 /// The fingerprint an approval is bound to.
 pub fn content_hash(d: &Draft) -> String {
-    sha256_hex(format!("{}\0{}\0{}", d.id, d.version, serde_json::to_string(&d.fields).unwrap_or_default()).as_bytes())
+    sha256_hex(
+        format!(
+            "{}\0{}\0{}",
+            d.id,
+            d.version,
+            serde_json::to_string(&d.fields).unwrap_or_default()
+        )
+        .as_bytes(),
+    )
 }
 
 /// Check that `version` is still the one to send. Returns the draft.
 pub fn ready_to_send(db: &Db, id: &str, version: i64) -> Result<Draft> {
     let d = get(db, id)?;
     if d.status == "sent" {
-        bail!("the user confirmed it was sent (version {}); it won't be sent twice", d.sent_version.unwrap_or(d.version));
+        bail!(
+            "the user confirmed it was sent (version {}); it won't be sent twice",
+            d.sent_version.unwrap_or(d.version)
+        );
     }
     if d.version != version {
         bail!("not sent: the draft changed to version {} after version {version} was shown. Show the latest version to the user first.", d.version);
@@ -292,18 +336,28 @@ pub fn confirm_sent(db: &Db, id: &str) -> Result<Draft> {
 }
 
 fn ics_escape(s: &str) -> String {
-    s.replace('\\', "\\\\").replace(';', "\\;").replace(',', "\\,").replace('\n', "\\n")
+    s.replace('\\', "\\\\")
+        .replace(';', "\\;")
+        .replace(',', "\\,")
+        .replace('\n', "\\n")
 }
 
 /// An .ics invitation for an event draft (local times as floating times).
 pub fn ics(d: &Draft) -> Result<String> {
     let f = &d.fields;
     let start = parse_local(&f.start)?;
-    let end = if f.end.trim().is_empty() { start + chrono::Duration::hours(1) } else { parse_local(&f.end)? };
+    let end = if f.end.trim().is_empty() {
+        start + chrono::Duration::hours(1)
+    } else {
+        parse_local(&f.end)?
+    };
     let fmt = |t: chrono::NaiveDateTime| t.format("%Y%m%dT%H%M%S").to_string();
     let mut s = String::from("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Ghost//Drafts//EN\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\n");
     s.push_str(&format!("UID:{}-{}@ghost.local\r\n", d.id, d.version));
-    s.push_str(&format!("DTSTAMP:{}\r\n", chrono::Utc::now().format("%Y%m%dT%H%M%SZ")));
+    s.push_str(&format!(
+        "DTSTAMP:{}\r\n",
+        chrono::Utc::now().format("%Y%m%dT%H%M%SZ")
+    ));
     s.push_str(&format!("DTSTART:{}\r\nDTEND:{}\r\n", fmt(start), fmt(end)));
     s.push_str(&format!("SUMMARY:{}\r\n", ics_escape(&f.subject)));
     if !f.location.is_empty() {
@@ -323,11 +377,18 @@ pub fn ics(d: &Draft) -> Result<String> {
 pub fn mailto(d: &Draft) -> String {
     let f = &d.fields;
     let enc = |s: &str| urlencoding::encode(s).into_owned();
-    let mut q = vec![format!("subject={}", enc(&f.subject)), format!("body={}", enc(&f.body))];
+    let mut q = vec![
+        format!("subject={}", enc(&f.subject)),
+        format!("body={}", enc(&f.body)),
+    ];
     if !f.cc.is_empty() {
         q.push(format!("cc={}", enc(&f.cc.join(","))));
     }
-    format!("mailto:{}?{}", f.to.iter().map(|a| enc(a)).collect::<Vec<_>>().join(","), q.join("&"))
+    format!(
+        "mailto:{}?{}",
+        f.to.iter().map(|a| enc(a)).collect::<Vec<_>>().join(","),
+        q.join("&")
+    )
 }
 
 /// Open the email in Outlook as an unsent message (falls back to the default mail app).
@@ -348,9 +409,13 @@ pub async fn open_email(d: &Draft) -> Result<String> {
         cmd.creation_flags(0x0800_0000);
         let mut child = cmd.spawn()?;
         let mut stdin = child.stdin.take().context("no stdin")?;
-        stdin.write_all(serde_json::to_string(&f)?.as_bytes()).await?;
+        stdin
+            .write_all(serde_json::to_string(&f)?.as_bytes())
+            .await?;
         drop(stdin);
-        let out = tokio::time::timeout(std::time::Duration::from_secs(40), child.wait_with_output()).await??;
+        let out =
+            tokio::time::timeout(std::time::Duration::from_secs(40), child.wait_with_output())
+                .await??;
         if !out.status.success() {
             bail!("{}", String::from_utf8_lossy(&out.stderr));
         }
@@ -379,7 +444,10 @@ pub async fn open_event(dir: &std::path::Path, d: &Draft) -> Result<String> {
     std::fs::write(&file, ics(d)?)?;
     let path = file.to_string_lossy().into_owned();
     tokio::task::spawn_blocking(move || super::tools::shell_open(&path)).await??;
-    Ok(format!("Opened the invitation in the calendar app ({}) — check it and save or send it there.", file.display()))
+    Ok(format!(
+        "Opened the invitation in the calendar app ({}) — check it and save or send it there.",
+        file.display()
+    ))
 }
 
 pub fn recent(db: &Db, limit: usize) -> Vec<Value> {
@@ -403,31 +471,72 @@ mod tests {
     #[test]
     fn versions_conflicts_and_single_send() {
         let db = Db::in_memory().unwrap();
-        let d = create(&db, "email", &json!({"to": "a@b.com", "subject": "Hi", "body": "v1"})).unwrap();
+        let d = create(
+            &db,
+            "email",
+            &json!({"to": "a@b.com", "subject": "Hi", "body": "v1"}),
+        )
+        .unwrap();
         assert_eq!(d.version, 1);
         let d2 = update(&db, &d.id, 1, &json!({"body": "v2"})).unwrap();
         assert_eq!((d2.version, d2.fields.subject.as_str()), (2, "Hi"));
-        assert!(update(&db, &d.id, 1, &json!({"body": "stale"})).is_err(), "an edit of an old version is refused");
-        assert!(ready_to_send(&db, &d.id, 1).is_err(), "sending a version that is no longer current is refused");
+        assert!(
+            update(&db, &d.id, 1, &json!({"body": "stale"})).is_err(),
+            "an edit of an old version is refused"
+        );
+        assert!(
+            ready_to_send(&db, &d.id, 1).is_err(),
+            "sending a version that is no longer current is refused"
+        );
         let ok = ready_to_send(&db, &d.id, 2).unwrap();
         assert_ne!(content_hash(&d), content_hash(&ok));
         assert!(confirm_sent(&db, &d.id).is_err(), "never opened");
         assert!(mark_opened(&db, &ok).unwrap());
-        assert_eq!(get(&db, &d.id).unwrap().status, "opened", "opening it is not sending it");
-        assert!(ready_to_send(&db, &d.id, 2).is_ok(), "closed without sending: it can be opened again");
+        assert_eq!(
+            get(&db, &d.id).unwrap().status,
+            "opened",
+            "opening it is not sending it"
+        );
+        assert!(
+            ready_to_send(&db, &d.id, 2).is_ok(),
+            "closed without sending: it can be opened again"
+        );
         let d3 = update(&db, &d.id, 2, &json!({"body": "v3"})).unwrap();
-        assert_eq!((d3.version, d3.status.as_str()), (3, "draft"), "and still be changed");
-        assert!(!mark_opened(&db, &ok).unwrap(), "an old version is not opened");
+        assert_eq!(
+            (d3.version, d3.status.as_str()),
+            (3, "draft"),
+            "and still be changed"
+        );
+        assert!(
+            !mark_opened(&db, &ok).unwrap(),
+            "an old version is not opened"
+        );
         assert!(mark_opened(&db, &d3).unwrap());
         assert_eq!(confirm_sent(&db, &d.id).unwrap().status, "sent");
-        assert!(ready_to_send(&db, &d.id, 3).is_err() && update(&db, &d.id, 3, &json!({"body": "late"})).is_err(), "sent is final");
+        assert!(
+            ready_to_send(&db, &d.id, 3).is_err()
+                && update(&db, &d.id, 3, &json!({"body": "late"})).is_err(),
+            "sent is final"
+        );
         ensure_tables(&db).unwrap();
-        assert_eq!(get(&db, &d.id).unwrap().status, "sent", "a confirmed one stays sent");
+        assert_eq!(
+            get(&db, &d.id).unwrap().status,
+            "sent",
+            "a confirmed one stays sent"
+        );
         assert!(create(&db, "email", &json!({"to": "not an address"})).is_err());
         let e = create(&db, "event", &json!({"subject": "Review", "start": "2026-12-03 15:00", "end": "2026-12-03 16:00", "to": ["x@y.com"]})).unwrap();
         let cal = ics(&e).unwrap();
-        assert!(cal.contains("DTSTART:20261203T150000") && cal.contains("ATTENDEE;RSVP=TRUE:mailto:x@y.com"));
-        assert!(create(&db, "event", &json!({"subject": "Bad", "start": "2026-12-03 15:00", "end": "2026-12-03 14:00"})).is_err());
+        assert!(
+            cal.contains("DTSTART:20261203T150000")
+                && cal.contains("ATTENDEE;RSVP=TRUE:mailto:x@y.com")
+        );
+        assert!(create(
+            &db,
+            "event",
+            &json!({"subject": "Bad", "start": "2026-12-03 15:00", "end": "2026-12-03 14:00"})
+        )
+        .is_err());
         assert!(mailto(&ok).starts_with("mailto:a%40b.com?subject=Hi"));
     }
 }

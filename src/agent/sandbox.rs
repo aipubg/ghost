@@ -228,10 +228,7 @@ pub fn validate_remote_url(raw: &str) -> Result<()> {
     if !(u.starts_with("http://") || u.starts_with("https://")) {
         bail!("remote MCP URL must start with http:// or https://");
     }
-    let after_scheme = u
-        .split_once("://")
-        .map(|(_, r)| r)
-        .unwrap_or("");
+    let after_scheme = u.split_once("://").map(|(_, r)| r).unwrap_or("");
     let authority = after_scheme.split('/').next().unwrap_or("");
     if authority.contains('@') {
         bail!("refused embedded credentials in remote MCP URL; use Authorization header in Vault instead");
@@ -359,7 +356,8 @@ pub fn check_skill_tool_gate(
         .iter()
         .find(|(_, t)| *t == TrustTier::Sandboxed);
     if let Some((skill_name, _)) = any_untrusted {
-        if looks_like_terminal_tool(tool_name) || matches!(tool_name, "process_cleanup" | "app_launch")
+        if looks_like_terminal_tool(tool_name)
+            || matches!(tool_name, "process_cleanup" | "app_launch")
         {
             bail!(
                 "Sandbox blocked terminal/OS tool `{tool_name}` while untrusted external skill `{skill_name}` is active. Review or mark the skill trusted first."
@@ -463,7 +461,10 @@ mod tests {
         explicit.insert("CUSTOM_SERVER_ARG".into(), "ok".into());
         let child_env = build_safe_child_env(&pol, &explicit);
         assert!(!child_env.contains_key("GHOST_TEST_API_KEY"));
-        assert_eq!(child_env.get("CUSTOM_SERVER_ARG").map(String::as_str), Some("ok"));
+        assert_eq!(
+            child_env.get("CUSTOM_SERVER_ARG").map(String::as_str),
+            Some("ok")
+        );
         std::env::remove_var("GHOST_TEST_API_KEY");
     }
 
@@ -473,7 +474,9 @@ mod tests {
         assert!(validate_remote_url("https://user:pass@evil.com/mcp").is_err());
         assert!(validate_remote_url("http://169.254.169.254/latest").is_err());
         assert!(is_sensitive_path("C:\\Users\\foo\\.ssh\\id_rsa"));
-        assert!(is_sensitive_path("C:\\Users\\foo\\AppData\\Roaming\\Ghost\\vault.json"));
+        assert!(is_sensitive_path(
+            "C:\\Users\\foo\\AppData\\Roaming\\Ghost\\vault.json"
+        ));
         assert!(!is_sensitive_path("E:\\ghost\\src\\main.rs"));
     }
 }

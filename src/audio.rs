@@ -38,12 +38,17 @@ static STATE: Mutex<Option<Arc<CaptureState>>> = Mutex::new(None);
 
 fn begin_capture(slot: &Mutex<Option<Arc<CaptureState>>>) -> Option<Arc<CaptureState>> {
     let mut current = slot.lock().unwrap();
-    if current.as_ref().is_some_and(|s| s.running.load(Ordering::SeqCst)) {
+    if current
+        .as_ref()
+        .is_some_and(|s| s.running.load(Ordering::SeqCst))
+    {
         return None;
     }
     let state = Arc::new(CaptureState {
-        running: AtomicBool::new(true), active: AtomicBool::new(true),
-        samples: Mutex::new(Vec::new()), error: Mutex::new(None),
+        running: AtomicBool::new(true),
+        active: AtomicBool::new(true),
+        samples: Mutex::new(Vec::new()),
+        error: Mutex::new(None),
     });
     *current = Some(state.clone());
     Some(state)
@@ -51,7 +56,9 @@ fn begin_capture(slot: &Mutex<Option<Arc<CaptureState>>>) -> Option<Arc<CaptureS
 
 /// Returns immediately; the thread stops when `stop_capture()` is called.
 pub fn start_capture(proxy: EventLoopProxy<AppEvent>) {
-    let Some(state) = begin_capture(&STATE) else { return };
+    let Some(state) = begin_capture(&STATE) else {
+        return;
+    };
     let worker = state.clone();
     let spawned = std::thread::Builder::new()
         .name("ghost-audio".into())
@@ -73,7 +80,9 @@ pub fn start_capture(proxy: EventLoopProxy<AppEvent>) {
 
 /// Wait briefly for this recording to drain, independently of any later recording.
 pub fn stop_capture() -> (Vec<f32>, Option<String>) {
-    let Some(state) = STATE.lock().unwrap().clone() else { return (Vec::new(), None) };
+    let Some(state) = STATE.lock().unwrap().clone() else {
+        return (Vec::new(), None);
+    };
     state.running.store(false, Ordering::SeqCst);
     let until = std::time::Instant::now() + std::time::Duration::from_millis(400);
     while state.active.load(Ordering::SeqCst) && std::time::Instant::now() < until {
@@ -109,12 +118,27 @@ fn device_name(id: &str) -> String {
         let value = HSTRING::from(value);
         let mut buf = vec![0u16; 512];
         let mut len = (buf.len() * 2) as u32;
-        let ok = unsafe { RegGetValueW(HKEY_LOCAL_MACHINE, PCWSTR(key.as_ptr()), PCWSTR(value.as_ptr()), RRF_RT_REG_SZ, None, Some(buf.as_mut_ptr() as *mut _), Some(&mut len)) };
-        if ok.is_err() { return None; }
+        let ok = unsafe {
+            RegGetValueW(
+                HKEY_LOCAL_MACHINE,
+                PCWSTR(key.as_ptr()),
+                PCWSTR(value.as_ptr()),
+                RRF_RT_REG_SZ,
+                None,
+                Some(buf.as_mut_ptr() as *mut _),
+                Some(&mut len),
+            )
+        };
+        if ok.is_err() {
+            return None;
+        }
         let n = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
         Some(String::from_utf16_lossy(&buf[..n])).filter(|s| !s.is_empty())
     };
-    match (read("{a45c254e-df1c-4efd-8020-67d146a850e0},2"), read("{b3f8fa53-0004-438e-9003-51a46e139bfc},6")) {
+    match (
+        read("{a45c254e-df1c-4efd-8020-67d146a850e0},2"),
+        read("{b3f8fa53-0004-438e-9003-51a46e139bfc},6"),
+    ) {
         (Some(n), Some(d)) => format!("{n} ({d})"),
         (Some(n), None) => n,
         _ => "Microphone".into(),
@@ -123,22 +147,31 @@ fn device_name(id: &str) -> String {
 
 unsafe fn device_id(d: &windows::Win32::Media::Audio::IMMDevice) -> String {
     match d.GetId() {
-        Ok(p) => { let s = p.to_string().unwrap_or_default(); windows::Win32::System::Com::CoTaskMemFree(Some(p.0 as *const _)); s }
+        Ok(p) => {
+            let s = p.to_string().unwrap_or_default();
+            windows::Win32::System::Com::CoTaskMemFree(Some(p.0 as *const _));
+            s
+        }
         Err(_) => String::new(),
     }
 }
 
 /// The microphone Ghost records from right now: (id, name).
-unsafe fn pick_device(enumerator: &IMMDeviceEnumerator) -> Result<(windows::Win32::Media::Audio::IMMDevice, String)> {
+unsafe fn pick_device(
+    enumerator: &IMMDeviceEnumerator,
+) -> Result<(windows::Win32::Media::Audio::IMMDevice, String)> {
     use windows::Win32::Media::Audio::eCommunications;
     let choice = PREFERRED_MIC.lock().unwrap().clone();
     if !choice.is_empty() && choice != "automatic" {
         match enumerator.GetDevice(&windows::core::HSTRING::from(choice.as_str())) {
             Ok(d) => return Ok((d, device_name(&choice))),
-            Err(_) => tracing::warn!("audio: the chosen microphone is not connected; using the automatic one"),
+            Err(_) => tracing::warn!(
+                "audio: the chosen microphone is not connected; using the automatic one"
+            ),
         }
     }
-    let d = enumerator.GetDefaultAudioEndpoint(eCapture, eCommunications)
+    let d = enumerator
+        .GetDefaultAudioEndpoint(eCapture, eCommunications)
         .or_else(|_| enumerator.GetDefaultAudioEndpoint(eCapture, eConsole))
         .map_err(|_| anyhow::anyhow!("no microphone is set up in Windows"))?;
     let name = device_name(&device_id(&d));
@@ -149,8 +182,11 @@ unsafe fn pick_device(enumerator: &IMMDeviceEnumerator) -> Result<(windows::Win3
 pub fn list_microphones() -> Result<serde_json::Value> {
     use windows::Win32::Media::Audio::{eCommunications, DEVICE_STATE_ACTIVE};
     unsafe {
-        let _com = CoInitializeEx(None, COINIT_MULTITHREADED).ok().map(|_| scopeguard::guard((), |_| CoUninitialize()));
-        let enumerator: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+        let _com = CoInitializeEx(None, COINIT_MULTITHREADED)
+            .ok()
+            .map(|_| scopeguard::guard((), |_| CoUninitialize()));
+        let enumerator: IMMDeviceEnumerator =
+            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
         let col = enumerator.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE)?;
         let mut mics = Vec::new();
         for i in 0..col.GetCount()? {
@@ -158,18 +194,30 @@ pub fn list_microphones() -> Result<serde_json::Value> {
             let id = device_id(&d);
             mics.push(serde_json::json!({ "id": id, "name": device_name(&id) }));
         }
-        let comm = enumerator.GetDefaultAudioEndpoint(eCapture, eCommunications).map(|d| device_id(&d)).unwrap_or_default();
-        let console = enumerator.GetDefaultAudioEndpoint(eCapture, eConsole).map(|d| device_id(&d)).unwrap_or_default();
-        let using = pick_device(&enumerator).map(|(_, name)| name).unwrap_or_default();
-        Ok(serde_json::json!({ "mics": mics, "communications": comm, "console": console,
-            "choice": PREFERRED_MIC.lock().unwrap().clone(), "using": using }))
+        let comm = enumerator
+            .GetDefaultAudioEndpoint(eCapture, eCommunications)
+            .map(|d| device_id(&d))
+            .unwrap_or_default();
+        let console = enumerator
+            .GetDefaultAudioEndpoint(eCapture, eConsole)
+            .map(|d| device_id(&d))
+            .unwrap_or_default();
+        let using = pick_device(&enumerator)
+            .map(|(_, name)| name)
+            .unwrap_or_default();
+        Ok(
+            serde_json::json!({ "mics": mics, "communications": comm, "console": console,
+            "choice": PREFERRED_MIC.lock().unwrap().clone(), "using": using }),
+        )
     }
 }
 
 /// Doctor check: which microphone Ghost will use, and that it opens.
 pub fn default_mic_name() -> Result<String> {
     unsafe {
-        let _com = CoInitializeEx(None, COINIT_MULTITHREADED).ok().map(|_| scopeguard::guard((), |_| CoUninitialize()));
+        let _com = CoInitializeEx(None, COINIT_MULTITHREADED)
+            .ok()
+            .map(|_| scopeguard::guard((), |_| CoUninitialize()));
         let enumerator: IMMDeviceEnumerator =
             CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
         let (device, name) = pick_device(&enumerator)?;
@@ -182,12 +230,18 @@ pub fn default_mic_name() -> Result<String> {
 
 /// Returns true if currently capturing.
 pub fn is_capturing() -> bool {
-    STATE.lock().unwrap().as_ref().is_some_and(|s| s.running.load(Ordering::SeqCst))
+    STATE
+        .lock()
+        .unwrap()
+        .as_ref()
+        .is_some_and(|s| s.running.load(Ordering::SeqCst))
 }
 
 unsafe fn capture_loop(_proxy: EventLoopProxy<AppEvent>, state: Arc<CaptureState>) -> Result<()> {
     // COM must be initialised on this thread
-    let _com = CoInitializeEx(None, COINIT_MULTITHREADED).ok().map(|_| scopeguard::guard((), |_| CoUninitialize()));
+    let _com = CoInitializeEx(None, COINIT_MULTITHREADED)
+        .ok()
+        .map(|_| scopeguard::guard((), |_| CoUninitialize()));
 
     // ── Enumerate and open the default capture device ─────────────────────────
     let enumerator: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
@@ -225,7 +279,9 @@ unsafe fn capture_loop(_proxy: EventLoopProxy<AppEvent>, state: Arc<CaptureState
     )?;
 
     let event = CreateEventW(None, false, false, None)?;
-    let _close_event = scopeguard::guard(event, |handle| { let _ = CloseHandle(handle); });
+    let _close_event = scopeguard::guard(event, |handle| {
+        let _ = CloseHandle(handle);
+    });
     client.SetEventHandle(event)?;
 
     let capture: IAudioCaptureClient = client.GetService()?;
@@ -243,13 +299,19 @@ unsafe fn capture_loop(_proxy: EventLoopProxy<AppEvent>, state: Arc<CaptureState
             draining = true; // one more pass to collect the last packet
         }
         let status = WaitForSingleObject(event, if draining { 0 } else { 50 });
-        if status == WAIT_FAILED { return Err(windows::core::Error::from_win32().into()); }
+        if status == WAIT_FAILED {
+            return Err(windows::core::Error::from_win32().into());
+        }
         if status != WAIT_OBJECT_0 && !draining {
             continue;
         }
 
         while let Some(packet) = read_packet(&capture)? {
-            state.samples.lock().unwrap().extend(packet.into_iter().map(|s| s as f32 / 32768.0));
+            state
+                .samples
+                .lock()
+                .unwrap()
+                .extend(packet.into_iter().map(|s| s as f32 / 32768.0));
         }
     }
 
@@ -262,15 +324,21 @@ unsafe fn capture_loop(_proxy: EventLoopProxy<AppEvent>, state: Arc<CaptureState
 
 unsafe fn packet_samples(data: *const u8, frames: u32, flags: u32) -> Result<Vec<i16>> {
     let count = frames as usize * TARGET_CHANNELS as usize;
-    if count == 0 || flags & windows::Win32::Media::Audio::AUDCLNT_BUFFERFLAGS_SILENT.0 as u32 != 0 {
+    if count == 0 || flags & windows::Win32::Media::Audio::AUDCLNT_BUFFERFLAGS_SILENT.0 as u32 != 0
+    {
         return Ok(vec![0; count]);
     }
-    anyhow::ensure!(!data.is_null(), "Audio device returned a missing PCM buffer");
+    anyhow::ensure!(
+        !data.is_null(),
+        "Audio device returned a missing PCM buffer"
+    );
     Ok(std::slice::from_raw_parts(data.cast::<i16>(), count).to_vec())
 }
 
 unsafe fn read_packet(capture: &IAudioCaptureClient) -> Result<Option<Vec<i16>>> {
-    if capture.GetNextPacketSize()? == 0 { return Ok(None); }
+    if capture.GetNextPacketSize()? == 0 {
+        return Ok(None);
+    }
     let mut data = std::ptr::null_mut();
     let mut frames = 0;
     let mut flags = 0;
@@ -328,7 +396,10 @@ mod tests {
         use windows::Win32::Media::Audio::AUDCLNT_BUFFERFLAGS_SILENT;
         let pcm = [100i16, -42];
         unsafe {
-            assert_eq!(packet_samples(std::ptr::null(), 320, AUDCLNT_BUFFERFLAGS_SILENT.0 as u32).unwrap(), vec![0; 320]);
+            assert_eq!(
+                packet_samples(std::ptr::null(), 320, AUDCLNT_BUFFERFLAGS_SILENT.0 as u32).unwrap(),
+                vec![0; 320]
+            );
             assert!(packet_samples(std::ptr::null(), 2, 0).is_err());
             assert_eq!(packet_samples(pcm.as_ptr().cast(), 2, 0).unwrap(), pcm);
         }

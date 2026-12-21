@@ -62,7 +62,12 @@ pub fn write_version(skill_dir: &Path, text: &str, source: &str, reason: &str) -
     if log.is_empty() {
         if let Ok(old) = std::fs::read_to_string(&file) {
             std::fs::write(versions_dir(skill_dir).join("v1.md"), old)?;
-            log.push(Version { version: 1, ts: unix_ms(), source: "original".into(), reason: String::new() });
+            log.push(Version {
+                version: 1,
+                ts: unix_ms(),
+                source: "original".into(),
+                reason: String::new(),
+            });
         }
     }
     let next = log.last().map_or(1, |v| v.version + 1);
@@ -79,7 +84,12 @@ pub fn write_version(skill_dir: &Path, text: &str, source: &str, reason: &str) -
         let _ = std::fs::remove_file(&staging);
         return Err(e.into());
     }
-    log.push(Version { version: next, ts: unix_ms(), source: source.to_owned(), reason: reason.to_owned() });
+    log.push(Version {
+        version: next,
+        ts: unix_ms(),
+        source: source.to_owned(),
+        reason: reason.to_owned(),
+    });
     save_log(skill_dir, &log)?;
     Ok(next)
 }
@@ -98,7 +108,9 @@ pub fn read_version(skill_dir: &Path, version: u32) -> Result<String> {
 
 /// A user skill's folder by name. Bundled skills are read-only and not found here.
 pub fn user_skill_dir(root: &Path, name: &str) -> Result<PathBuf> {
-    let found = skills::discover(root).into_iter().find(|s| s.name == name.trim());
+    let found = skills::discover(root)
+        .into_iter()
+        .find(|s| s.name == name.trim());
     match found {
         Some(s) => Ok(s.dir),
         None => bail!("no user skill named {name:?} (built-in skills can't be changed)"),
@@ -109,7 +121,10 @@ pub fn user_skill_dir(root: &Path, name: &str) -> Result<PathBuf> {
 pub fn user_skill_dir_in_roots(roots: &[PathBuf], name: &str) -> Result<(PathBuf, PathBuf)> {
     let trimmed = name.trim();
     for root in roots {
-        if let Some(s) = skills::discover(root).into_iter().find(|s| s.name == trimmed) {
+        if let Some(s) = skills::discover(root)
+            .into_iter()
+            .find(|s| s.name == trimmed)
+        {
             return Ok((root.clone(), s.dir));
         }
     }
@@ -117,17 +132,30 @@ pub fn user_skill_dir_in_roots(roots: &[PathBuf], name: &str) -> Result<(PathBuf
 }
 
 /// Rewrite a user skill's instructions (and optionally its description), as a new version.
-pub fn update(root: &Path, name: &str, instructions: &str, description: Option<&str>, source: &str, reason: &str) -> Result<u32> {
+pub fn update(
+    root: &Path,
+    name: &str,
+    instructions: &str,
+    description: Option<&str>,
+    source: &str,
+    reason: &str,
+) -> Result<u32> {
     let dir = user_skill_dir(root, name)?;
     let current = skills::parse_skill_file(&dir.join("SKILL.md"))?;
-    let description = description.map(str::trim).filter(|d| !d.is_empty()).unwrap_or(&current.description);
+    let description = description
+        .map(str::trim)
+        .filter(|d| !d.is_empty())
+        .unwrap_or(&current.description);
     let mut text = format!(
         "---\nname: {}\ndescription: {}\n",
         serde_json::to_string(&current.name)?,
         serde_json::to_string(description)?
     );
     if !current.allowed_tools.is_empty() {
-        text.push_str(&format!("allowed-tools: {}\n", serde_json::to_string(&current.allowed_tools)?));
+        text.push_str(&format!(
+            "allowed-tools: {}\n",
+            serde_json::to_string(&current.allowed_tools)?
+        ));
     }
     text.push_str("---\n\n");
     text.push_str(instructions.trim());
@@ -136,7 +164,14 @@ pub fn update(root: &Path, name: &str, instructions: &str, description: Option<&
 }
 
 /// Rewrite a user/workspace skill's instructions across candidate skill roots.
-pub fn update_in_roots(roots: &[PathBuf], name: &str, instructions: &str, description: Option<&str>, source: &str, reason: &str) -> Result<u32> {
+pub fn update_in_roots(
+    roots: &[PathBuf],
+    name: &str,
+    instructions: &str,
+    description: Option<&str>,
+    source: &str,
+    reason: &str,
+) -> Result<u32> {
     let (root, _) = user_skill_dir_in_roots(roots, name)?;
     update(&root, name, instructions, description, source, reason)
 }
@@ -163,7 +198,9 @@ pub fn promote_finding(db: &Db, root: &Path, finding_id: &str) -> Result<Option<
         )
         .optional()?)
     })?;
-    let Some((title, claim, evidence, steps, status, reward)) = row else { bail!("no finding {finding_id}") };
+    let Some((title, claim, evidence, steps, status, reward)) = row else {
+        bail!("no finding {finding_id}")
+    };
     if status != "verified" || reward != Some(true) {
         return Ok(None);
     }
@@ -185,16 +222,33 @@ pub fn promote_finding(db: &Db, root: &Path, finding_id: &str) -> Result<Option<
         steps.trim(),
         sources.join("\n")
     );
-    let description: String = format!("Learned: {}", title.trim()).chars().take(300).collect();
+    let description: String = format!("Learned: {}", title.trim())
+        .chars()
+        .take(300)
+        .collect();
     let dir = root.join(&name);
     let version = if dir.join("SKILL.md").is_file() {
-        update(root, &name, &body, Some(description.as_str()), &format!("learning:{finding_id}"), "verified finding")?
+        update(
+            root,
+            &name,
+            &body,
+            Some(description.as_str()),
+            &format!("learning:{finding_id}"),
+            "verified finding",
+        )?
     } else {
         skills::create(root, &name, &description, &body, &[])?;
         // Start its history so the next change can be rolled back to this one.
-        write_version(&dir, &std::fs::read_to_string(dir.join("SKILL.md"))?, &format!("learning:{finding_id}"), "verified finding")?
+        write_version(
+            &dir,
+            &std::fs::read_to_string(dir.join("SKILL.md"))?,
+            &format!("learning:{finding_id}"),
+            "verified finding",
+        )?
     };
-    Ok(Some(format!("Saved as skill `{name}` (version {version}).")))
+    Ok(Some(format!(
+        "Saved as skill `{name}` (version {version})."
+    )))
 }
 
 #[cfg(test)]
@@ -203,12 +257,34 @@ mod tests {
 
     #[test]
     fn versions_and_rollback() {
-        let root = std::env::temp_dir().join(format!("ghost-skillver-{}", uuid::Uuid::new_v4().simple()));
-        let file = skills::create(&root, "tidy-notes", "Use when tidying notes", "Step one.", &[]).unwrap();
+        let root =
+            std::env::temp_dir().join(format!("ghost-skillver-{}", uuid::Uuid::new_v4().simple()));
+        let file = skills::create(
+            &root,
+            "tidy-notes",
+            "Use when tidying notes",
+            "Step one.",
+            &[],
+        )
+        .unwrap();
         let dir = file.parent().unwrap().to_path_buf();
-        assert_eq!(update(&root, "tidy-notes", "Step one, better.", None, "user", "clearer").unwrap(), 2);
+        assert_eq!(
+            update(
+                &root,
+                "tidy-notes",
+                "Step one, better.",
+                None,
+                "user",
+                "clearer"
+            )
+            .unwrap(),
+            2
+        );
         assert!(std::fs::read_to_string(&file).unwrap().contains("better"));
-        assert!(write_version(&dir, "not a skill", "agent", "").is_err(), "broken text never replaces a skill");
+        assert!(
+            write_version(&dir, "not a skill", "agent", "").is_err(),
+            "broken text never replaces a skill"
+        );
         assert_eq!(rollback(&dir, 1).unwrap(), 3);
         let now = std::fs::read_to_string(&file).unwrap();
         assert!(now.contains("Step one.") && !now.contains("better"));

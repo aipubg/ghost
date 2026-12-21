@@ -44,7 +44,6 @@ pub struct StealthOpts {
 }
 
 impl Conn {
-
     pub async fn connect_with_stealth(ws_url: &str, stealth: StealthOpts) -> Result<Arc<Self>> {
         let (socket, _) = tokio::time::timeout(Duration::from_secs(10), connect_async(ws_url))
             .await
@@ -254,11 +253,7 @@ fn handle_event(
             let default_prompt = p["defaultPrompt"].as_str().unwrap_or("");
             let accept = matches!(kind, "alert" | "beforeunload");
             if accept {
-                push(
-                    logs,
-                    session,
-                    format!("[dialog:{kind}] {text} (accepted)"),
-                );
+                push(logs, session, format!("[dialog:{kind}] {text} (accepted)"));
             } else {
                 push(
                     logs,

@@ -77,7 +77,9 @@ pub fn save(dir: &Path, c: &Command) -> Result<()> {
     if !valid_name(&name) {
         bail!("name: lowercase letters, digits, - and _ (start with a letter, max 32)");
     }
-    if super::workflow::BUILTIN.iter().any(|(n, _)| *n == name) || matches!(name.as_str(), "flow" | "feedback" | "learning") {
+    if super::workflow::BUILTIN.iter().any(|(n, _)| *n == name)
+        || matches!(name.as_str(), "flow" | "feedback" | "learning")
+    {
         bail!("/{name} is a built-in workflow");
     }
     if c.prompt.trim().is_empty() {
@@ -265,7 +267,12 @@ pub fn attachments(text: &str) -> String {
 
 /// Everything Ghost does to a request before the agent sees it.
 pub fn prepare(dir: &Path, request: &str) -> String {
-    if matches!(request.split_whitespace().next(),Some("/feedback"|"/learning")) { return request.to_owned(); }
+    if matches!(
+        request.split_whitespace().next(),
+        Some("/feedback" | "/learning")
+    ) {
+        return request.to_owned();
+    }
     let base = expand(dir, request).unwrap_or_else(|| request.to_owned());
     let extra = attachments(&base);
     base + &extra
@@ -370,9 +377,18 @@ mod tests {
 
     #[test]
     fn prices_are_not_places_to_fill_in() {
-        assert_eq!(fill("Find $ARGUMENTS", "a phone under $100"), ("Find a phone under $100".into(), true));
-        assert_eq!(fill("Find $1 under $100 or $5.99.", "shoes"), ("Find shoes under $100 or $5.99.".into(), true));
-        assert_eq!(fill("From $2 to $1. Then $3!", "Pune Delhi"), ("From Delhi to Pune. Then !".into(), true));
+        assert_eq!(
+            fill("Find $ARGUMENTS", "a phone under $100"),
+            ("Find a phone under $100".into(), true)
+        );
+        assert_eq!(
+            fill("Find $1 under $100 or $5.99.", "shoes"),
+            ("Find shoes under $100 or $5.99.".into(), true)
+        );
+        assert_eq!(
+            fill("From $2 to $1. Then $3!", "Pune Delhi"),
+            ("From Delhi to Pune. Then !".into(), true)
+        );
         assert_eq!(fill("It costs $", "x"), ("It costs $".into(), false));
         assert_eq!(fill("₹500 या $१", "x"), ("₹500 या $१".into(), false));
     }

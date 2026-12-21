@@ -56,7 +56,13 @@ pub fn current() -> Option<Arc<WorkLog>> {
 /// Record a finished tool call of the worker running in this task, if there is one.
 pub fn record(tool: &str, what: &str, ok: bool, ms: u64, text: &str) {
     if let Some(log) = current() {
-        log.add(Seen { tool: tool.into(), what: what.into(), ok, ms, text: text.into() });
+        log.add(Seen {
+            tool: tool.into(),
+            what: what.into(),
+            ok,
+            ms,
+            text: text.into(),
+        });
     }
 }
 
@@ -76,7 +82,13 @@ fn cut(s: &str, max: usize) -> String {
 
 impl WorkLog {
     pub fn new(hard: Duration, max_rounds: usize) -> Arc<Self> {
-        Arc::new(Self { started: Instant::now(), soft: hard.mul_f32(0.75), hard, max_rounds, inner: Mutex::default() })
+        Arc::new(Self {
+            started: Instant::now(),
+            soft: hard.mul_f32(0.75),
+            hard,
+            max_rounds,
+            inner: Mutex::default(),
+        })
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
@@ -117,7 +129,11 @@ impl WorkLog {
 
     /// Everything the tools returned, to look facts up in.
     pub fn texts(&self) -> Vec<String> {
-        self.lock().seen.iter().map(|s| format!("{} {}\n{}", s.tool, s.what, s.text)).collect()
+        self.lock()
+            .seen
+            .iter()
+            .map(|s| format!("{} {}\n{}", s.tool, s.what, s.text))
+            .collect()
     }
 
     /// The recorded calls and what they returned, for someone who has to judge the work.
@@ -154,11 +170,15 @@ impl WorkLog {
             let inner = self.lock();
             (inner.seen.clone(), inner.said.clone())
         };
-        let good: Vec<&Seen> = seen.iter().filter(|s| s.ok && !s.text.trim().is_empty()).collect();
+        let good: Vec<&Seen> = seen
+            .iter()
+            .filter(|s| s.ok && !s.text.trim().is_empty())
+            .collect();
         if good.is_empty() {
             return None;
         }
-        let mut out = String::from("RESULT: not finished; this is what was found before it was stopped\n");
+        let mut out =
+            String::from("RESULT: not finished; this is what was found before it was stopped\n");
         if said.chars().count() >= 80 {
             out.push_str(&format!("{}\n", cut(&said, 2_500)));
         }
@@ -166,7 +186,11 @@ impl WorkLog {
         for s in good.iter().rev().take(12).rev() {
             let name = format!("{} {}", s.tool, s.what);
             let text: String = s.text.split_whitespace().collect::<Vec<_>>().join(" ");
-            out.push_str(&format!("- {}: {}\n", cut(name.trim(), 120), cut(&text, 400)));
+            out.push_str(&format!(
+                "- {}: {}\n",
+                cut(name.trim(), 120),
+                cut(&text, 400)
+            ));
         }
         out.push_str(&format!("NOT DONE: {why}\n"));
         Some(out)
@@ -182,7 +206,13 @@ mod tests {
     }
 
     fn add(l: &WorkLog, tool: &str, ok: bool, text: &str) {
-        l.add(Seen { tool: tool.into(), what: "x".into(), ok, ms: 1, text: text.into() });
+        l.add(Seen {
+            tool: tool.into(),
+            what: "x".into(),
+            ok,
+            ms: 1,
+            text: text.into(),
+        });
     }
 
     #[test]
@@ -193,7 +223,12 @@ mod tests {
         assert_eq!(l.partial("stopped"), None);
         add(&l, "fetch_url", true, "Program A pays $500");
         let p = l.partial("the time ran out").unwrap();
-        assert!(p.contains("Program A pays $500") && p.contains("NOT DONE: the time ran out") && !p.contains("404"), "{p}");
+        assert!(
+            p.contains("Program A pays $500")
+                && p.contains("NOT DONE: the time ran out")
+                && !p.contains("404"),
+            "{p}"
+        );
     }
 
     #[test]
@@ -214,7 +249,10 @@ mod tests {
         add(&l, "run_shell", true, "Default browser: Edge");
         add(&l, "browser_navigate", false, "timed out");
         let e = l.evidence(4_000, |t, n| t.chars().take(n).collect());
-        assert!(e.contains("1. run_shell x — worked\nDefault browser: Edge"), "{e}");
+        assert!(
+            e.contains("1. run_shell x — worked\nDefault browser: Edge"),
+            "{e}"
+        );
         assert!(e.contains("2. browser_navigate x — failed"), "{e}");
     }
 

@@ -1198,7 +1198,9 @@ fn valid_name(name: &str) -> bool {
 pub fn exists(dir: &std::path::Path, name: &str) -> bool {
     valid_name(name)
         && (BUILTIN.iter().any(|(n, _)| *n == name)
-            || ["yaml", "yml"].iter().any(|ext| dir.join(format!("{name}.{ext}")).is_file()))
+            || ["yaml", "yml"]
+                .iter()
+                .any(|ext| dir.join(format!("{name}.{ext}")).is_file()))
 }
 
 /// User workflows in `dir/<name>.yaml` override the built-ins of the same name.
@@ -1227,12 +1229,47 @@ pub fn load(dir: &std::path::Path, name: &str) -> Result<Workflow> {
 /// Words that mean the user wants something done on the machine, not just an answer.
 fn has_action_intent(lower: &str) -> bool {
     [
-        "open ", "launch ", "start ", "close ", "quit ", "kill ", "send ", "message ",
-        "reply ", "download ", "install ", "play ", "pause ", "volume", "mute",
-        "unmute", "click ", "type ", "press ", "browse", "navigate", "go to ",
-        "whatsapp", "spotify", "microsoft store", "youtube", "run ", "execute ",
-        "create ", "write ", "edit ", "delete ", "move ", "rename ", "fix ",
-        "deploy ", "schedule ", "set ", "change ", "switch ", "focus ",
+        "open ",
+        "launch ",
+        "start ",
+        "close ",
+        "quit ",
+        "kill ",
+        "send ",
+        "message ",
+        "reply ",
+        "download ",
+        "install ",
+        "play ",
+        "pause ",
+        "volume",
+        "mute",
+        "unmute",
+        "click ",
+        "type ",
+        "press ",
+        "browse",
+        "navigate",
+        "go to ",
+        "whatsapp",
+        "spotify",
+        "microsoft store",
+        "youtube",
+        "run ",
+        "execute ",
+        "create ",
+        "write ",
+        "edit ",
+        "delete ",
+        "move ",
+        "rename ",
+        "fix ",
+        "deploy ",
+        "schedule ",
+        "set ",
+        "change ",
+        "switch ",
+        "focus ",
     ]
     .iter()
     .any(|k| lower.contains(k))
@@ -1287,10 +1324,27 @@ pub fn route(request: &str, configured: &str) -> (String, String) {
     // A clearly multi-part job: split it into parallel specialist waves (the universal manager).
     // Only on an explicit signal, so "open Notepad and type hi" stays a single quick run.
     let parallel_words = [
-        "in parallel", "at the same time", "at once", "simultaneously", "concurrently",
-        "multiple agents", "team of agents", "split into", "break it into", "break this into",
-        "divide the", "divide this", "each of these", "all of these", "one by one",
-        "research and build", "research and write", "research then", "एक साथ", "समानांतर", "बाँट",
+        "in parallel",
+        "at the same time",
+        "at once",
+        "simultaneously",
+        "concurrently",
+        "multiple agents",
+        "team of agents",
+        "split into",
+        "break it into",
+        "break this into",
+        "divide the",
+        "divide this",
+        "each of these",
+        "all of these",
+        "one by one",
+        "research and build",
+        "research and write",
+        "research then",
+        "एक साथ",
+        "समानांतर",
+        "बाँट",
     ];
     let numbered_items = trimmed
         .lines()
@@ -1299,12 +1353,15 @@ pub fn route(request: &str, configured: &str) -> (String, String) {
             t.len() > 2
                 && (t.starts_with("- ")
                     || t.starts_with("* ")
-                    || (t.as_bytes()[0].is_ascii_digit()
-                        && t[1..].starts_with(['.', ')', ' '])))
+                    || (t.as_bytes()[0].is_ascii_digit() && t[1..].starts_with(['.', ')', ' '])))
         })
         .count();
     let multipart = parallel_words.iter().any(|k| lower.contains(k)) || numbered_items >= 3;
-    let name = if multipart && (has_action_intent || research.iter().any(|k| lower.contains(k)) || build.iter().any(|k| lower.contains(k))) {
+    let name = if multipart
+        && (has_action_intent
+            || research.iter().any(|k| lower.contains(k))
+            || build.iter().any(|k| lower.contains(k)))
+    {
         "orchestrate"
     } else if has_action_intent {
         "quick"
@@ -1399,15 +1456,27 @@ mod tests {
         assert_eq!(route("open notepad", "team").0, "team");
         // Explicit multi-part / parallel intent → the universal manager.
         assert_eq!(
-            route("Research three competitors and build a comparison, all at the same time", "auto").0,
+            route(
+                "Research three competitors and build a comparison, all at the same time",
+                "auto"
+            )
+            .0,
             "orchestrate"
         );
         assert_eq!(
-            route("Do these in parallel: install the tool, download the data, and write the report", "auto").0,
+            route(
+                "Do these in parallel: install the tool, download the data, and write the report",
+                "auto"
+            )
+            .0,
             "orchestrate"
         );
         assert_eq!(
-            route("Fix the login bug:\n1. find the cause\n2. patch it\n3. add a test", "auto").0,
+            route(
+                "Fix the login bug:\n1. find the cause\n2. patch it\n3. add a test",
+                "auto"
+            )
+            .0,
             "orchestrate",
             "a 3+ item numbered action list is multi-part"
         );

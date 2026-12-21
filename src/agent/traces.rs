@@ -24,7 +24,16 @@ pub struct ToolStep {
 pub fn steps(trail: &[super::patterns::Step], private: bool) -> Vec<ToolStep> {
     trail
         .iter()
-        .map(|s| ToolStep { tool: s.tool.clone(), ok: s.ok, ms: s.ms, why: if private { String::new() } else { s.why.clone() } })
+        .map(|s| ToolStep {
+            tool: s.tool.clone(),
+            ok: s.ok,
+            ms: s.ms,
+            why: if private {
+                String::new()
+            } else {
+                s.why.clone()
+            },
+        })
         .collect()
 }
 
@@ -101,7 +110,11 @@ pub fn summary_json(db: &Db, limit: usize) -> Value {
     let list = recent(db, 500).unwrap_or_default();
     let runs = list.len();
     let ok = list.iter().filter(|t| t.ok).count();
-    let avg_ms = if runs == 0 { 0 } else { list.iter().map(|t| t.ms).sum::<u64>() / runs as u64 };
+    let avg_ms = if runs == 0 {
+        0
+    } else {
+        list.iter().map(|t| t.ms).sum::<u64>() / runs as u64
+    };
     let tokens: u64 = list.iter().map(|t| t.input_tokens + t.output_tokens).sum();
     let mut tools: std::collections::BTreeMap<String, (u64, u64, u64)> = Default::default(); // calls, ok, total ms
     for s in list.iter().flat_map(|t| &t.steps) {
@@ -128,10 +141,37 @@ mod tests {
     #[test]
     fn record_and_summarise() {
         let db = Db::in_memory().unwrap();
-        let step = |tool: &str, ms: u64, why: &str| ToolStep { tool: tool.into(), ok: why.is_empty(), ms, why: why.into() };
-        let t = |ok: bool, ms: u64, steps: Vec<ToolStep>| Trace { id: 0, ts: 1_000 + ms as i64, request: "x".into(), workflow: "quick".into(), source: "chat".into(), ms, ok,
-            error: if ok { String::new() } else { "boom".into() }, input_tokens: 10, output_tokens: 5, steps };
-        record(&db, &t(true, 100, vec![step("web_search", 40, ""), step("fetch_url", 20, "404 Not Found")])).unwrap();
+        let step = |tool: &str, ms: u64, why: &str| ToolStep {
+            tool: tool.into(),
+            ok: why.is_empty(),
+            ms,
+            why: why.into(),
+        };
+        let t = |ok: bool, ms: u64, steps: Vec<ToolStep>| Trace {
+            id: 0,
+            ts: 1_000 + ms as i64,
+            request: "x".into(),
+            workflow: "quick".into(),
+            source: "chat".into(),
+            ms,
+            ok,
+            error: if ok { String::new() } else { "boom".into() },
+            input_tokens: 10,
+            output_tokens: 5,
+            steps,
+        };
+        record(
+            &db,
+            &t(
+                true,
+                100,
+                vec![
+                    step("web_search", 40, ""),
+                    step("fetch_url", 20, "404 Not Found"),
+                ],
+            ),
+        )
+        .unwrap();
         record(&db, &t(false, 300, vec![step("web_search", 60, "")])).unwrap();
         let s = summary_json(&db, 10);
         assert_eq!(s["runs"], 2);
@@ -143,7 +183,19 @@ mod tests {
         assert_eq!(s["tools"][0]["avg_ms"], 50);
         assert_eq!(s["recent"][0]["ms"], 300, "newest first");
         assert_eq!(s["recent"][1]["steps"][1]["why"], "404 Not Found");
-        let trail = [super::super::patterns::Step { tool: "open".into(), hint: String::new(), ok: false, ms: 1, why: "no such file".into() }];
-        assert_eq!((steps(&trail, false)[0].why.as_str(), steps(&trail, true)[0].why.as_str()), ("no such file", ""));
+        let trail = [super::super::patterns::Step {
+            tool: "open".into(),
+            hint: String::new(),
+            ok: false,
+            ms: 1,
+            why: "no such file".into(),
+        }];
+        assert_eq!(
+            (
+                steps(&trail, false)[0].why.as_str(),
+                steps(&trail, true)[0].why.as_str()
+            ),
+            ("no such file", "")
+        );
     }
 }

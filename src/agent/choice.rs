@@ -48,7 +48,11 @@ pub struct Panel {
     pub options: Vec<ChoiceOption>,
     /// Asked by a background task, not the chat in front of the user. Set by
     /// Ghost, never by the model; the window uses it to tell the two apart.
-    #[serde(default, skip_deserializing, skip_serializing_if = "std::ops::Not::not")]
+    #[serde(
+        default,
+        skip_deserializing,
+        skip_serializing_if = "std::ops::Not::not"
+    )]
     pub background: bool,
     /// The exchange or job that asks, set by Ghost too: stopping it ends the question.
     #[serde(default, skip_deserializing, skip_serializing_if = "String::is_empty")]
@@ -240,14 +244,20 @@ mod tests {
         let a = Asks::default();
         let (ask, rx) = a.open("Which folder?").unwrap();
         a.dismiss(&ask.id);
-        let waited = tokio::time::timeout(std::time::Duration::from_secs(2), a.wait(&ask.id, rx, &never));
+        let waited = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            a.wait(&ask.id, rx, &never),
+        );
         assert_eq!(waited.await.expect("no ten-minute wait"), None);
         let c = Choices::default();
         let (p, rx) = c
-            .open(panel(json!({"kind":"clarification","title":"t","options":[{"id":"x","label":"X"}]})))
+            .open(panel(
+                json!({"kind":"clarification","title":"t","options":[{"id":"x","label":"X"}]}),
+            ))
             .unwrap();
         c.dismiss(&p.id);
-        let waited = tokio::time::timeout(std::time::Duration::from_secs(2), c.wait(&p.id, rx, &never));
+        let waited =
+            tokio::time::timeout(std::time::Duration::from_secs(2), c.wait(&p.id, rx, &never));
         assert_eq!(waited.await.expect("no ten-minute wait"), None);
         assert!(c.choose(&p.id, "x").is_err());
     }
@@ -257,9 +267,15 @@ mod tests {
         let never = CancellationToken::new();
         let a = Asks::default();
         let (ask, rx) = a.open("Which folder?").unwrap();
-        let stopped = tokio::time::timeout(std::time::Duration::from_millis(20), a.wait(&ask.id, rx, &never));
+        let stopped = tokio::time::timeout(
+            std::time::Duration::from_millis(20),
+            a.wait(&ask.id, rx, &never),
+        );
         assert!(stopped.await.is_err());
-        assert!(a.answer(&ask.id, "too late").is_err(), "nobody waits for it any more");
+        assert!(
+            a.answer(&ask.id, "too late").is_err(),
+            "nobody waits for it any more"
+        );
     }
 
     fn panel(v: serde_json::Value) -> Panel {
@@ -295,13 +311,19 @@ mod tests {
         let mut p = panel(
             json!({"kind":"clarification","title":"t","background":true,"from":"j1","options":[{"id":"x","label":"X"}]}),
         );
-        assert!(!p.background && p.from.is_empty(), "the model cannot mark its own panel");
+        assert!(
+            !p.background && p.from.is_empty(),
+            "the model cannot mark its own panel"
+        );
         let shown = serde_json::to_value(&p).unwrap();
         assert!(shown.get("background").is_none() && shown.get("from").is_none());
         p.background = true;
         p.from = "j2".into();
         let shown = serde_json::to_value(&p).unwrap();
-        assert_eq!((&shown["background"], &shown["from"]), (&json!(true), &json!("j2")));
+        assert_eq!(
+            (&shown["background"], &shown["from"]),
+            (&json!(true), &json!("j2"))
+        );
     }
 
     #[tokio::test]

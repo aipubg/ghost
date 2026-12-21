@@ -226,8 +226,10 @@ pub fn peer_secret_name(name: &str) -> String {
 }
 
 fn allowed_secret_name(name: &str) -> bool {
-    matches!(name, GMAIL_SECRET | GMAIL_REFRESH | GMAIL_PUSH_TOKEN | A2A_TOKEN)
-        || name.starts_with("hook-")
+    matches!(
+        name,
+        GMAIL_SECRET | GMAIL_REFRESH | GMAIL_PUSH_TOKEN | A2A_TOKEN
+    ) || name.starts_with("hook-")
         || name.starts_with("peer-")
 }
 
@@ -235,8 +237,7 @@ fn check_slug(kind: &str, s: &str) -> Result<()> {
     let ok = !s.is_empty()
         && s.len() <= 32
         && s.chars().next().is_some_and(|c| c.is_ascii_alphanumeric())
-        && s
-            .chars()
+        && s.chars()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_');
     if !ok {
         bail!("{kind} id {s:?} must be 1-32 characters of a-z, 0-9, '-' or '_'");
@@ -300,8 +301,14 @@ impl Config {
             if o.title.trim().is_empty() {
                 bail!("standing order {:?} needs a title", o.id);
             }
-            if o.allowed_tools.iter().any(|t| t.trim().is_empty() || t.len() > 80) {
-                bail!("standing order {:?} has an empty or overlong tool pattern", o.id);
+            if o.allowed_tools
+                .iter()
+                .any(|t| t.trim().is_empty() || t.len() > 80)
+            {
+                bail!(
+                    "standing order {:?} has an empty or overlong tool pattern",
+                    o.id
+                );
             }
         }
         check_unique("standing order", self.orders.iter().map(|o| o.id.as_str()))?;
@@ -450,7 +457,10 @@ pub fn verify_webhook(
             .or_else(|| headers.get("x-ghost-signature"))
             .context("missing X-Hub-Signature-256 header")?;
         let sig = sig.trim();
-        let given = sig.strip_prefix("sha256=").unwrap_or(sig).to_ascii_lowercase();
+        let given = sig
+            .strip_prefix("sha256=")
+            .unwrap_or(sig)
+            .to_ascii_lowercase();
         let want = hex(&hmac_sha256(secret.as_bytes(), body));
         if !ct_eq(given.as_bytes(), want.as_bytes()) {
             bail!("signature does not match");
@@ -505,10 +515,11 @@ pub fn render_template(
 }
 
 fn lookup<'a>(v: &'a Value, path: &str) -> Option<&'a Value> {
-    path.split('.').try_fold(v, |cur, seg| match seg.parse::<usize>() {
-        Ok(i) if cur.is_array() => cur.get(i),
-        _ => cur.get(seg),
-    })
+    path.split('.')
+        .try_fold(v, |cur, seg| match seg.parse::<usize>() {
+            Ok(i) if cur.is_array() => cur.get(i),
+            _ => cur.get(seg),
+        })
 }
 
 fn value_text(v: &Value) -> String {
@@ -586,8 +597,11 @@ pub fn guard_check(g: &Guard, ev: &Event, now: i64) -> std::result::Result<(), S
     }
     let mut st = guard_state().lock().unwrap_or_else(|p| p.into_inner());
     let fp = sha256_hex(
-        format!("{}|{}|{}|{}|{}", ev.source, ev.source_id, ev.sender, ev.subject, ev.text)
-            .as_bytes(),
+        format!(
+            "{}|{}|{}|{}|{}",
+            ev.source, ev.source_id, ev.sender, ev.subject, ev.text
+        )
+        .as_bytes(),
     );
     let dedup_ms = g.dedup_secs as i64 * 1000;
     st.seen.retain(|_, t| now - *t < dedup_ms);
@@ -751,7 +765,11 @@ fn build_prompt(
             s.push_str(&format!(
                 "Standing order \"{}\" is in effect. Your authority: {}\n",
                 o.title.trim(),
-                if o.authority.trim().is_empty() { "as the title says" } else { o.authority.trim() }
+                if o.authority.trim().is_empty() {
+                    "as the title says"
+                } else {
+                    o.authority.trim()
+                }
             ));
             if !o.allowed_tools.is_empty() {
                 s.push_str(&format!(
@@ -799,18 +817,38 @@ pub fn accept(db: &Db, dir: &Path, ev: Event) -> Result<Outcome> {
     let now = unix_ms();
     let event_id = uuid::Uuid::new_v4().to_string();
     let summary = preview(
-        if ev.subject.trim().is_empty() { &ev.text } else { &ev.subject },
+        if ev.subject.trim().is_empty() {
+            &ev.text
+        } else {
+            &ev.subject
+        },
         160,
     );
     if let Err(reason) = guard_check(&cfg.guard, &ev, now) {
-        log(db, &event_id, now, &ev, &summary, "blocked", &reason, "", "", None)?;
+        log(
+            db, &event_id, now, &ev, &summary, "blocked", &reason, "", "", None,
+        )?;
         return Ok(Outcome::Blocked { event_id, reason });
     }
     let route = route_for(&cfg, &ev).cloned();
     let route_name = route.as_ref().map(|r| r.id.clone()).unwrap_or_default();
     if let Some(r) = route.as_ref().filter(|r| r.drop) {
-        let reason = format!("ignored by route {}", if r.name.is_empty() { &r.id } else { &r.name });
-        log(db, &event_id, now, &ev, &summary, "dropped", &reason, &route_name, "", None)?;
+        let reason = format!(
+            "ignored by route {}",
+            if r.name.is_empty() { &r.id } else { &r.name }
+        );
+        log(
+            db,
+            &event_id,
+            now,
+            &ev,
+            &summary,
+            "dropped",
+            &reason,
+            &route_name,
+            "",
+            None,
+        )?;
         return Ok(Outcome::Dropped { event_id, reason });
     }
     let order = route
@@ -824,7 +862,18 @@ pub fn accept(db: &Db, dir: &Path, ev: Event) -> Result<Outcome> {
                 "standing order \"{}\" used its {} runs for today",
                 o.title, o.max_runs_per_day
             );
-            log(db, &event_id, now, &ev, &summary, "blocked", &reason, &route_name, &o.id, None)?;
+            log(
+                db,
+                &event_id,
+                now,
+                &ev,
+                &summary,
+                "blocked",
+                &reason,
+                &route_name,
+                &o.id,
+                None,
+            )?;
             return Ok(Outcome::Blocked { event_id, reason });
         }
     }
@@ -844,8 +893,22 @@ pub fn accept(db: &Db, dir: &Path, ev: Event) -> Result<Outcome> {
     .to_string();
     let task = tasks::create(db, "inbound", &title, &prompt, None, &state)?;
     let order_id = order.as_ref().map(|o| o.id.as_str()).unwrap_or("");
-    log(db, &event_id, now, &ev, &summary, "queued", "", &route_name, order_id, Some(&task.id))?;
-    Ok(Outcome::Queued { event_id, task_id: task.id })
+    log(
+        db,
+        &event_id,
+        now,
+        &ev,
+        &summary,
+        "queued",
+        "",
+        &route_name,
+        order_id,
+        Some(&task.id),
+    )?;
+    Ok(Outcome::Queued {
+        event_id,
+        task_id: task.id,
+    })
 }
 
 /// Mark an event's run finished; returns (callback URL, body, hook id, hops) when one is due.
@@ -877,13 +940,23 @@ pub fn complete(
                 "result": result,
                 "instance": instance_id(),
             });
-            let hook = if source == "webhook" { source_id } else { String::new() };
+            let hook = if source == "webhook" {
+                source_id
+            } else {
+                String::new()
+            };
             (cb, body, hook, hops)
         }))
 }
 
 /// POST a finished run's result to the webhook's callback URL, signed with the hook secret.
-pub async fn send_callback(dir: &Path, url: &str, body: &Value, hook_id: &str, hops: u32) -> Result<()> {
+pub async fn send_callback(
+    dir: &Path,
+    url: &str,
+    body: &Value,
+    hook_id: &str,
+    hops: u32,
+) -> Result<()> {
     let raw = serde_json::to_vec(body)?;
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(20))
@@ -945,7 +1018,8 @@ fn tool_matches(pattern: &str, tool: &str) -> bool {
     let p = pattern.trim();
     p == "*"
         || p.eq_ignore_ascii_case(tool)
-        || p.strip_suffix('*').is_some_and(|pre| !pre.is_empty() && tool.starts_with(pre))
+        || p.strip_suffix('*')
+            .is_some_and(|pre| !pre.is_empty() && tool.starts_with(pre))
 }
 
 fn is_mutating(tool: &str) -> bool {
@@ -1060,7 +1134,11 @@ pub fn status_json(dir: &Path) -> Value {
 }
 
 /// Save the Triggers page: config plus any secrets typed in (sealed in the vault).
-pub fn save_from_ui(dir: &Path, config: Value, secrets: &HashMap<String, String>) -> Result<String> {
+pub fn save_from_ui(
+    dir: &Path,
+    config: Value,
+    secrets: &HashMap<String, String>,
+) -> Result<String> {
     let mut cfg: Config = serde_json::from_value(config).context("the settings are not valid")?;
     if let Ok(old) = Config::load(dir) {
         if old.gmail.account.eq_ignore_ascii_case(&cfg.gmail.account)
@@ -1123,7 +1201,10 @@ pub fn test_event(db: &Db, dir: &Path, source_id: &str, text: &str) -> Result<St
     };
     Ok(match accept(db, dir, ev)? {
         Outcome::Queued { task_id, .. } => {
-            format!("Test event queued as task {}.", &task_id[..8.min(task_id.len())])
+            format!(
+                "Test event queued as task {}.",
+                &task_id[..8.min(task_id.len())]
+            )
         }
         Outcome::Dropped { reason, .. } => format!("Test event dropped: {reason}."),
         Outcome::Blocked { reason, .. } => format!("Test event blocked: {reason}."),
@@ -1145,7 +1226,12 @@ mod tests {
 
     #[test]
     fn marker_round_trip_and_gate() {
-        let ev = Event { source: "webhook".into(), source_id: "gh".into(), text: "hi".into(), ..Default::default() };
+        let ev = Event {
+            source: "webhook".into(),
+            source_id: "gh".into(),
+            text: "hi".into(),
+            ..Default::default()
+        };
         let p = build_prompt("e1", &ev, None, None);
         let m = parse_marker(&p).unwrap();
         assert_eq!(m.source, "webhook");
@@ -1163,7 +1249,12 @@ mod tests {
     fn guard_blocks_echo_hops_and_duplicates() {
         let g = Guard::default();
         let now = unix_ms();
-        let mut ev = Event { source: "test".into(), source_id: format!("g-{}", uuid::Uuid::new_v4()), text: "x".into(), ..Default::default() };
+        let mut ev = Event {
+            source: "test".into(),
+            source_id: format!("g-{}", uuid::Uuid::new_v4()),
+            text: "x".into(),
+            ..Default::default()
+        };
         assert!(guard_check(&g, &ev, now).is_ok());
         assert!(guard_check(&g, &ev, now + 1).is_err(), "duplicate");
         ev.text = "y".into();
@@ -1177,13 +1268,32 @@ mod tests {
     #[test]
     fn routing_and_templates() {
         let mut cfg = Config::default();
-        cfg.routes.push(Route { id: "a".into(), enabled: true, source: "gmail".into(), sender: "/@acme\\.com$/".into(), ..Default::default() });
-        let ev = Event { source: "gmail".into(), sender: "bob@acme.com".into(), ..Default::default() };
+        cfg.routes.push(Route {
+            id: "a".into(),
+            enabled: true,
+            source: "gmail".into(),
+            sender: "/@acme\\.com$/".into(),
+            ..Default::default()
+        });
+        let ev = Event {
+            source: "gmail".into(),
+            sender: "bob@acme.com".into(),
+            ..Default::default()
+        };
         assert_eq!(route_for(&cfg, &ev).map(|r| r.id.as_str()), Some("a"));
-        let other = Event { source: "gmail".into(), sender: "bob@other.com".into(), ..Default::default() };
+        let other = Event {
+            source: "gmail".into(),
+            sender: "bob@other.com".into(),
+            ..Default::default()
+        };
         assert!(route_for(&cfg, &other).is_none());
         let j = json!({"a": {"b": [{"c": "deep"}]}});
-        let out = render_template("x {{json.a.b.0.c}} {{header.x-y}}", "", Some(&j), &HashMap::from([("x-y".to_owned(), "h".to_owned())]));
+        let out = render_template(
+            "x {{json.a.b.0.c}} {{header.x-y}}",
+            "",
+            Some(&j),
+            &HashMap::from([("x-y".to_owned(), "h".to_owned())]),
+        );
         assert_eq!(out, "x deep h");
     }
 }

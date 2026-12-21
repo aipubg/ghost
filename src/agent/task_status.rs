@@ -6,10 +6,12 @@
 
 use anyhow::Result;
 use rusqlite::OptionalExtension;
+use serde::Serialize;
 
 use super::db::Db;
 
 /// Unified view of a task/run across every store.
+#[derive(Debug, Clone, Serialize)]
 pub struct UnifiedStatus {
     pub id: String,
     /// Status from the tasks table (queued, running, completed, blocked, interrupted, cancelled).
@@ -31,19 +33,36 @@ pub fn task_status(db: &Db, id: &str) -> Result<UnifiedStatus> {
     let id = id.to_owned();
 
     // ── tasks table ──
-    let task_status: Option<String> = query_optional_status(db, "SELECT status FROM tasks WHERE id = ?1", &[&id])?;
+    let task_status: Option<String> =
+        query_optional_status(db, "SELECT status FROM tasks WHERE id = ?1", &[&id])?;
 
     // ── board_cards table ──
-    let board_status: Option<String> = query_optional_status(db, "SELECT status FROM board_cards WHERE id = ?1", &[&id])?;
+    let board_status: Option<String> =
+        query_optional_status(db, "SELECT status FROM board_cards WHERE id = ?1", &[&id])?;
 
     // ── orchestration_runs table ──
-    let orchestration_status: Option<String> = query_optional_status(db, "SELECT status FROM orchestration_runs WHERE id = ?1", &[&id])?;
+    let orchestration_status: Option<String> = query_optional_status(
+        db,
+        "SELECT status FROM orchestration_runs WHERE id = ?1",
+        &[&id],
+    )?;
 
     // ── runs table ──
-    let run_status: Option<String> = query_optional_status(db, "SELECT status FROM runs WHERE id = ?1", &[&id])?;
+    let run_status: Option<String> =
+        query_optional_status(db, "SELECT status FROM runs WHERE id = ?1", &[&id])?;
 
-    let unified = pick_unified(&task_status, &board_status, &orchestration_status, &run_status);
-    let summary = summarize(&task_status, &board_status, &orchestration_status, &run_status);
+    let unified = pick_unified(
+        &task_status,
+        &board_status,
+        &orchestration_status,
+        &run_status,
+    );
+    let summary = summarize(
+        &task_status,
+        &board_status,
+        &orchestration_status,
+        &run_status,
+    );
 
     Ok(UnifiedStatus {
         id,
@@ -58,9 +77,16 @@ pub fn task_status(db: &Db, id: &str) -> Result<UnifiedStatus> {
 
 /// Run a query that may target a table that doesn't exist yet (ensure_tables not yet called).
 /// Returns None if the table is missing, instead of propagating a rusqlite error.
-fn query_optional_status(db: &Db, sql: &str, params: &[&dyn rusqlite::ToSql]) -> Result<Option<String>> {
+fn query_optional_status(
+    db: &Db,
+    sql: &str,
+    params: &[&dyn rusqlite::ToSql],
+) -> Result<Option<String>> {
     db.with(|c| {
-        match c.query_row(sql, params, |r| r.get::<_, String>(0)).optional() {
+        match c
+            .query_row(sql, params, |r| r.get::<_, String>(0))
+            .optional()
+        {
             Ok(opt) => Ok(opt),
             Err(e) if e.to_string().contains("no such table") => Ok(None),
             Err(e) => Err(e.into()),
@@ -118,10 +144,18 @@ fn summarize(
     run: &Option<String>,
 ) -> String {
     let mut parts = Vec::new();
-    if let Some(t) = task { parts.push(format!("tasks: {t}")); }
-    if let Some(b) = board { parts.push(format!("board: {b}")); }
-    if let Some(o) = orchestration { parts.push(format!("orchestration: {o}")); }
-    if let Some(r) = run { parts.push(format!("runs: {r}")); }
+    if let Some(t) = task {
+        parts.push(format!("tasks: {t}"));
+    }
+    if let Some(b) = board {
+        parts.push(format!("board: {b}"));
+    }
+    if let Some(o) = orchestration {
+        parts.push(format!("orchestration: {o}"));
+    }
+    if let Some(r) = run {
+        parts.push(format!("runs: {r}"));
+    }
     if parts.is_empty() {
         "no record found in any store".to_owned()
     } else {
@@ -140,7 +174,12 @@ mod tests {
             "done (board: done)"
         );
         assert_eq!(
-            pick_unified(&Some("queued".to_owned()), &Some("running".to_owned()), &None, &None),
+            pick_unified(
+                &Some("queued".to_owned()),
+                &Some("running".to_owned()),
+                &None,
+                &None
+            ),
             "running (board: running)"
         );
     }

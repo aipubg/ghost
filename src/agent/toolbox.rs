@@ -21,8 +21,13 @@ fn s(desc: &str) -> Value {
 }
 
 const SIDE_EFFECTS: &[&str] = &[
-    "create_artifact", "update_artifact", "page_write_section", "page_delete_section",
-    "page_reorder", "goal_add", "goal_update",
+    "create_artifact",
+    "update_artifact",
+    "page_write_section",
+    "page_delete_section",
+    "page_reorder",
+    "goal_add",
+    "goal_update",
     "undo_file_change",
     "edit_lines",
     "replace_text",
@@ -215,12 +220,25 @@ pub async fn dispatch(ctx: &RunCtx, name: &str, input: &Value) -> Result<Option<
     Ok(Some(match name {
         "search_files" => {
             let text = input["pattern"].as_str().unwrap_or("").trim();
-            if let Some(name) = input["name"].as_str().filter(|n| !n.trim().is_empty()).map(str::to_owned) {
+            if let Some(name) = input["name"]
+                .as_str()
+                .filter(|n| !n.trim().is_empty())
+                .map(str::to_owned)
+            {
                 if text.is_empty() {
-                    let root = input["path"].as_str().filter(|p| !p.trim().is_empty()).map(files::absolute).transpose()?;
+                    let root = input["path"]
+                        .as_str()
+                        .filter(|p| !p.trim().is_empty())
+                        .map(files::absolute)
+                        .transpose()?;
                     let most = input["max_results"].as_u64().unwrap_or(40).clamp(1, 200) as usize;
                     let largest = input["sort"] == "largest";
-                    return Ok(Some(tokio::task::spawn_blocking(move || files::find_names(root.as_deref(), &name, most, largest)).await??));
+                    return Ok(Some(
+                        tokio::task::spawn_blocking(move || {
+                            files::find_names(root.as_deref(), &name, most, largest)
+                        })
+                        .await??,
+                    ));
                 }
             }
             let root = files::absolute(arg(input, "path")?)?;
@@ -228,7 +246,15 @@ pub async fn dispatch(ctx: &RunCtx, name: &str, input: &Value) -> Result<Option<
                 pattern: arg(input, "pattern")?.to_owned(),
                 regex: input["regex"].as_bool().unwrap_or(true),
                 case_sensitive: input["case_sensitive"].as_bool().unwrap_or(false),
-                include: strings(input, "globs").into_iter().chain(input["name"].as_str().filter(|n| n.contains('*')).map(str::to_owned)).collect(),
+                include: strings(input, "globs")
+                    .into_iter()
+                    .chain(
+                        input["name"]
+                            .as_str()
+                            .filter(|n| n.contains('*'))
+                            .map(str::to_owned),
+                    )
+                    .collect(),
                 exclude: strings(input, "exclude_globs"),
                 max_results: input["max_results"].as_u64().unwrap_or(200).clamp(1, 1000) as usize,
                 context: input["context"].as_u64().unwrap_or(2).min(10) as usize,
@@ -243,7 +269,8 @@ pub async fn dispatch(ctx: &RunCtx, name: &str, input: &Value) -> Result<Option<
                 input["start"].as_u64().unwrap_or(1) as usize,
                 input["end"].as_u64().map(|e| e as usize),
             )?;
-            let _ = super::coordination::FILE_VERSIONS.observe_read(&p, &super::orchestration_tools::active_owner_id());
+            let _ = super::coordination::FILE_VERSIONS
+                .observe_read(&p, &super::orchestration_tools::active_owner_id());
             out
         }
         "index_folder" => {
@@ -425,7 +452,10 @@ pub async fn dispatch(ctx: &RunCtx, name: &str, input: &Value) -> Result<Option<
             &files::absolute(arg(input, "to")?)?,
         )?,
         "move_path" => {
-            let (from, to) = (files::absolute(arg(input, "from")?)?, files::absolute(arg(input, "to")?)?);
+            let (from, to) = (
+                files::absolute(arg(input, "from")?)?,
+                files::absolute(arg(input, "to")?)?,
+            );
             let done = files::move_path(&from, &to)?;
             files::refresh_index(db, &from);
             done
@@ -487,7 +517,9 @@ pub async fn dispatch(ctx: &RunCtx, name: &str, input: &Value) -> Result<Option<
             format!("{}\nShow this to the user; send it with draft_send id={} version={} once they are happy.", super::drafts::preview_text(&d), d.id, d.version)
         }
         "draft_update" => {
-            let expected = input["expected_version"].as_i64().context("`expected_version` is required")?;
+            let expected = input["expected_version"]
+                .as_i64()
+                .context("`expected_version` is required")?;
             let d = super::drafts::update(db, arg(input, "id")?, expected, input)?;
             super::drafts::preview_text(&d)
         }
@@ -495,22 +527,40 @@ pub async fn dispatch(ctx: &RunCtx, name: &str, input: &Value) -> Result<Option<
             let d = super::drafts::get(db, arg(input, "id")?)?;
             let mut s = super::drafts::preview_text(&d);
             if d.status == "sent" {
-                s.push_str(&format!("\n(Sent — version {}.)", d.sent_version.unwrap_or(d.version)));
+                s.push_str(&format!(
+                    "\n(Sent — version {}.)",
+                    d.sent_version.unwrap_or(d.version)
+                ));
             } else if d.status == "opened" {
-                s.push_str(&format!("\n(Opened in the mail or calendar app — version {}. Not confirmed as sent.)", d.sent_version.unwrap_or(d.version)));
+                s.push_str(&format!(
+                    "\n(Opened in the mail or calendar app — version {}. Not confirmed as sent.)",
+                    d.sent_version.unwrap_or(d.version)
+                ));
             }
             s
         }
         "draft_confirm_sent" => {
             let d = super::drafts::confirm_sent(db, arg(input, "id")?)?;
-            format!("Recorded as sent: draft {} (version {}).", d.id, d.sent_version.unwrap_or(d.version))
+            format!(
+                "Recorded as sent: draft {} (version {}).",
+                d.id,
+                d.sent_version.unwrap_or(d.version)
+            )
         }
         "draft_send" => {
             let id = arg(input, "id")?;
-            let version = input["version"].as_i64().context("`version` is the version the user saw")?;
+            let version = input["version"]
+                .as_i64()
+                .context("`version` is the version the user saw")?;
             let d = super::drafts::ready_to_send(db, id, version)?;
             if ctx.background {
-                ctx.sink.notify("A draft is waiting for you", &format!("{} — open Ghost to check and send it.", super::text::preview(&d.fields.subject, 80)));
+                ctx.sink.notify(
+                    "A draft is waiting for you",
+                    &format!(
+                        "{} — open Ghost to check and send it.",
+                        super::text::preview(&d.fields.subject, 80)
+                    ),
+                );
                 bail!("sending needs the user's OK in a conversation; draft {id} (version {version}) is saved for them");
             }
             let hash = super::drafts::content_hash(&d);
@@ -520,15 +570,25 @@ pub async fn dispatch(ctx: &RunCtx, name: &str, input: &Value) -> Result<Option<
                 &json!({ "draft": d.id, "version": d.version, "content": hash }),
                 &format!(
                     "{}Open this {} to send it?\n\n{}",
-                    if d.status == "opened" { "It was opened before. If you already sent it, choose no and say so.\n" } else { "" },
-                    if d.kind == "event" { "invitation" } else { "email" },
+                    if d.status == "opened" {
+                        "It was opened before. If you already sent it, choose no and say so.\n"
+                    } else {
+                        ""
+                    },
+                    if d.kind == "event" {
+                        "invitation"
+                    } else {
+                        "email"
+                    },
                     super::drafts::preview_text(&d)
                 ),
                 "",
             )
             .await?;
             if !approved {
-                return Ok(Some("Not sent: the user did not approve it. The draft is kept.".into()));
+                return Ok(Some(
+                    "Not sent: the user did not approve it. The draft is kept.".into(),
+                ));
             }
             // It may have changed while the user was reading: send only what they approved.
             let now = super::drafts::ready_to_send(db, id, version)?;
@@ -544,7 +604,14 @@ pub async fn dispatch(ctx: &RunCtx, name: &str, input: &Value) -> Result<Option<
             format!("{how} (Draft {id} version {version} is open there. It is not known to be sent until the user says so; then call draft_confirm_sent.)")
         }
         "pdf_form_fields" => super::pdfform::fields(arg(input, "path")?).await?,
-        "fill_pdf_form" => super::pdfform::fill(arg(input, "path")?, &input["values"], input["output"].as_str()).await?,
+        "fill_pdf_form" => {
+            super::pdfform::fill(
+                arg(input, "path")?,
+                &input["values"],
+                input["output"].as_str(),
+            )
+            .await?
+        }
         "skill_create" => {
             let root = super::skills::writable_skills_dir(dir);
             let allowed = strings(input, "allowed_tools");
@@ -561,33 +628,66 @@ pub async fn dispatch(ctx: &RunCtx, name: &str, input: &Value) -> Result<Option<
         }
         "skill_history" => {
             let roots = super::skills::user_skill_roots(dir);
-            let (_, skill_dir) = super::skillver::user_skill_dir_in_roots(&roots, arg(input, "name")?)?;
+            let (_, skill_dir) =
+                super::skillver::user_skill_dir_in_roots(&roots, arg(input, "name")?)?;
             let log = super::skillver::history(&skill_dir);
             let mut s = if log.is_empty() {
-                "No earlier versions yet (it has not been changed since versioning began).\n".to_owned()
+                "No earlier versions yet (it has not been changed since versioning began).\n"
+                    .to_owned()
             } else {
                 log.iter()
-                    .map(|v| format!("v{} · {} · {}{}\n", v.version, super::text::preview(&v.source, 60),
-                        chrono::DateTime::from_timestamp_millis(v.ts).map(|d| d.with_timezone(&chrono::Local).format("%d %b %Y %H:%M").to_string()).unwrap_or_default(),
-                        if v.reason.is_empty() { String::new() } else { format!(" · {}", v.reason) }))
+                    .map(|v| {
+                        format!(
+                            "v{} · {} · {}{}\n",
+                            v.version,
+                            super::text::preview(&v.source, 60),
+                            chrono::DateTime::from_timestamp_millis(v.ts)
+                                .map(|d| d
+                                    .with_timezone(&chrono::Local)
+                                    .format("%d %b %Y %H:%M")
+                                    .to_string())
+                                .unwrap_or_default(),
+                            if v.reason.is_empty() {
+                                String::new()
+                            } else {
+                                format!(" · {}", v.reason)
+                            }
+                        )
+                    })
                     .collect()
             };
             if let Some(v) = input["version"].as_u64() {
-                s.push_str(&format!("\n--- v{v} ---\n{}", super::skillver::read_version(&skill_dir, v as u32)?));
+                s.push_str(&format!(
+                    "\n--- v{v} ---\n{}",
+                    super::skillver::read_version(&skill_dir, v as u32)?
+                ));
             }
             s
         }
         "skill_update" => {
             let roots = super::skills::user_skill_roots(dir);
-            let v = super::skillver::update_in_roots(&roots, arg(input, "name")?, arg(input, "instructions")?,
-                input["description"].as_str(), if ctx.background { "agent (background)" } else { "agent" }, input["reason"].as_str().unwrap_or(""))?;
+            let v = super::skillver::update_in_roots(
+                &roots,
+                arg(input, "name")?,
+                arg(input, "instructions")?,
+                input["description"].as_str(),
+                if ctx.background {
+                    "agent (background)"
+                } else {
+                    "agent"
+                },
+                input["reason"].as_str().unwrap_or(""),
+            )?;
             ctx.shared.invalidate_skills_cache();
             ctx.sink.skills_updated();
-            format!("Saved as version {v}. The previous version can be restored with skill_rollback.")
+            format!(
+                "Saved as version {v}. The previous version can be restored with skill_rollback."
+            )
         }
         "skill_rollback" => {
             let roots = super::skills::user_skill_roots(dir);
-            let (_, skill_dir) = super::skillver::user_skill_dir_in_roots(&roots, arg(input, "name")?)?;
+            let (_, skill_dir) =
+                super::skillver::user_skill_dir_in_roots(&roots, arg(input, "name")?)?;
             let to = input["version"].as_u64().context("`version` is required")? as u32;
             let v = super::skillver::rollback(&skill_dir, to)?;
             ctx.shared.invalidate_skills_cache();
@@ -600,9 +700,23 @@ pub async fn dispatch(ctx: &RunCtx, name: &str, input: &Value) -> Result<Option<
                 "No helper-agent profiles; helpers can use any tool. Each still has its own workspace folder.".into()
             } else {
                 list.iter()
-                    .map(|(id, p)| format!("{id}: allow [{}] deny [{}]{}{}\n", p.tools_allow.join(", "), p.tools_deny.join(", "),
-                        if p.confine_writes { " · writes only in its workspace" } else { "" },
-                        if p.notes.is_empty() { String::new() } else { format!(" · {}", p.notes) }))
+                    .map(|(id, p)| {
+                        format!(
+                            "{id}: allow [{}] deny [{}]{}{}\n",
+                            p.tools_allow.join(", "),
+                            p.tools_deny.join(", "),
+                            if p.confine_writes {
+                                " · writes only in its workspace"
+                            } else {
+                                ""
+                            },
+                            if p.notes.is_empty() {
+                                String::new()
+                            } else {
+                                format!(" · {}", p.notes)
+                            }
+                        )
+                    })
                     .collect()
             }
         }
@@ -612,16 +726,37 @@ pub async fn dispatch(ctx: &RunCtx, name: &str, input: &Value) -> Result<Option<
             }
             let id = super::memory::normalize_agent_id(arg(input, "agent_id")?);
             let strings = |k: &str| -> Vec<String> {
-                input[k].as_array().into_iter().flatten().filter_map(|x| x.as_str()).map(|x| x.trim().to_owned()).filter(|x| !x.is_empty()).collect()
+                input[k]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|x| x.as_str())
+                    .map(|x| x.trim().to_owned())
+                    .filter(|x| !x.is_empty())
+                    .collect()
             };
             let mut p = super::profiles::load(dir, &id).unwrap_or_default();
-            if !input["tools_allow"].is_null() { p.tools_allow = strings("tools_allow"); }
-            if !input["tools_deny"].is_null() { p.tools_deny = strings("tools_deny"); }
-            if !input["write_roots"].is_null() { p.write_roots = strings("write_roots"); }
-            if let Some(b) = input["confine_writes"].as_bool() { p.confine_writes = b; }
-            if let Some(n) = input["notes"].as_str() { p.notes = n.trim().to_owned(); }
+            if !input["tools_allow"].is_null() {
+                p.tools_allow = strings("tools_allow");
+            }
+            if !input["tools_deny"].is_null() {
+                p.tools_deny = strings("tools_deny");
+            }
+            if !input["write_roots"].is_null() {
+                p.write_roots = strings("write_roots");
+            }
+            if let Some(b) = input["confine_writes"].as_bool() {
+                p.confine_writes = b;
+            }
+            if let Some(n) = input["notes"].as_str() {
+                p.notes = n.trim().to_owned();
+            }
             let file = super::profiles::save(dir, &id, &p)?;
-            format!("Saved {id}'s profile ({}). Its workspace: {}", file.display(), super::profiles::workspace(dir, &id).display())
+            format!(
+                "Saved {id}'s profile ({}). Its workspace: {}",
+                file.display(),
+                super::profiles::workspace(dir, &id).display()
+            )
         }
         _ => return Ok(None),
     }))

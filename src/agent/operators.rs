@@ -43,7 +43,9 @@ pub struct Operator {
     pub workflow: String,
 }
 
-fn quick() -> String { "quick".into() }
+fn quick() -> String {
+    "quick".into()
+}
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Operators {
@@ -51,11 +53,29 @@ pub struct Operators {
     pub operators: Vec<Operator>,
 }
 
-pub fn path(dir: &Path) -> PathBuf { dir.join("operators.json") }
+pub fn path(dir: &Path) -> PathBuf {
+    dir.join("operators.json")
+}
 
-fn op(id: &str, name: &str, description: &str, schedule: &str, speak: bool, workflow: &str, protocol: &str) -> Operator {
-    Operator { id: id.into(), name: name.into(), description: description.into(), enabled: false, schedule: schedule.into(),
-        protocol: protocol.trim().into(), speak, workflow: workflow.into() }
+fn op(
+    id: &str,
+    name: &str,
+    description: &str,
+    schedule: &str,
+    speak: bool,
+    workflow: &str,
+    protocol: &str,
+) -> Operator {
+    Operator {
+        id: id.into(),
+        name: name.into(),
+        description: description.into(),
+        enabled: false,
+        schedule: schedule.into(),
+        protocol: protocol.trim().into(),
+        speak,
+        workflow: workflow.into(),
+    }
 }
 
 /// Built-in operators, all off until the user switches them on.
@@ -109,10 +129,13 @@ impl Operators {
     pub fn load(dir: &Path) -> Result<Self> {
         let f = path(dir);
         if !f.exists() {
-            return Ok(Self { operators: templates() });
+            return Ok(Self {
+                operators: templates(),
+            });
         }
         let t = std::fs::read_to_string(&f)?;
-        serde_json::from_str(t.trim_start_matches('\u{feff}')).with_context(|| format!("{} is not valid JSON", f.display()))
+        serde_json::from_str(t.trim_start_matches('\u{feff}'))
+            .with_context(|| format!("{} is not valid JSON", f.display()))
     }
 
     pub fn save(&self, dir: &Path) -> Result<()> {
@@ -132,19 +155,41 @@ impl Operators {
     pub fn upsert_in(&mut self, mut o: Operator, workflows_dir: &Path) -> Result<()> {
         o.id = o.id.trim().to_lowercase();
         if o.id.is_empty() {
-            o.id = o.name.trim().to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect::<String>().trim_matches('_').to_owned();
+            o.id = o
+                .name
+                .trim()
+                .to_lowercase()
+                .chars()
+                .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+                .collect::<String>()
+                .trim_matches('_')
+                .to_owned();
         }
-        if o.id.is_empty() || o.id.len() > 40 || !o.id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
+        if o.id.is_empty()
+            || o.id.len() > 40
+            || !o
+                .id
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+        {
             bail!("id: letters, digits, _ and - only");
         }
-        if o.name.trim().is_empty() { bail!("give the operator a name"); }
-        if o.protocol.trim().is_empty() { bail!("write the operator's protocol"); }
+        if o.name.trim().is_empty() {
+            bail!("give the operator a name");
+        }
+        if o.protocol.trim().is_empty() {
+            bail!("write the operator's protocol");
+        }
         Schedule::parse(&o.schedule)?;
         o.workflow = o.workflow.trim().to_owned();
         if o.workflow.is_empty() {
             o.workflow = "quick".into();
         } else if !super::workflow::exists(workflows_dir, &o.workflow) {
-            bail!("there is no workflow named {:?}; pick a built-in one or add {}.yaml", o.workflow, o.workflow);
+            bail!(
+                "there is no workflow named {:?}; pick a built-in one or add {}.yaml",
+                o.workflow,
+                o.workflow
+            );
         }
         match self.operators.iter_mut().find(|x| x.id == o.id) {
             Some(x) => *x = o,
@@ -165,11 +210,19 @@ impl Schedule {
     pub fn parse(s: &str) -> Result<Self> {
         let s = s.trim();
         if let Some(n) = s.strip_prefix("every") {
-            let secs: i64 = n.trim().trim_end_matches('s').parse().context("write e.g. \"every 600\" (seconds)")?;
-            if secs < 60 { bail!("run at most once a minute (every 60 or more)"); }
+            let secs: i64 = n
+                .trim()
+                .trim_end_matches('s')
+                .parse()
+                .context("write e.g. \"every 600\" (seconds)")?;
+            if secs < 60 {
+                bail!("run at most once a minute (every 60 or more)");
+            }
             return Ok(Schedule::Every(secs));
         }
-        super::ghost_claw::CronSpec::parse(s).map(Schedule::Cron).map_err(|e| anyhow::anyhow!(e))
+        super::ghost_claw::CronSpec::parse(s)
+            .map(Schedule::Cron)
+            .map_err(|e| anyhow::anyhow!(e))
     }
 
     /// Next run after `after_ms` (local time for cron), within a year.
@@ -177,11 +230,13 @@ impl Schedule {
         match self {
             Schedule::Every(secs) => Some(after_ms + secs * 1000),
             Schedule::Cron(spec) => {
-                use chrono::{Local, TimeZone, Timelike, Duration};
+                use chrono::{Duration, Local, TimeZone, Timelike};
                 let start = Local.timestamp_millis_opt(after_ms).single()?;
                 let mut t = start.with_second(0)?.with_nanosecond(0)? + Duration::minutes(1);
                 for _ in 0..(366 * 24 * 60) {
-                    if spec.matches(&t) { return Some(t.timestamp_millis()); }
+                    if spec.matches(&t) {
+                        return Some(t.timestamp_millis());
+                    }
                     t += Duration::minutes(1);
                 }
                 None
@@ -205,20 +260,38 @@ pub fn ensure_tables(db: &Db) -> Result<()> {
 }
 
 fn state_of(db: &Db, id: &str) -> (String, i64, i64) {
-    db.with(|c| Ok(c.query_row("SELECT state, last_run, runs FROM ghost_operator_state WHERE op_id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?))
-        .unwrap_or((String::new(), 0, 0))
+    db.with(|c| {
+        Ok(c.query_row(
+            "SELECT state, last_run, runs FROM ghost_operator_state WHERE op_id = ?1",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?)
+    })
+    .unwrap_or((String::new(), 0, 0))
 }
 
 /// Mark a run as started (so a slow run is never started twice).
 fn mark_started(db: &Db, id: &str, now: i64) -> Result<()> {
     db.with(|c| {
-        c.execute("INSERT INTO ghost_operator_state (op_id, state, last_run, runs) VALUES (?1, '', ?2, 0)
-                   ON CONFLICT(op_id) DO UPDATE SET last_run = ?2", rusqlite::params![id, now])?;
+        c.execute(
+            "INSERT INTO ghost_operator_state (op_id, state, last_run, runs) VALUES (?1, '', ?2, 0)
+                   ON CONFLICT(op_id) DO UPDATE SET last_run = ?2",
+            rusqlite::params![id, now],
+        )?;
         Ok(())
     })
 }
 
-fn finish(db: &Db, id: &str, ts: i64, ms: u64, ok: bool, quiet: bool, output: &str, new_state: Option<&str>) -> Result<()> {
+fn finish(
+    db: &Db,
+    id: &str,
+    ts: i64,
+    ms: u64,
+    ok: bool,
+    quiet: bool,
+    output: &str,
+    new_state: Option<&str>,
+) -> Result<()> {
     db.with(|c| {
         c.execute("INSERT INTO ghost_operator_runs (op_id, ts, ms, ok, quiet, output) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             rusqlite::params![id, ts, ms as i64, ok as i64, quiet as i64, output.chars().take(8_000).collect::<String>()])?;
@@ -232,27 +305,46 @@ fn finish(db: &Db, id: &str, ts: i64, ms: u64, ok: bool, quiet: bool, output: &s
 }
 
 pub fn reset_state(db: &Db, id: &str) -> Result<()> {
-    db.with(|c| { c.execute("UPDATE ghost_operator_state SET state = '' WHERE op_id = ?1", [id])?; Ok(()) })
+    db.with(|c| {
+        c.execute(
+            "UPDATE ghost_operator_state SET state = '' WHERE op_id = ?1",
+            [id],
+        )?;
+        Ok(())
+    })
 }
 
 /// Split the answer into what to show and the new state.
 pub fn split_state(answer: &str) -> (String, Option<String>) {
-    let (Some(a), Some(b)) = (answer.rfind("<state>"), answer.rfind("</state>")) else { return (answer.trim().to_owned(), None) };
-    if b < a { return (answer.trim().to_owned(), None); }
+    let (Some(a), Some(b)) = (answer.rfind("<state>"), answer.rfind("</state>")) else {
+        return (answer.trim().to_owned(), None);
+    };
+    if b < a {
+        return (answer.trim().to_owned(), None);
+    }
     let state = answer[a + 7..b].trim().to_owned();
-    let shown = format!("{}{}", &answer[..a], &answer[b + 8..]).trim().to_owned();
+    let shown = format!("{}{}", &answer[..a], &answer[b + 8..])
+        .trim()
+        .to_owned();
     (shown, Some(state))
 }
 
 /// "QUIET", however a model wraps it: "QUIET — all normal.", "Nothing new found.\n\nQUIET",
 /// and "QUIT", which small models write for it.
 pub fn is_quiet(shown: &str) -> bool {
-    let bare = |s: &str| s.trim().trim_matches(|c: char| matches!(c, '.' | '*' | '`' | '"' | '!' | ' ')).to_owned();
-    let word = |s: &str| matches!(bare(s).as_str(), "QUIET" | "QUIT") || bare(s).eq_ignore_ascii_case("quiet");
+    let bare = |s: &str| {
+        s.trim()
+            .trim_matches(|c: char| matches!(c, '.' | '*' | '`' | '"' | '!' | ' '))
+            .to_owned()
+    };
+    let word = |s: &str| {
+        matches!(bare(s).as_str(), "QUIET" | "QUIT") || bare(s).eq_ignore_ascii_case("quiet")
+    };
     let t = shown.trim().trim_start_matches(['*', '`', '"']);
     let leads = ["QUIET", "QUIT"].iter().any(|w| {
         t.strip_prefix(w).is_some_and(|rest| {
-            rest.trim_start_matches(['*', '`', '"', ' ']).starts_with(['—', '–', '-', ':', '.', ',', '\n'])
+            rest.trim_start_matches(['*', '`', '"', ' '])
+                .starts_with(['—', '–', '-', ':', '.', ',', '\n'])
         })
     });
     word(shown) || leads || shown.trim().lines().last().is_some_and(word)
@@ -272,7 +364,10 @@ fn decide_without_model(o: &Operator) -> Option<String> {
         $low = @(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' | Where-Object { $_.Size -gt 0 -and 100 * $_.FreeSpace / $_.Size -lt 10 } | ForEach-Object { $_.DeviceID }) -join ','; \
         $top = (Get-Process | Measure-Object -Property WorkingSet64 -Maximum).Maximum / 1KB; \
         Write-Output ('{0:0}|{1:0}|{2}|{3:0}' -f $cpu, $mem, $low, (100 * $top / $os.TotalVisibleMemorySize))";
-    let out = super::tools::hidden_command("powershell").args(["-NoProfile", "-NonInteractive", "-Command", script]).output().ok()?;
+    let out = super::tools::hidden_command("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-Command", script])
+        .output()
+        .ok()?;
     healthy(&String::from_utf8_lossy(&out.stdout))
 }
 
@@ -280,7 +375,9 @@ fn decide_without_model(o: &Operator) -> Option<String> {
 /// bounds or could not be read.
 fn healthy(line: &str) -> Option<String> {
     let parts: Vec<&str> = line.trim().split('|').collect();
-    let [cpu, mem, low, top] = parts.as_slice() else { return None };
+    let [cpu, mem, low, top] = parts.as_slice() else {
+        return None;
+    };
     let n = |s: &str| s.trim().parse::<f64>().ok();
     let (cpu, mem, top) = (n(cpu)?, n(mem)?, n(top)?);
     (cpu <= 90.0 && mem <= 90.0 && low.trim().is_empty() && top <= 40.0)
@@ -300,9 +397,15 @@ fn request_for(o: &Operator, state: &str) -> String {
 struct QuietSink(Arc<dyn Sink>);
 impl Sink for QuietSink {
     fn line(&self, _line: &str) {}
-    fn notify(&self, title: &str, body: &str) { self.0.notify(title, body); }
-    fn artifact(&self, a: &Value) { self.0.artifact(a); }
-    fn takeover(&self, s: &Value) { self.0.takeover(s); }
+    fn notify(&self, title: &str, body: &str) {
+        self.0.notify(title, body);
+    }
+    fn artifact(&self, a: &Value) {
+        self.0.artifact(a);
+    }
+    fn takeover(&self, s: &Value) {
+        self.0.takeover(s);
+    }
 }
 
 /// Longest a routine may run before it is stopped.
@@ -319,7 +422,11 @@ pub async fn run_now(shared: Arc<Shared>, sink: Arc<dyn Sink>, o: Operator) -> R
         bail!("{} is already running", o.name);
     }
     struct Done(String);
-    impl Drop for Done { fn drop(&mut self) { running().lock().unwrap().remove(&self.0); } }
+    impl Drop for Done {
+        fn drop(&mut self) {
+            running().lock().unwrap().remove(&self.0);
+        }
+    }
     let _done = Done(o.id.clone());
 
     let now = super::text::unix_ms();
@@ -329,64 +436,128 @@ pub async fn run_now(shared: Arc<Shared>, sink: Arc<dyn Sink>, o: Operator) -> R
     let started = Instant::now();
     let checked = {
         let o = o.clone();
-        tokio::task::spawn_blocking(move || decide_without_model(&o)).await.unwrap_or_default()
+        tokio::task::spawn_blocking(move || decide_without_model(&o))
+            .await
+            .unwrap_or_default()
     };
     if let Some(facts) = checked {
-        finish(&shared.db, &o.id, now, started.elapsed().as_millis() as u64, true, true, "QUIET", Some(&facts))?;
+        finish(
+            &shared.db,
+            &o.id,
+            now,
+            started.elapsed().as_millis() as u64,
+            true,
+            true,
+            "QUIET",
+            Some(&facts),
+        )?;
         return Ok("QUIET".into());
     }
     // Owned by the run registry: stop/shutdown reach it, and it cannot run past its time limit.
-    let run = super::runs::start(Some(&shared), super::runs::Start {
-        kind: "operator", title: &o.name, parent: None, parent_token: None,
-        deadline: Some(std::time::Duration::from_secs(OPERATOR_LIMIT_SECS)),
-    });
+    let run = super::runs::start(
+        Some(&shared),
+        super::runs::Start {
+            kind: "operator",
+            title: &o.name,
+            parent: None,
+            parent_token: None,
+            deadline: Some(std::time::Duration::from_secs(OPERATOR_LIMIT_SECS)),
+        },
+    );
     let token = run.token.clone();
-    let result = run.bounded(async {
-        let provider = shared.provider(&cfg)?;
-        let opts = super::TurnOptions { background: true, workflow: Some(o.workflow.clone()), ..super::TurnOptions::default() };
-        let quiet_sink: Arc<dyn Sink> = Arc::new(QuietSink(sink.clone()));
-        super::run_turn(shared.clone(), provider, quiet_sink, cfg.clone(), &request_for(&o, &state), opts, token).await
-    }).await;
+    let result = run
+        .bounded(async {
+            let provider = shared.provider(&cfg)?;
+            let opts = super::TurnOptions {
+                background: true,
+                workflow: Some(o.workflow.clone()),
+                ..super::TurnOptions::default()
+            };
+            let quiet_sink: Arc<dyn Sink> = Arc::new(QuietSink(sink.clone()));
+            super::run_turn(
+                shared.clone(),
+                provider,
+                quiet_sink,
+                cfg.clone(),
+                &request_for(&o, &state),
+                opts,
+                token,
+            )
+            .await
+        })
+        .await;
     run.finish_with(&result);
     let ms = started.elapsed().as_millis() as u64;
     match result {
         Ok(answer) => {
             let (shown, new_state) = split_state(&answer);
             let quiet = is_quiet(&shown);
-            finish(&shared.db, &o.id, now, ms, true, quiet, &shown, new_state.as_deref())?;
+            finish(
+                &shared.db,
+                &o.id,
+                now,
+                ms,
+                true,
+                quiet,
+                &shown,
+                new_state.as_deref(),
+            )?;
             if !quiet {
-                super::outbox::say(&shared.db, sink.as_ref(), "routine", &o.name, &super::text::preview(&shown, 220));
-                if o.speak { sink.speak(&shown); }
+                super::outbox::say(
+                    &shared.db,
+                    sink.as_ref(),
+                    "routine",
+                    &o.name,
+                    &super::text::preview(&shown, 220),
+                );
+                if o.speak {
+                    sink.speak(&shown);
+                }
             }
             Ok(shown)
         }
         Err(e) => {
             let msg = format!("{e:#}");
             finish(&shared.db, &o.id, now, ms, false, false, &msg, None)?;
-            super::outbox::say(&shared.db, sink.as_ref(), "routine", &format!("{} failed", o.name), &super::text::preview(&msg, 200));
+            super::outbox::say(
+                &shared.db,
+                sink.as_ref(),
+                "routine",
+                &format!("{} failed", o.name),
+                &super::text::preview(&msg, 200),
+            );
             Err(e)
         }
     }
 }
 
 /// Start every enabled operator whose time has come (called by the background runner).
-pub fn has_running() -> bool { !running().lock().unwrap().is_empty() }
+pub fn has_running() -> bool {
+    !running().lock().unwrap().is_empty()
+}
 
 pub fn start_due(shared: &Arc<Shared>, sink: &Arc<dyn Sink>) {
-    let Ok(list) = Operators::load(&shared.dir) else { return };
+    let Ok(list) = Operators::load(&shared.dir) else {
+        return;
+    };
     let now = super::text::unix_ms();
     for o in list.operators.into_iter().filter(|o| o.enabled) {
-        let Ok(sched) = Schedule::parse(&o.schedule) else { continue };
+        let Ok(sched) = Schedule::parse(&o.schedule) else {
+            continue;
+        };
         let (_, last_run, _) = state_of(&shared.db, &o.id);
         // First sighting: start counting from now instead of firing at once.
         if last_run == 0 {
             let _ = mark_started(&shared.db, &o.id, now);
             continue;
         }
-        let Some(next) = sched.next_after(last_run).filter(|next| *next <= now) else { continue };
+        let Some(next) = sched.next_after(last_run).filter(|next| *next <= now) else {
+            continue;
+        };
         // What the user is waiting for comes first; a routine can wait half an hour for it.
         use std::sync::atomic::Ordering::SeqCst;
-        let busy = shared.active_bg_tasks.load(SeqCst) > 0 || shared.foreground_runs.load(SeqCst) > 0;
+        let busy =
+            shared.active_bg_tasks.load(SeqCst) > 0 || shared.foreground_runs.load(SeqCst) > 0;
         if busy && now - next < 30 * 60 * 1000 {
             continue;
         }
@@ -451,16 +622,32 @@ mod tests {
         assert_eq!(st.as_deref(), Some("{\"seen\":[1]}"));
         assert_eq!(split_state("no state").1, None);
         assert!(is_quiet("QUIET") && is_quiet(" quiet. ") && !is_quiet("Quiet hours start soon"));
-        for said in ["QUIT", "QUIET — System health is normal. CPU 12%", "QUIT — no, QUIET.", "**QUIET**", "No lasting facts found today.\n\nQUIET"] {
+        for said in [
+            "QUIT",
+            "QUIET — System health is normal. CPU 12%",
+            "QUIT — no, QUIET.",
+            "**QUIET**",
+            "No lasting facts found today.\n\nQUIET",
+        ] {
             assert!(is_quiet(said), "{said}");
         }
-        assert!(!is_quiet("QUITE a lot happened") && !is_quiet("Memory is at 95%. Close some programs."));
+        assert!(
+            !is_quiet("QUITE a lot happened")
+                && !is_quiet("Memory is at 95%. Close some programs.")
+        );
     }
 
     #[test]
     fn health_is_decided_by_numbers() {
         assert!(healthy("12|44|| 8\r\n").unwrap().contains("memory 44%"));
-        for bad in ["95|44||8", "12|93||8", "12|44|C:|8", "12|44||55", "", "x|y||z"] {
+        for bad in [
+            "95|44||8",
+            "12|93||8",
+            "12|44|C:|8",
+            "12|44||55",
+            "",
+            "x|y||z",
+        ] {
             assert!(healthy(bad).is_none(), "{bad}");
         }
     }
@@ -471,25 +658,69 @@ mod tests {
         let mut ops = Operators::load(&dir).unwrap();
         assert_eq!(ops.operators.len(), templates().len());
         let wf_dir = dir.join("workflows");
-        let price = |workflow: &str| Operator { id: "".into(), name: "Price watch".into(), description: String::new(), enabled: true,
-            schedule: "every 3600".into(), protocol: "Check the price.".into(), speak: false, workflow: workflow.into() };
-        assert!(ops.upsert_in(price("nope"), &wf_dir).is_err(), "unknown workflow is refused, not silently replaced");
+        let price = |workflow: &str| Operator {
+            id: "".into(),
+            name: "Price watch".into(),
+            description: String::new(),
+            enabled: true,
+            schedule: "every 3600".into(),
+            protocol: "Check the price.".into(),
+            speak: false,
+            workflow: workflow.into(),
+        };
+        assert!(
+            ops.upsert_in(price("nope"), &wf_dir).is_err(),
+            "unknown workflow is refused, not silently replaced"
+        );
         assert!(ops.upsert_in(price("vote"), &wf_dir).is_ok());
-        assert!(ops.upsert_in(Operator { id: "x".into(), name: "X".into(), description: String::new(), enabled: true,
-            schedule: "every 5".into(), protocol: "p".into(), speak: false, workflow: "quick".into() }, &wf_dir).is_err());
+        assert!(ops
+            .upsert_in(
+                Operator {
+                    id: "x".into(),
+                    name: "X".into(),
+                    description: String::new(),
+                    enabled: true,
+                    schedule: "every 5".into(),
+                    protocol: "p".into(),
+                    speak: false,
+                    workflow: "quick".into()
+                },
+                &wf_dir
+            )
+            .is_err());
         ops.save(&dir).unwrap();
         let back = Operators::load(&dir).unwrap();
-        let pw = back.operators.iter().find(|o| o.id == "price_watch").unwrap();
+        let pw = back
+            .operators
+            .iter()
+            .find(|o| o.id == "price_watch")
+            .unwrap();
         assert_eq!(pw.workflow, "vote", "vote survives save and reload");
         for wf in ["reflexion", "deep_research", "quick"] {
             assert!(super::super::workflow::exists(&wf_dir, wf), "{wf}");
         }
         let db = Db::in_memory().unwrap();
         mark_started(&db, "price_watch", 5).unwrap();
-        finish(&db, "price_watch", 5, 10, true, false, "Price is 99", Some("last=99")).unwrap();
+        finish(
+            &db,
+            "price_watch",
+            5,
+            10,
+            true,
+            false,
+            "Price is 99",
+            Some("last=99"),
+        )
+        .unwrap();
         assert_eq!(state_of(&db, "price_watch"), ("last=99".into(), 5, 1));
         let s = status_json(&dir, &db);
-        let row = s["operators"].as_array().unwrap().iter().find(|o| o["operator"]["id"] == "price_watch").unwrap().clone();
+        let row = s["operators"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|o| o["operator"]["id"] == "price_watch")
+            .unwrap()
+            .clone();
         assert_eq!(row["history"][0]["output"], "Price is 99");
         let _ = std::fs::remove_dir_all(&dir);
     }

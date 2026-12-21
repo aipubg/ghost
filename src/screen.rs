@@ -24,7 +24,10 @@ pub fn capture_screen() -> Result<PathBuf> {
 /// Capture a specific region [x, y, w, h] in logical pixels.
 pub fn capture_region(region: Option<[i32; 4]>) -> Result<PathBuf> {
     let (w, h, pixels) = capture_rgba(region)?;
-    let out_path = std::env::temp_dir().join(format!("ghost_screen_{}.png", uuid::Uuid::new_v4().simple()));
+    let out_path = std::env::temp_dir().join(format!(
+        "ghost_screen_{}.png",
+        uuid::Uuid::new_v4().simple()
+    ));
     encode_png(&pixels, w, h, &out_path)?;
     Ok(out_path)
 }
@@ -76,13 +79,17 @@ unsafe fn capture_rgba_unsafe(region: Option<[i32; 4]>) -> Result<(u32, u32, Vec
         bail!("CreateCompatibleBitmap failed");
     }
 
-    let _bitmap = scopeguard::guard(bmp, |bitmap| unsafe { DeleteObject(bitmap); });
+    let _bitmap = scopeguard::guard(bmp, |bitmap| unsafe {
+        DeleteObject(bitmap);
+    });
     {
         let old = SelectObject(mem_dc, bmp);
         if old.is_invalid() {
             bail!("SelectObject failed for capture bitmap");
         }
-        let _selection = scopeguard::guard(old, |previous| unsafe { SelectObject(mem_dc, previous); });
+        let _selection = scopeguard::guard(old, |previous| unsafe {
+            SelectObject(mem_dc, previous);
+        });
         BitBlt(mem_dc, 0, 0, w, h, screen_dc, x, y, SRCCOPY)?;
     }
 
@@ -161,7 +168,12 @@ pub fn capture_live_frame_rgb(max_width: u32) -> Result<(u32, u32, Vec<u8>, [i32
     for px in small.chunks_exact(4) {
         rgb.extend_from_slice(&px[..3]);
     }
-    let mut canvas = grid::Canvas { px: &mut rgb, w: dst_w, h: dst_h, bpp: 3 };
+    let mut canvas = grid::Canvas {
+        px: &mut rgb,
+        w: dst_w,
+        h: dst_h,
+        bpp: 3,
+    };
     grid::draw_pointer(
         &mut canvas,
         (cx - vx) as i64 * dst_w as i64 / vw.max(1) as i64,

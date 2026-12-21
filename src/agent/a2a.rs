@@ -113,7 +113,10 @@ fn parts_text(parts: &Value) -> String {
         .into_iter()
         .flatten()
         .filter_map(|pt| {
-            let kind = pt["kind"].as_str().or_else(|| pt["type"].as_str()).unwrap_or("");
+            let kind = pt["kind"]
+                .as_str()
+                .or_else(|| pt["type"].as_str())
+                .unwrap_or("");
             match kind {
                 "text" => pt["text"].as_str().map(str::to_owned),
                 "data" => serde_json::to_string_pretty(&pt["data"]).ok(),
@@ -139,10 +142,18 @@ fn message_send(
     let msg = &p["message"];
     let text = parts_text(&msg["parts"]);
     if text.trim().is_empty() {
-        return Err((-32602, "the message needs at least one text or data part".into()));
+        return Err((
+            -32602,
+            "the message needs at least one text or data part".into(),
+        ));
     }
     let meta = &msg["metadata"];
-    let hops = hops.max(meta["ghost_hops"].as_u64().unwrap_or(0).min(u32::MAX as u64) as u32);
+    let hops = hops.max(
+        meta["ghost_hops"]
+            .as_u64()
+            .unwrap_or(0)
+            .min(u32::MAX as u64) as u32,
+    );
     let origin = if origin.is_empty() {
         meta["ghost_instance"].as_str().unwrap_or("")
     } else {
@@ -233,7 +244,11 @@ fn task_json(db: &Db, event_id: &str) -> Option<Value> {
         (_, Some("failed" | "interrupted" | "blocked")) => "failed",
         _ => "unknown",
     };
-    let context_id = if r.context_id.is_empty() { event_id.to_owned() } else { r.context_id.clone() };
+    let context_id = if r.context_id.is_empty() {
+        event_id.to_owned()
+    } else {
+        r.context_id.clone()
+    };
     let mut task = json!({
         "kind": "task",
         "id": event_id,
@@ -332,7 +347,9 @@ async fn connect(dir: &Path, peer: &str, hops: u32) -> Result<PeerConn> {
         .iter()
         .find(|x| x.enabled && x.name.eq_ignore_ascii_case(peer.trim()))
         .with_context(|| {
-            format!("no enabled A2A peer named {peer:?}; the user adds peers on Ghost's Triggers page")
+            format!(
+                "no enabled A2A peer named {peer:?}; the user adds peers on Ghost's Triggers page"
+            )
         })?
         .clone();
     let next = hops + 1;
@@ -350,11 +367,21 @@ async fn connect(dir: &Path, peer: &str, hops: u32) -> Result<PeerConn> {
         .timeout(Duration::from_secs(30))
         .build()?;
     let endpoint = resolve_endpoint(&client, &p.url, token.as_deref()).await?;
-    Ok(PeerConn { name: p.name, endpoint, token, hops: next, client })
+    Ok(PeerConn {
+        name: p.name,
+        endpoint,
+        token,
+        hops: next,
+        client,
+    })
 }
 
 /// Find the JSON-RPC endpoint from the peer's agent card (same host only).
-async fn resolve_endpoint(client: &reqwest::Client, url: &str, token: Option<&str>) -> Result<String> {
+async fn resolve_endpoint(
+    client: &reqwest::Client,
+    url: &str,
+    token: Option<&str>,
+) -> Result<String> {
     let base = reqwest::Url::parse(url.trim()).context("the peer URL is not valid")?;
     let candidates: Vec<reqwest::Url> = if base.path().ends_with(".json") {
         vec![base.clone()]
@@ -374,7 +401,9 @@ async fn resolve_endpoint(client: &reqwest::Client, url: &str, token: Option<&st
         if !resp.status().is_success() {
             continue;
         }
-        let Ok(card) = resp.json::<Value>().await else { continue };
+        let Ok(card) = resp.json::<Value>().await else {
+            continue;
+        };
         if let Some(u) = card["url"].as_str() {
             let cu = reqwest::Url::parse(u).context("the agent card has a bad url")?;
             if cu.host_str() != base.host_str() {
@@ -444,7 +473,13 @@ fn describe(name: &str, task: &Value) -> Option<Result<String>> {
 }
 
 /// Send `text` to a configured peer and wait up to `wait_secs` for the answer.
-pub async fn call_peer(dir: &Path, peer: &str, text: &str, hops: u32, wait_secs: u64) -> Result<String> {
+pub async fn call_peer(
+    dir: &Path,
+    peer: &str,
+    text: &str,
+    hops: u32,
+    wait_secs: u64,
+) -> Result<String> {
     let conn = connect(dir, peer, hops).await?;
     let first = rpc(
         &conn,
@@ -533,7 +568,14 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("ghost-a2a-{}", uuid::Uuid::new_v4()));
         let bad = handle_rpc(&dir, &db, "t", 0, "", b"{not json");
         assert_eq!(bad["error"]["code"], -32700);
-        let unknown = handle_rpc(&dir, &db, "t", 0, "", br#"{"jsonrpc":"2.0","id":1,"method":"nope"}"#);
+        let unknown = handle_rpc(
+            &dir,
+            &db,
+            "t",
+            0,
+            "",
+            br#"{"jsonrpc":"2.0","id":1,"method":"nope"}"#,
+        );
         assert_eq!(unknown["error"]["code"], -32601);
         let send = handle_rpc(
             &dir,
@@ -546,9 +588,27 @@ mod tests {
         assert_eq!(send["result"]["kind"], "task");
         assert_eq!(send["result"]["status"]["state"], "submitted");
         let id = send["result"]["id"].as_str().unwrap().to_owned();
-        let got = handle_rpc(&dir, &db, "t", 0, "", json!({"jsonrpc":"2.0","id":3,"method":"tasks/get","params":{"id": id}}).to_string().as_bytes());
+        let got = handle_rpc(
+            &dir,
+            &db,
+            "t",
+            0,
+            "",
+            json!({"jsonrpc":"2.0","id":3,"method":"tasks/get","params":{"id": id}})
+                .to_string()
+                .as_bytes(),
+        );
         assert_eq!(got["result"]["id"], id);
-        let cancel = handle_rpc(&dir, &db, "t", 0, "", json!({"jsonrpc":"2.0","id":4,"method":"tasks/cancel","params":{"id": id}}).to_string().as_bytes());
+        let cancel = handle_rpc(
+            &dir,
+            &db,
+            "t",
+            0,
+            "",
+            json!({"jsonrpc":"2.0","id":4,"method":"tasks/cancel","params":{"id": id}})
+                .to_string()
+                .as_bytes(),
+        );
         assert_eq!(cancel["result"]["status"]["state"], "canceled");
     }
 }

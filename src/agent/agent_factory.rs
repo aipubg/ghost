@@ -96,7 +96,10 @@ impl AgentFactory {
     }
 
     pub fn avoid_models_for(&self, job_id: &str) -> Vec<String> {
-        self.job_avoid_models.get(job_id).cloned().unwrap_or_default()
+        self.job_avoid_models
+            .get(job_id)
+            .cloned()
+            .unwrap_or_default()
     }
 
     /// Spawn a new specialized agent or reuse an idle verified compatible worker
@@ -183,7 +186,10 @@ impl AgentFactory {
         let agent_id = format!("{suffix}_{run_short}");
         let workspace = super::profiles::workspace(root_dir, &agent_id);
         let expected_output = if job.expected_output.trim().is_empty() {
-            format!("Verified completion of: {}", super::text::preview(&job.task, 160))
+            format!(
+                "Verified completion of: {}",
+                super::text::preview(&job.task, 160)
+            )
         } else {
             job.expected_output.clone()
         };
@@ -273,7 +279,14 @@ impl AgentFactory {
 
     /// The worker finished but its result could not be judged yet (verifier unreachable):
     /// free it without counting a pass or a rejection, and without avoiding its model.
-    pub fn release_unjudged(&mut self, agent_id: &str, model: &str, latency_ms: u64, tokens_in: u64, tokens_out: u64) {
+    pub fn release_unjudged(
+        &mut self,
+        agent_id: &str,
+        model: &str,
+        latency_ms: u64,
+        tokens_in: u64,
+        tokens_out: u64,
+    ) {
         self.active_ids.remove(agent_id);
         if let Some(a) = self.agents.get_mut(agent_id) {
             if !model.trim().is_empty() {
@@ -332,14 +345,29 @@ mod tests {
         let d1 = f.allocate_worker(&dir, &j, true);
         assert!(!d1.reused);
         f.mark_active(&d1.agent_id, "prov:bad-model (score 1.0)");
-        f.finish_agent(&d1.agent_id, "prov:bad-model", false, 500, 100, 50, "wrong output");
-        assert!(f.avoid_models_for("j1").iter().any(|m| m == "prov:bad-model"));
+        f.finish_agent(
+            &d1.agent_id,
+            "prov:bad-model",
+            false,
+            500,
+            100,
+            50,
+            "wrong output",
+        );
+        assert!(f
+            .avoid_models_for("j1")
+            .iter()
+            .any(|m| m == "prov:bad-model"));
         let d2 = f.allocate_worker(&dir, &j, true);
         assert!(!d2.reused);
         assert_ne!(d2.agent_id, d1.agent_id);
         assert_eq!(d2.replaced_previous.as_deref(), Some(d1.agent_id.as_str()));
         assert_eq!(
-            f.snapshot().iter().find(|a| a.agent_id == d1.agent_id).unwrap().state,
+            f.snapshot()
+                .iter()
+                .find(|a| a.agent_id == d1.agent_id)
+                .unwrap()
+                .state,
             AgentLifecycleState::Replaced
         );
     }

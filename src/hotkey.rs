@@ -188,7 +188,13 @@ fn handle(vk: u32, is_down: bool, mods: u32) -> bool {
 /// The key of one of Ghost's own combinations (talk, dictate, the floating window): it must
 /// reach Ghost even while Ghost holds the user's keyboard, so the user can still ask it.
 pub fn is_ghost_key(vk: u32) -> bool {
-    STATE.get().is_some_and(|s| s.lock().unwrap_or_else(|p| p.into_inner()).combos.iter().any(|c| c.vk == vk))
+    STATE.get().is_some_and(|s| {
+        s.lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .combos
+            .iter()
+            .any(|c| c.vk == vk)
+    })
 }
 
 fn id_of(a: Action) -> u32 {

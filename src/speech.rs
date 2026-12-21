@@ -82,7 +82,8 @@ fn models(http: &reqwest::blocking::Client, key: &str) -> Vec<String> {
     })();
     match fetched {
         Ok(list) if !list.is_empty() => {
-            *MODELS.lock().unwrap_or_else(|p| p.into_inner()) = Some((Instant::now(), list.clone()));
+            *MODELS.lock().unwrap_or_else(|p| p.into_inner()) =
+                Some((Instant::now(), list.clone()));
             list
         }
         Ok(_) => Vec::new(),
@@ -107,7 +108,11 @@ fn writing_model(list: &[String]) -> Option<String> {
     let own_line = |m: &String| m.starts_with("gemini-transcribe-");
     list.iter()
         .filter(|m| m.contains("transcribe") && !m.contains("live"))
-        .max_by(|a, b| own_line(a).cmp(&own_line(b)).then(version(a).total_cmp(&version(b))))
+        .max_by(|a, b| {
+            own_line(a)
+                .cmp(&own_line(b))
+                .then(version(a).total_cmp(&version(b)))
+        })
         .cloned()
 }
 
@@ -119,10 +124,23 @@ fn hearing_model(list: &[String]) -> String {
             return want.to_owned();
         }
     }
-    const NOT_FOR_TEXT: &[&str] = &["tts", "live", "image", "embedding", "audio", "thinking", "robotics", "computer"];
+    const NOT_FOR_TEXT: &[&str] = &[
+        "tts",
+        "live",
+        "image",
+        "embedding",
+        "audio",
+        "thinking",
+        "robotics",
+        "computer",
+    ];
     list.iter()
         .filter(|m| m.contains("flash") && !NOT_FOR_TEXT.iter().any(|x| m.contains(x)))
-        .max_by(|a, b| version(a).total_cmp(&version(b)).then(b.len().cmp(&a.len())))
+        .max_by(|a, b| {
+            version(a)
+                .total_cmp(&version(b))
+                .then(b.len().cmp(&a.len()))
+        })
         .cloned()
         .unwrap_or_else(|| "gemini-flash-latest".to_owned())
 }
@@ -231,7 +249,10 @@ pub fn transcribe(samples: &[f32], cfg: &Config, roman: bool) -> Result<Heard> {
     let gain = (0.7 / peak).clamp(1.0, 20.0);
     let boosted: Vec<f32>;
     let samples = if gain > 1.05 {
-        boosted = samples.iter().map(|s| (s * gain).clamp(-1.0, 1.0)).collect();
+        boosted = samples
+            .iter()
+            .map(|s| (s * gain).clamp(-1.0, 1.0))
+            .collect();
         &boosted[..]
     } else {
         samples
@@ -242,7 +263,11 @@ pub fn transcribe(samples: &[f32], cfg: &Config, roman: bool) -> Result<Heard> {
         let started = Instant::now();
         let wav = base64::engine::general_purpose::STANDARD.encode(audio::to_wav(clip));
         said.push(hear(&wav, &cfg.speech_language, roman)?);
-        tracing::info!("speech: heard {} s of audio in {} ms", clip.len() / 16_000, started.elapsed().as_millis());
+        tracing::info!(
+            "speech: heard {} s of audio in {} ms",
+            clip.len() / 16_000,
+            started.elapsed().as_millis()
+        );
     }
     Ok(words(said.join(" ")))
 }
@@ -250,14 +275,25 @@ pub fn transcribe(samples: &[f32], cfg: &Config, roman: bool) -> Result<Heard> {
 /// The words of one clip: from the model made for that, else (none there, or its own limit is
 /// used up) from a general one that hears.
 fn hear(wav_b64: &str, language: &str, roman: bool) -> Result<String> {
-    match generate(&client(45)?, writing_model, &writing_body(wav_b64, language)) {
+    match generate(
+        &client(45)?,
+        writing_model,
+        &writing_body(wav_b64, language),
+    ) {
         Ok(answer) => {
             let text = answer_text(&answer);
-            return Ok(if roman && in_hindi_letters(&text) { in_roman_letters(&text) } else { text });
+            return Ok(if roman && in_hindi_letters(&text) {
+                in_roman_letters(&text)
+            } else {
+                text
+            });
         }
         Err(e) => tracing::info!("speech: no word from a writing-down model ({e:#})"),
     }
-    let answer = ask_quick_model(&client(90)?, &hearing_body(wav_b64, &hearing_prompt(language, roman)))?;
+    let answer = ask_quick_model(
+        &client(90)?,
+        &hearing_body(wav_b64, &hearing_prompt(language, roman)),
+    )?;
     if answer["promptFeedback"]["blockReason"].is_string() {
         bail!("Gemini would not write down this recording.");
     }
@@ -271,16 +307,19 @@ fn writing_body(wav_b64: &str, language: &str) -> serde_json::Value {
         "contents": [{ "role": "user", "parts": [{ "inline_data": { "mime_type": "audio/wav", "data": wav_b64 } }] }],
     });
     let lang = language.trim();
-    let is_code = matches!(lang.split('-').next().map(str::len), Some(2 | 3)) && lang.chars().all(|c| c.is_ascii_alphabetic() || c == '-');
+    let is_code = matches!(lang.split('-').next().map(str::len), Some(2 | 3))
+        && lang.chars().all(|c| c.is_ascii_alphabetic() || c == '-');
     if is_code {
-        body["generationConfig"] = serde_json::json!({ "audioTranscriptionConfig": { "languageCodes": [lang] } });
+        body["generationConfig"] =
+            serde_json::json!({ "audioTranscriptionConfig": { "languageCodes": [lang] } });
     }
     body
 }
 
 /// Hindi (Devanagari) or Urdu (Arabic) letters.
 fn in_hindi_letters(text: &str) -> bool {
-    text.chars().any(|c| matches!(c, '\u{900}'..='\u{97f}' | '\u{600}'..='\u{6ff}'))
+    text.chars()
+        .any(|c| matches!(c, '\u{900}'..='\u{97f}' | '\u{600}'..='\u{6ff}'))
 }
 
 /// The same words the way Hinglish is typed. A writing-down model only knows each language's own
@@ -291,11 +330,17 @@ fn in_roman_letters(text: &str) -> String {
         "contents": [{ "role": "user", "parts": [{ "text": text }] }],
         "generationConfig": { "temperature": 0, "maxOutputTokens": 8192 },
     });
-    let roman = client(20).and_then(|http| ask_quick_model(&http, &body)).map(|v| answer_text(&v).trim().to_owned());
+    let roman = client(20)
+        .and_then(|http| ask_quick_model(&http, &body))
+        .map(|v| answer_text(&v).trim().to_owned());
     match roman {
         Ok(r) if same_words(text, &r) => r,
         Ok(r) => {
-            tracing::info!("speech: not the same words in Roman letters ({} for {} characters)", r.chars().count(), text.chars().count());
+            tracing::info!(
+                "speech: not the same words in Roman letters ({} for {} characters)",
+                r.chars().count(),
+                text.chars().count()
+            );
             text.to_owned()
         }
         Err(e) => {
@@ -307,7 +352,10 @@ fn in_roman_letters(text: &str) -> String {
 
 /// Whether `roman` can be `text` in other letters: about as many words, and none left in Hindi ones.
 fn same_words(text: &str, roman: &str) -> bool {
-    let (a, b) = (text.split_whitespace().count(), roman.split_whitespace().count());
+    let (a, b) = (
+        text.split_whitespace().count(),
+        roman.split_whitespace().count(),
+    );
     !in_hindi_letters(roman) && b > 0 && a.abs_diff(b) <= 2 + a / 5
 }
 
@@ -323,7 +371,10 @@ fn little_thinking(way: u8) -> Option<serde_json::Value> {
 
 /// Asks the quick model. One that does not know a way of asking for little thinking refuses with
 /// a 400 and is asked the next way; later requests begin with the one that worked.
-fn ask_quick_model(http: &reqwest::blocking::Client, body: &serde_json::Value) -> Result<serde_json::Value> {
+fn ask_quick_model(
+    http: &reqwest::blocking::Client,
+    body: &serde_json::Value,
+) -> Result<serde_json::Value> {
     let mut way = THINKING_WAY.load(Ordering::Relaxed);
     let mut body = body.clone();
     loop {
@@ -374,7 +425,9 @@ fn hearing_prompt(language: &str, roman: bool) -> String {
     if !lang.is_empty() && !lang.eq_ignore_ascii_case("auto") {
         p.push_str(&format!(" The speaker mostly uses this language: {lang}."));
     }
-    p.push_str(&format!(" If nobody speaks, or it is only noise or music, answer exactly {NOTHING_SAID}."));
+    p.push_str(&format!(
+        " If nobody speaks, or it is only noise or music, answer exactly {NOTHING_SAID}."
+    ));
     p
 }
 
@@ -392,7 +445,10 @@ fn answer_text(v: &serde_json::Value) -> String {
 fn words(t: String) -> Heard {
     let t = t.replace(NOTHING_SAID, " ");
     let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
-    let t = t.trim_matches(|c| c == '"' || c == '“' || c == '”').trim().to_owned();
+    let t = t
+        .trim_matches(|c| c == '"' || c == '“' || c == '”')
+        .trim()
+        .to_owned();
     if t.is_empty() {
         Heard::NoWords
     } else {
@@ -435,7 +491,12 @@ pub fn speak(text: &str, voice: &str, rate_wpm: u32) {
     let generation = GENERATION.load(Ordering::SeqCst);
     let mut guard = LINES.lock().unwrap_or_else(|p| p.into_inner());
     for piece in pieces(&clean_for_speech(text)) {
-        let mut line = Line { text: piece, voice: voice.to_owned(), rate: rate_wpm, generation };
+        let mut line = Line {
+            text: piece,
+            voice: voice.to_owned(),
+            rate: rate_wpm,
+            generation,
+        };
         if let Some(tx) = guard.as_ref() {
             match tx.send(line) {
                 Ok(()) => continue,
@@ -509,8 +570,15 @@ fn make_sound(line: &Line) -> Sound {
             Ok(wav) => return Sound::Gemini(wav),
             Err(e) => {
                 let msg = format!("{e:#}");
-                let rest = if msg.contains("limit") { 15 * 60 } else { 2 * 60 };
-                tracing::warn!("speech: Gemini voice unavailable, using the Windows voice for {} min ({msg})", rest / 60);
+                let rest = if msg.contains("limit") {
+                    15 * 60
+                } else {
+                    2 * 60
+                };
+                tracing::warn!(
+                    "speech: Gemini voice unavailable, using the Windows voice for {} min ({msg})",
+                    rest / 60
+                );
                 *GEMINI_REST.lock().unwrap_or_else(|p| p.into_inner()) =
                     Some(Instant::now() + Duration::from_secs(rest));
             }
@@ -521,7 +589,11 @@ fn make_sound(line: &Line) -> Sound {
 
 /// One line in a Gemini voice, as a WAV file in memory.
 fn gemini_speech(text: &str, voice: &str, rate_wpm: u32) -> Result<Vec<u8>> {
-    let voice = if VOICES.contains(&voice) { voice } else { "Aoede" };
+    let voice = if VOICES.contains(&voice) {
+        voice
+    } else {
+        "Aoede"
+    };
     // The pace as a reading direction; Gemini does not say the part before the colon.
     let said = match rate_wpm {
         0..=145 => format!("Say slowly and clearly: {text}"),
@@ -577,7 +649,8 @@ fn only_samples(sent: Vec<u8>, rate: u32) -> Result<(Vec<u8>, u32)> {
     let mut at = 12;
     while at + 8 <= sent.len() {
         let id = &sent[at..at + 4];
-        let size = u32::from_le_bytes([sent[at + 4], sent[at + 5], sent[at + 6], sent[at + 7]]) as usize;
+        let size =
+            u32::from_le_bytes([sent[at + 4], sent[at + 5], sent[at + 6], sent[at + 7]]) as usize;
         let body = at + 8;
         // A size that runs past the end (a stream's "unknown") means: to the end.
         let end = body.saturating_add(size).min(sent.len());
@@ -620,7 +693,10 @@ fn only_samples(sent: Vec<u8>, rate: u32) -> Result<(Vec<u8>, u32)> {
 /// cards drop the last few milliseconds of a short sound, cutting a word with a crack. So: whole
 /// samples only, a soft start and end, and a little silence after.
 fn smooth_edges(pcm: &[u8], rate: u32) -> Vec<u8> {
-    let mut s: Vec<i16> = pcm.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
+    let mut s: Vec<i16> = pcm
+        .chunks_exact(2)
+        .map(|b| i16::from_le_bytes([b[0], b[1]]))
+        .collect();
     let n = s.len();
     let fade_in = (rate as usize / 100).min(n / 2); // 10 ms
     let fade_out = (rate as usize * 3 / 100).min(n / 2); // 30 ms
@@ -723,11 +799,18 @@ fn clean_for_speech(text: &str) -> String {
             continue;
         }
         // The line under a table's head, or between two parts, is only drawn.
-        if in_code || line.chars().all(|c| matches!(c, '|' | '-' | ':' | '=' | '*' | '_' | ' ')) {
+        if in_code
+            || line
+                .chars()
+                .all(|c| matches!(c, '|' | '-' | ':' | '=' | '*' | '_' | ' '))
+        {
             continue;
         }
         let line = line.trim_start_matches(['#', '>', ' ']);
-        let line = ["- ", "* ", "+ "].iter().find_map(|mark| line.strip_prefix(mark)).unwrap_or(line);
+        let line = ["- ", "* ", "+ "]
+            .iter()
+            .find_map(|mark| line.strip_prefix(mark))
+            .unwrap_or(line);
         let line = named_links(line.trim_matches('|'));
         let mut said = String::new();
         for word in line.split_whitespace() {
@@ -736,11 +819,17 @@ fn clean_for_speech(text: &str) -> String {
                 said.push(',');
                 continue;
             }
-            let word = if word.starts_with("http://") || word.starts_with("https://") { "(link)" } else { word };
+            let word = if word.starts_with("http://") || word.starts_with("https://") {
+                "(link)"
+            } else {
+                word
+            };
             // Emoji and drawn signs are not said: the voice turns them into odd noises.
             let word: String = word
                 .chars()
-                .filter(|c| !matches!(c, '*' | '#' | '`' | '>' | '✓' | '✗' | '▸') && !is_picture(*c))
+                .filter(|c| {
+                    !matches!(c, '*' | '#' | '`' | '>' | '✓' | '✗' | '▸') && !is_picture(*c)
+                })
                 .collect();
             // "_this_" is a mark, "my_file" is two words.
             let word = word.trim_matches('_').replace('_', " ");
@@ -817,13 +906,21 @@ fn pieces(text: &str) -> Vec<String> {
                 .map(|(i, _)| i)
                 .last()
                 .unwrap_or(MAX);
-            let rest = cur.split_off(cur.char_indices().map(|(i, _)| i).find(|i| *i >= cut).unwrap_or(cur.len()));
+            let rest = cur.split_off(
+                cur.char_indices()
+                    .map(|(i, _)| i)
+                    .find(|i| *i >= cut)
+                    .unwrap_or(cur.len()),
+            );
             out.push(std::mem::take(&mut cur));
             cur = rest;
         }
     }
     out.push(cur);
-    out.into_iter().map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()).collect()
+    out.into_iter()
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+        .collect()
 }
 
 #[cfg(test)]
@@ -844,31 +941,78 @@ mod tests {
         assert_eq!(words("   \n\t  ".into()), Heard::NoWords);
         assert_eq!(words(NOTHING_SAID.into()), Heard::NoWords);
         assert_eq!(words(format!(" {NOTHING_SAID}\n")), Heard::NoWords);
-        assert_eq!(words("  hello   world \n  ghost  ".into()), Heard::Text("hello world ghost".into()));
-        assert_eq!(words("\"kal subah yaad dilana\"".into()), Heard::Text("kal subah yaad dilana".into()));
+        assert_eq!(
+            words("  hello   world \n  ghost  ".into()),
+            Heard::Text("hello world ghost".into())
+        );
+        assert_eq!(
+            words("\"kal subah yaad dilana\"".into()),
+            Heard::Text("kal subah yaad dilana".into())
+        );
     }
 
     #[test]
     fn models_are_picked_from_what_the_key_offers() {
         let list: Vec<String> = [
-            "gemini-2.5-flash", "gemini-2.5-flash-preview-tts", "gemini-2.5-pro-preview-tts",
-            "gemini-3-flash-preview", "gemini-flash-latest", "gemini-3.1-flash-live-preview", "text-embedding-004",
+            "gemini-2.5-flash",
+            "gemini-2.5-flash-preview-tts",
+            "gemini-2.5-pro-preview-tts",
+            "gemini-3-flash-preview",
+            "gemini-flash-latest",
+            "gemini-3.1-flash-live-preview",
+            "text-embedding-004",
         ]
         .iter()
         .map(|s| s.to_string())
         .collect();
         assert_eq!(hearing_model(&list), "gemini-flash-latest");
-        assert_eq!(hearing_model(&list[..4]), "gemini-3-flash-preview", "newest plain flash when no alias exists");
+        assert_eq!(
+            hearing_model(&list[..4]),
+            "gemini-3-flash-preview",
+            "newest plain flash when no alias exists"
+        );
         assert_eq!(hearing_model(&[]), "gemini-flash-latest");
-        assert_eq!(writing_model(&list), None, "a live model is no writing-down model");
-        let writers = ["gemini-3.5-transcribe", "gemini-transcribe-1", "gemini-transcribe-live-1", "gemini-9-transcribe-live"].map(str::to_owned);
-        assert_eq!(writing_model(&writers).as_deref(), Some("gemini-transcribe-1"));
-        assert_eq!(writing_model(&writers[..1]).as_deref(), Some("gemini-3.5-transcribe"));
-        assert_eq!(speaking_model(&list), "gemini-2.5-flash-preview-tts", "flash before pro at the same version");
-        let newer: Vec<String> = vec!["gemini-2.5-flash-preview-tts".into(), "gemini-3-flash-tts".into()];
+        assert_eq!(
+            writing_model(&list),
+            None,
+            "a live model is no writing-down model"
+        );
+        let writers = [
+            "gemini-3.5-transcribe",
+            "gemini-transcribe-1",
+            "gemini-transcribe-live-1",
+            "gemini-9-transcribe-live",
+        ]
+        .map(str::to_owned);
+        assert_eq!(
+            writing_model(&writers).as_deref(),
+            Some("gemini-transcribe-1")
+        );
+        assert_eq!(
+            writing_model(&writers[..1]).as_deref(),
+            Some("gemini-3.5-transcribe")
+        );
+        assert_eq!(
+            speaking_model(&list),
+            "gemini-2.5-flash-preview-tts",
+            "flash before pro at the same version"
+        );
+        let newer: Vec<String> = vec![
+            "gemini-2.5-flash-preview-tts".into(),
+            "gemini-3-flash-tts".into(),
+        ];
         assert_eq!(speaking_model(&newer), "gemini-3-flash-tts");
-        let now = ["gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts", "gemini-3.1-flash-tts-preview"].map(str::to_owned);
-        assert_eq!(speaking_model(&now), "gemini-3.8-flash-tts", "the full voice before the lite one");
+        let now = [
+            "gemini-3.8-flash-lite-tts",
+            "gemini-3.8-flash-tts",
+            "gemini-3.1-flash-tts-preview",
+        ]
+        .map(str::to_owned);
+        assert_eq!(
+            speaking_model(&now),
+            "gemini-3.8-flash-tts",
+            "the full voice before the lite one"
+        );
         assert_eq!(speaking_model(&[]), "gemini-3.8-flash-tts");
     }
 
@@ -876,25 +1020,51 @@ mod tests {
     fn refusals_are_explained() {
         use reqwest::StatusCode;
         assert!(refusal(StatusCode::TOO_MANY_REQUESTS, "").contains("limit"));
-        assert!(refusal(StatusCode::BAD_REQUEST, r#"{"error":{"details":[{"reason":"API_KEY_INVALID"}]}}"#).contains("rejected"));
+        assert!(refusal(
+            StatusCode::BAD_REQUEST,
+            r#"{"error":{"details":[{"reason":"API_KEY_INVALID"}]}}"#
+        )
+        .contains("rejected"));
         assert!(refusal(StatusCode::FORBIDDEN, "").contains("rejected"));
-        assert!(refusal(StatusCode::NOT_FOUND, r#"{"error":{"message":"model gone"}}"#).contains("model gone"));
+        assert!(refusal(
+            StatusCode::NOT_FOUND,
+            r#"{"error":{"message":"model gone"}}"#
+        )
+        .contains("model gone"));
     }
 
     #[test]
     fn speech_text_is_cleaned_and_split() {
-        assert_eq!(clean_for_speech("✓ **Done**, see https://example.com/a?b=c"), "Done, see (link)");
+        assert_eq!(
+            clean_for_speech("✓ **Done**, see https://example.com/a?b=c"),
+            "Done, see (link)"
+        );
         assert_eq!(clean_for_speech("Haan"), "Haan");
         assert_eq!(
             clean_for_speech("## Shops\n\n- [Red Shoes](https://a.in/x_(1)) is open\n- my_file.txt [1]\n\n---\nBas."),
             "Shops. Red Shoes) is open. my file.txt [1] Bas."
         );
-        assert_eq!(clean_for_speech("Run it:\n```sh\nrm x\n```\nThat is all"), "Run it: That is all");
-        assert_eq!(clean_for_speech("| City | Temp |\n|---|---|\n| Delhi | 18 |"), "City, Temp. Delhi, 18");
-        assert_eq!(clean_for_speech("![logo](https://a.in/b.png) and [a [b] c"), "logo and [a [b] c");
+        assert_eq!(
+            clean_for_speech("Run it:\n```sh\nrm x\n```\nThat is all"),
+            "Run it: That is all"
+        );
+        assert_eq!(
+            clean_for_speech("| City | Temp |\n|---|---|\n| Delhi | 18 |"),
+            "City, Temp. Delhi, 18"
+        );
+        assert_eq!(
+            clean_for_speech("![logo](https://a.in/b.png) and [a [b] c"),
+            "logo and [a [b] c"
+        );
         assert_eq!(clean_for_speech("```\ncode\n```"), "");
-        assert_eq!(clean_for_speech("Aww 🥺 itni der kahan the? ❤️ Chalo 👉🏻 kaam karte hain ✨"), "Aww itni der kahan the? Chalo kaam karte hain");
-        assert_eq!(clean_for_speech("नमस्ते जान, 5 बजे मिलते हैं!"), "नमस्ते जान, 5 बजे मिलते हैं!");
+        assert_eq!(
+            clean_for_speech("Aww 🥺 itni der kahan the? ❤️ Chalo 👉🏻 kaam karte hain ✨"),
+            "Aww itni der kahan the? Chalo kaam karte hain"
+        );
+        assert_eq!(
+            clean_for_speech("नमस्ते जान, 5 बजे मिलते हैं!"),
+            "नमस्ते जान, 5 बजे मिलते हैं!"
+        );
     }
 
     #[test]
@@ -912,9 +1082,15 @@ mod tests {
         file.extend(b"c2pa");
         file.extend(9u32.to_le_bytes());
         file.extend(b"jumdcbor!\0");
-        assert_eq!(only_samples(file.clone(), 16_000).unwrap(), (sound.clone(), 24_000));
+        assert_eq!(
+            only_samples(file.clone(), 16_000).unwrap(),
+            (sound.clone(), 24_000)
+        );
         // Bare samples, as Gemini used to send them, stay as they are.
-        assert_eq!(only_samples(sound.clone(), 24_000).unwrap(), (sound.clone(), 24_000));
+        assert_eq!(
+            only_samples(sound.clone(), 24_000).unwrap(),
+            (sound.clone(), 24_000)
+        );
         // A stream's data size of "unknown" reads to the end.
         let cut = file.len() - 18;
         file[cut - sound.len() - 4..cut - sound.len()].copy_from_slice(&u32::MAX.to_le_bytes());
@@ -927,7 +1103,10 @@ mod tests {
         let mut pcm: Vec<u8> = (0..2400).flat_map(|_| 20_000i16.to_le_bytes()).collect();
         pcm.push(7);
         let out = smooth_edges(&pcm, 24_000);
-        let s: Vec<i16> = out.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
+        let s: Vec<i16> = out
+            .chunks_exact(2)
+            .map(|b| i16::from_le_bytes([b[0], b[1]]))
+            .collect();
         assert_eq!(s.len(), 2400 + 2880, "whole samples plus 120 ms of silence");
         assert_eq!(s[0], 0);
         assert!(s[1200] == 20_000, "the middle is untouched");
@@ -935,7 +1114,10 @@ mod tests {
         assert!(s[2400..].iter().all(|v| *v == 0));
         let long = "Ek. ".repeat(150);
         let parts = pieces(&long);
-        assert!(parts.len() > 1 && parts.iter().all(|p| p.chars().count() <= 400), "{parts:?}");
+        assert!(
+            parts.len() > 1 && parts.iter().all(|p| p.chars().count() <= 400),
+            "{parts:?}"
+        );
         let endless = "shabd ".repeat(300);
         assert!(pieces(&endless).iter().all(|p| p.chars().count() <= 800));
         assert_eq!(pieces("  "), Vec::<String>::new());
@@ -954,8 +1136,14 @@ mod tests {
     fn a_language_is_named_only_as_a_code() {
         assert!(writing_body("x", "auto").get("generationConfig").is_none());
         assert!(writing_body("x", "").get("generationConfig").is_none());
-        assert!(writing_body("x", "Hindi and English").get("generationConfig").is_none());
-        assert_eq!(writing_body("x", "hi-IN")["generationConfig"]["audioTranscriptionConfig"]["languageCodes"][0], "hi-IN");
+        assert!(writing_body("x", "Hindi and English")
+            .get("generationConfig")
+            .is_none());
+        assert_eq!(
+            writing_body("x", "hi-IN")["generationConfig"]["audioTranscriptionConfig"]
+                ["languageCodes"][0],
+            "hi-IN"
+        );
     }
 
     #[test]
@@ -983,22 +1171,36 @@ mod tests {
         // Without a clip only speaking is tried; GHOST_SPEECH_OUT keeps what was spoken.
         if let Ok(path) = std::env::var("GHOST_SPEECH_WAV") {
             let mut reader = hound::WavReader::open(path).unwrap();
-            let samples: Vec<f32> = reader.samples::<i16>().map(|s| s.unwrap() as f32 / 32768.0).collect();
+            let samples: Vec<f32> = reader
+                .samples::<i16>()
+                .map(|s| s.unwrap() as f32 / 32768.0)
+                .collect();
             let cfg = Config::default();
             let t = Instant::now();
             let heard = transcribe(&samples, &cfg, true).unwrap();
             println!("heard in {} ms: {heard:?}", t.elapsed().as_millis());
             assert!(matches!(heard, Heard::Text(_)));
         }
-        let line = clean_for_speech("Aa gaye tum! 🥰 Main kab se wait kar rahi thi, jaan. Bolo, aaj kya karna hai?");
+        let line = clean_for_speech(
+            "Aa gaye tum! 🥰 Main kab se wait kar rahi thi, jaan. Bolo, aaj kya karna hai?",
+        );
         let t = Instant::now();
         let wav = gemini_speech(&line, "Aoede", 196).unwrap();
-        println!("spoke {} bytes in {} ms", wav.len(), t.elapsed().as_millis());
+        println!(
+            "spoke {} bytes in {} ms",
+            wav.len(),
+            t.elapsed().as_millis()
+        );
         assert!(wav.len() > 44 + 24_000);
         if let Ok(out) = std::env::var("GHOST_SPEECH_OUT") {
             std::fs::write(&out, &wav).unwrap();
             // GHOST_SPEECH_TRY="line|line": each as Gemini sends it, untouched, for a closer look.
-            for (i, said) in std::env::var("GHOST_SPEECH_TRY").unwrap_or_default().split('|').filter(|s| !s.is_empty()).enumerate() {
+            for (i, said) in std::env::var("GHOST_SPEECH_TRY")
+                .unwrap_or_default()
+                .split('|')
+                .filter(|s| !s.is_empty())
+                .enumerate()
+            {
                 let (pcm, rate) = gemini_pcm(said, "Aoede").unwrap();
                 std::fs::write(format!("{out}.raw{i}.wav"), pcm_wav(&pcm, rate)).unwrap();
             }

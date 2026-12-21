@@ -266,11 +266,22 @@ pub enum IpcMessage {
     MicsGet,
     /// Operators page: list, save, delete, on/off, run now, forget state; Traces page
     OperatorsGet,
-    OperatorSave { operator: crate::agent::operators::Operator },
-    OperatorDelete { id: String },
-    OperatorEnable { id: String, enabled: bool },
-    OperatorRun { id: String },
-    OperatorReset { id: String },
+    OperatorSave {
+        operator: crate::agent::operators::Operator,
+    },
+    OperatorDelete {
+        id: String,
+    },
+    OperatorEnable {
+        id: String,
+        enabled: bool,
+    },
+    OperatorRun {
+        id: String,
+    },
+    OperatorReset {
+        id: String,
+    },
     OperatorRestore,
     TracesGet,
     /// Real model list of a provider; Home dashboard numbers
@@ -431,7 +442,11 @@ pub fn handle_message(proxy: &EventLoopProxy<AppEvent>, raw: String, from_app: b
 
     match msg {
         IpcMessage::Submit { text, id } => {
-            let id = if id.trim().is_empty() { uuid::Uuid::new_v4().to_string() } else { id };
+            let id = if id.trim().is_empty() {
+                uuid::Uuid::new_v4().to_string()
+            } else {
+                id
+            };
             proxy.send_event(AppEvent::IpcSubmit { id, text }).ok();
         }
         IpcMessage::Cancel => {
@@ -563,7 +578,12 @@ pub fn handle_message(proxy: &EventLoopProxy<AppEvent>, raw: String, from_app: b
             let ok_url = base_url.starts_with("http://") || base_url.starts_with("https://");
             // Default model: the explicit one, else the first selected model.
             let default_model = if model.trim().is_empty() {
-                models.iter().map(|m| m.trim()).find(|m| !m.is_empty()).unwrap_or("").to_owned()
+                models
+                    .iter()
+                    .map(|m| m.trim())
+                    .find(|m| !m.is_empty())
+                    .unwrap_or("")
+                    .to_owned()
             } else {
                 model.trim().to_owned()
             };
@@ -618,7 +638,11 @@ pub fn handle_message(proxy: &EventLoopProxy<AppEvent>, raw: String, from_app: b
                     _ => crate::agent::gateway::Kind::Openai,
                 };
                 let key = key.trim().to_owned();
-                let key_opt = if key.is_empty() { None } else { Some(key.as_str()) };
+                let key_opt = if key.is_empty() {
+                    None
+                } else {
+                    Some(key.as_str())
+                };
                 let r = tokio::runtime::Builder::new_current_thread()
                     .enable_all()
                     .build()
@@ -778,7 +802,9 @@ pub fn handle_message(proxy: &EventLoopProxy<AppEvent>, raw: String, from_app: b
             let dir = crate::config::Config::dir();
             let note = crate::agent::inbound::save_from_ui(&dir, config, &secrets)
                 .unwrap_or_else(|e| format!("Not saved: {e:#}"));
-            proxy.send_event(AppEvent::AppJs(inbound_js(Some(note)))).ok();
+            proxy
+                .send_event(AppEvent::AppJs(inbound_js(Some(note))))
+                .ok();
         }
         IpcMessage::InboundTest { source_id, text } => {
             let dir = crate::config::Config::dir();
@@ -787,7 +813,9 @@ pub fn handle_message(proxy: &EventLoopProxy<AppEvent>, raw: String, from_app: b
                     .unwrap_or_else(|e| format!("Test failed: {e:#}")),
                 None => "Ghost's background runner has not started yet.".to_owned(),
             };
-            proxy.send_event(AppEvent::AppJs(inbound_js(Some(note)))).ok();
+            proxy
+                .send_event(AppEvent::AppJs(inbound_js(Some(note))))
+                .ok();
         }
         IpcMessage::TasksGet => {
             proxy.send_event(AppEvent::AppJs(tasks_js(None))).ok();
@@ -810,14 +838,22 @@ pub fn handle_message(proxy: &EventLoopProxy<AppEvent>, raw: String, from_app: b
         }
         IpcMessage::OrchestrationResume { id } => {
             let Some(shared) = crate::agent::inbound::shared() else {
-                proxy.send_event(AppEvent::AppJs(tasks_js(Some("Agent runtime is not started yet.".into())))).ok();
+                proxy
+                    .send_event(AppEvent::AppJs(tasks_js(Some(
+                        "Agent runtime is not started yet.".into(),
+                    ))))
+                    .ok();
                 return;
             };
             let cfg = crate::config::Config::load().unwrap_or_default();
             let provider = match shared.provider(&cfg) {
                 Ok(p) => p,
                 Err(e) => {
-                    proxy.send_event(AppEvent::AppJs(tasks_js(Some(format!("No model provider ready: {e:#}"))))).ok();
+                    proxy
+                        .send_event(AppEvent::AppJs(tasks_js(Some(format!(
+                            "No model provider ready: {e:#}"
+                        )))))
+                        .ok();
                     return;
                 }
             };
@@ -840,16 +876,30 @@ pub fn handle_message(proxy: &EventLoopProxy<AppEvent>, raw: String, from_app: b
                     trail: std::sync::Mutex::new(Vec::new()),
                     loop_guard: std::sync::Mutex::new(Default::default()),
                 };
-                let note = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
-                    Ok(rt) => match rt.block_on(crate::agent::orchestration::resume(&ctx, &id_bg)) {
-                        Ok(o) => format!("Resumed {id_bg}: {}", crate::agent::text::preview(&o.answer, 140)),
-                        Err(e) => format!("Resume failed ({id_bg}): {e:#}"),
-                    },
+                let note = match tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                {
+                    Ok(rt) => {
+                        match rt.block_on(crate::agent::orchestration::resume(&ctx, &id_bg)) {
+                            Ok(o) => format!(
+                                "Resumed {id_bg}: {}",
+                                crate::agent::text::preview(&o.answer, 140)
+                            ),
+                            Err(e) => format!("Resume failed ({id_bg}): {e:#}"),
+                        }
+                    }
                     Err(e) => format!("Runtime error resuming {id_bg}: {e:#}"),
                 };
-                proxy_done.send_event(AppEvent::AppJs(tasks_js(Some(note)))).ok();
+                proxy_done
+                    .send_event(AppEvent::AppJs(tasks_js(Some(note))))
+                    .ok();
             });
-            proxy.send_event(AppEvent::AppJs(tasks_js(Some(format!("Resuming orchestration {id}…"))))).ok();
+            proxy
+                .send_event(AppEvent::AppJs(tasks_js(Some(format!(
+                    "Resuming orchestration {id}…"
+                )))))
+                .ok();
         }
         IpcMessage::StopAll => {
             let n = crate::agent::runs::cancel_all();
@@ -857,10 +907,12 @@ pub fn handle_message(proxy: &EventLoopProxy<AppEvent>, raw: String, from_app: b
             proxy.send_event(AppEvent::AppJs(tasks_js(Some(note)))).ok();
         }
         IpcMessage::ActionResolve { id, happened } => {
-            let note = with_db(|db| match crate::agent::actions::resolve(db, &id, happened) {
-                Ok(()) => "Noted.".to_owned(),
-                Err(e) => format!("{e:#}"),
-            });
+            let note = with_db(
+                |db| match crate::agent::actions::resolve(db, &id, happened) {
+                    Ok(()) => "Noted.".to_owned(),
+                    Err(e) => format!("{e:#}"),
+                },
+            );
             proxy.send_event(AppEvent::AppJs(tasks_js(Some(note)))).ok();
         }
         IpcMessage::NoticesAck { id } => {
@@ -871,43 +923,60 @@ pub fn handle_message(proxy: &EventLoopProxy<AppEvent>, raw: String, from_app: b
             proxy.send_event(AppEvent::AppJs(tasks_js(None))).ok();
         }
         IpcMessage::QuestionAnswer { id, answer } => {
-            let note = with_db(|db| match crate::agent::questions::answer(db, &id, &answer) {
-                Ok(_) => "Thanks — the task picks up from where it stopped.".to_owned(),
-                Err(e) => format!("{e:#}"),
-            });
+            let note = with_db(
+                |db| match crate::agent::questions::answer(db, &id, &answer) {
+                    Ok(_) => "Thanks — the task picks up from where it stopped.".to_owned(),
+                    Err(e) => format!("{e:#}"),
+                },
+            );
             proxy.send_event(AppEvent::AppJs(tasks_js(Some(note)))).ok();
         }
         IpcMessage::TakeoverStart => {
             let s = crate::agent::takeover::start("user", "");
-            proxy.send_event(AppEvent::AppJs(format!("ghostTakeover({s})"))).ok();
+            proxy
+                .send_event(AppEvent::AppJs(format!("ghostTakeover({s})")))
+                .ok();
         }
         IpcMessage::TakeoverEnd => {
             let s = crate::agent::takeover::end();
-            proxy.send_event(AppEvent::AppJs(format!("ghostTakeover({s})"))).ok();
+            proxy
+                .send_event(AppEvent::AppJs(format!("ghostTakeover({s})")))
+                .ok();
         }
         IpcMessage::GridPreview => {
             // What agents get from the app behind Ghost's window: its numbered controls (hands.rs).
             let proxy = proxy.clone();
             std::thread::spawn(move || {
-                let text = crate::agent::hands::run(&serde_json::json!({ "action": "read", "window": "front" })).unwrap_or_else(|e| format!("{e:#}"));
+                let text = crate::agent::hands::run(
+                    &serde_json::json!({ "action": "read", "window": "front" }),
+                )
+                .unwrap_or_else(|e| format!("{e:#}"));
                 let js = serde_json::json!({ "text": text, "src": "" });
-                proxy.send_event(AppEvent::AppJs(format!("ghostGridPreview({js})"))).ok();
+                proxy
+                    .send_event(AppEvent::AppJs(format!("ghostGridPreview({js})")))
+                    .ok();
             });
         }
         IpcMessage::TakeoverGet => {
             let s = crate::agent::takeover::status();
-            proxy.send_event(AppEvent::AppJs(format!("ghostTakeover({s})"))).ok();
+            proxy
+                .send_event(AppEvent::AppJs(format!("ghostTakeover({s})")))
+                .ok();
         }
         IpcMessage::MemoryGet => {
             proxy.send_event(AppEvent::AppJs(memory_js(None))).ok();
         }
         IpcMessage::MemoryAdd { text } => {
-            let note = with_db(|db| match crate::agent::memory::remember(db, &text, "user") {
-                Ok(true) => "Remembered.".to_owned(),
-                Ok(false) => "Already known, or not something Ghost can store.".to_owned(),
-                Err(e) => format!("Not saved: {e:#}"),
-            });
-            proxy.send_event(AppEvent::AppJs(memory_js(Some(note)))).ok();
+            let note = with_db(
+                |db| match crate::agent::memory::remember(db, &text, "user") {
+                    Ok(true) => "Remembered.".to_owned(),
+                    Ok(false) => "Already known, or not something Ghost can store.".to_owned(),
+                    Err(e) => format!("Not saved: {e:#}"),
+                },
+            );
+            proxy
+                .send_event(AppEvent::AppJs(memory_js(Some(note))))
+                .ok();
         }
         IpcMessage::MemoryForget { id } => {
             let note = with_db(|db| match crate::agent::memory::forget_id(db, id) {
@@ -915,50 +984,85 @@ pub fn handle_message(proxy: &EventLoopProxy<AppEvent>, raw: String, from_app: b
                 Ok(false) => "That fact was already gone.".to_owned(),
                 Err(e) => format!("{e:#}"),
             });
-            proxy.send_event(AppEvent::AppJs(memory_js(Some(note)))).ok();
+            proxy
+                .send_event(AppEvent::AppJs(memory_js(Some(note))))
+                .ok();
         }
-        IpcMessage::PlaybookUpdate { id, title, steps, notes, pinned, enabled } => {
-            let edit = crate::agent::playbooks::Edit { title, steps, notes, pinned, enabled };
+        IpcMessage::PlaybookUpdate {
+            id,
+            title,
+            steps,
+            notes,
+            pinned,
+            enabled,
+        } => {
+            let edit = crate::agent::playbooks::Edit {
+                title,
+                steps,
+                notes,
+                pinned,
+                enabled,
+            };
             let note = with_db(|db| match crate::agent::playbooks::update(db, &id, edit) {
                 Ok(_) => "Playbook updated.".to_owned(),
                 Err(e) => format!("{e:#}"),
             });
-            proxy.send_event(AppEvent::AppJs(memory_js(Some(note)))).ok();
+            proxy
+                .send_event(AppEvent::AppJs(memory_js(Some(note))))
+                .ok();
         }
         IpcMessage::PlaybookDelete { id } => {
             let note = with_db(|db| match crate::agent::playbooks::delete(db, &id) {
                 Ok(_) => "Playbook deleted.".to_owned(),
                 Err(e) => format!("{e:#}"),
             });
-            proxy.send_event(AppEvent::AppJs(memory_js(Some(note)))).ok();
+            proxy
+                .send_event(AppEvent::AppJs(memory_js(Some(note))))
+                .ok();
         }
         IpcMessage::PlaybookSaveLast { title } => {
-            let note = with_db(|db| match crate::agent::playbooks::save_last(db, title.as_deref(), "") {
-                Ok(p) => format!("Saved \"{}\". Ghost will do similar tasks this way.", p.title),
-                Err(e) => format!("{e:#}"),
-            });
-            proxy.send_event(AppEvent::AppJs(memory_js(Some(note)))).ok();
+            let note =
+                with_db(
+                    |db| match crate::agent::playbooks::save_last(db, title.as_deref(), "") {
+                        Ok(p) => format!(
+                            "Saved \"{}\". Ghost will do similar tasks this way.",
+                            p.title
+                        ),
+                        Err(e) => format!("{e:#}"),
+                    },
+                );
+            proxy
+                .send_event(AppEvent::AppJs(memory_js(Some(note))))
+                .ok();
         }
         IpcMessage::WorkStyleSave { style } => {
             let note = match style.save(&crate::config::Config::dir()) {
                 Ok(()) => "Work style saved.".to_owned(),
                 Err(e) => format!("{e:#}"),
             };
-            proxy.send_event(AppEvent::AppJs(memory_js(Some(note)))).ok();
+            proxy
+                .send_event(AppEvent::AppJs(memory_js(Some(note))))
+                .ok();
         }
         IpcMessage::GoalAdd { title } => {
             let note = with_db(|db| match crate::agent::goals::add(db, &title, "", &[]) {
                 Ok(_) => "Goal added.".to_owned(),
                 Err(e) => format!("{e:#}"),
             });
-            proxy.send_event(AppEvent::AppJs(memory_js(Some(note)))).ok();
+            proxy
+                .send_event(AppEvent::AppJs(memory_js(Some(note))))
+                .ok();
         }
         IpcMessage::GoalSet { id, status } => {
-            let note = with_db(|db| match crate::agent::goals::update(db, &id, None, true, Some(status.as_str())) {
-                Ok(_) => "Goal updated.".to_owned(),
-                Err(e) => format!("{e:#}"),
+            let note = with_db(|db| {
+                match crate::agent::goals::update(db, &id, None, true, Some(status.as_str())) {
+                    Ok(_) => "Goal updated.".to_owned(),
+                    Err(e) => format!("{e:#}"),
+                }
             });
-            proxy.send_event(AppEvent::AppJs(memory_js(Some(note)))).ok();
+            proxy
+                .send_event(AppEvent::AppJs(memory_js(Some(note))))
+                .ok();
         }
         IpcMessage::GmailConnect => {
             let dir = crate::config::Config::dir();
@@ -969,11 +1073,24 @@ pub fn handle_message(proxy: &EventLoopProxy<AppEvent>, raw: String, from_app: b
                 },
                 Err(e) => format!("{e:#}"),
             };
-            proxy.send_event(AppEvent::AppJs(inbound_js(Some(note)))).ok();
+            proxy
+                .send_event(AppEvent::AppJs(inbound_js(Some(note))))
+                .ok();
         }
-        IpcMessage::SkillCreate { name, description, instructions, tools } => {
+        IpcMessage::SkillCreate {
+            name,
+            description,
+            instructions,
+            tools,
+        } => {
             let root = crate::config::Config::dir().join("skills");
-            let note = match crate::agent::skills::create(&root, &name, &description, &instructions, &tools) {
+            let note = match crate::agent::skills::create(
+                &root,
+                &name,
+                &description,
+                &instructions,
+                &tools,
+            ) {
                 Ok(file) => {
                     if let Some(shared) = crate::agent::inbound::shared() {
                         shared.invalidate_skills_cache();
@@ -1181,11 +1298,12 @@ pub fn handle_message(proxy: &EventLoopProxy<AppEvent>, raw: String, from_app: b
                     .enable_all()
                     .build();
                 let out = match rt {
-                    Ok(rt) => match rt.block_on(crate::agent::mcp::manager().probe_config(server))
-                    {
-                        Ok(v) => v,
-                        Err(e) => serde_json::json!({ "ok": false, "error": format!("{e:#}") }),
-                    },
+                    Ok(rt) => {
+                        match rt.block_on(crate::agent::mcp::manager().probe_config(server)) {
+                            Ok(v) => v,
+                            Err(e) => serde_json::json!({ "ok": false, "error": format!("{e:#}") }),
+                        }
+                    }
                     Err(e) => serde_json::json!({ "ok": false, "error": e.to_string() }),
                 };
                 proxy
@@ -1214,7 +1332,11 @@ pub fn handle_message(proxy: &EventLoopProxy<AppEvent>, raw: String, from_app: b
                         crate::agent::mcp::manager().sync();
                         v["ok"] = serde_json::json!(true);
                         if v.get("name").is_none() {
-                            v["name"] = serde_json::json!(url.trim_end_matches('/').rsplit('/').next().unwrap_or("repo"));
+                            v["name"] = serde_json::json!(url
+                                .trim_end_matches('/')
+                                .rsplit('/')
+                                .next()
+                                .unwrap_or("repo"));
                         }
                         v
                     }
@@ -1253,8 +1375,12 @@ pub fn handle_message(proxy: &EventLoopProxy<AppEvent>, raw: String, from_app: b
         IpcMessage::MicsGet => {
             let proxy = proxy.clone();
             std::thread::spawn(move || {
-                let v = crate::audio::list_microphones().unwrap_or_else(|e| serde_json::json!({ "mics": [], "error": format!("{e:#}") }));
-                proxy.send_event(AppEvent::AppJs(format!("ghostMics({v})"))).ok();
+                let v = crate::audio::list_microphones().unwrap_or_else(
+                    |e| serde_json::json!({ "mics": [], "error": format!("{e:#}") }),
+                );
+                proxy
+                    .send_event(AppEvent::AppJs(format!("ghostMics({v})")))
+                    .ok();
             });
         }
         IpcMessage::OperatorsGet => {
@@ -1262,39 +1388,80 @@ pub fn handle_message(proxy: &EventLoopProxy<AppEvent>, raw: String, from_app: b
         }
         IpcMessage::OperatorSave { operator } => {
             let name = operator.name.clone();
-            let note = match edit_operators(|o| o.upsert(operator)) { Ok(()) => format!("Saved {name}"), Err(e) => format!("Not saved: {e:#}") };
-            proxy.send_event(AppEvent::AppJs(operators_js(Some(note)))).ok();
+            let note = match edit_operators(|o| o.upsert(operator)) {
+                Ok(()) => format!("Saved {name}"),
+                Err(e) => format!("Not saved: {e:#}"),
+            };
+            proxy
+                .send_event(AppEvent::AppJs(operators_js(Some(note))))
+                .ok();
         }
         IpcMessage::OperatorDelete { id } => {
-            let r = edit_operators(|o| { let n = o.operators.len(); o.operators.retain(|x| x.id != id); if n == o.operators.len() { anyhow::bail!("no operator {id}") } Ok(()) });
-            proxy.send_event(AppEvent::AppJs(operators_js(Some(match r { Ok(()) => "Operator deleted".into(), Err(e) => format!("{e:#}") })))).ok();
+            let r = edit_operators(|o| {
+                let n = o.operators.len();
+                o.operators.retain(|x| x.id != id);
+                if n == o.operators.len() {
+                    anyhow::bail!("no operator {id}")
+                }
+                Ok(())
+            });
+            proxy
+                .send_event(AppEvent::AppJs(operators_js(Some(match r {
+                    Ok(()) => "Operator deleted".into(),
+                    Err(e) => format!("{e:#}"),
+                }))))
+                .ok();
         }
         IpcMessage::OperatorEnable { id, enabled } => {
-            let _ = edit_operators(|o| { if let Some(x) = o.operators.iter_mut().find(|x| x.id == id) { x.enabled = enabled; } Ok(()) });
+            let _ = edit_operators(|o| {
+                if let Some(x) = o.operators.iter_mut().find(|x| x.id == id) {
+                    x.enabled = enabled;
+                }
+                Ok(())
+            });
             proxy.send_event(AppEvent::AppJs(operators_js(None))).ok();
         }
         IpcMessage::OperatorRun { id } => {
             proxy.send_event(AppEvent::OperatorRun(id)).ok();
-            proxy.send_event(AppEvent::AppJs(operators_js(Some("Running now; you'll get a notice when it finishes".into())))).ok();
+            proxy
+                .send_event(AppEvent::AppJs(operators_js(Some(
+                    "Running now; you'll get a notice when it finishes".into(),
+                ))))
+                .ok();
         }
         IpcMessage::OperatorReset { id } => {
-            let r = crate::agent::db::Db::open(&crate::config::Config::active_db_path()).and_then(|db| crate::agent::operators::reset_state(&db, &id));
-            proxy.send_event(AppEvent::AppJs(operators_js(Some(match r { Ok(()) => "Memory of this operator cleared".into(), Err(e) => format!("{e:#}") })))).ok();
+            let r = crate::agent::db::Db::open(&crate::config::Config::active_db_path())
+                .and_then(|db| crate::agent::operators::reset_state(&db, &id));
+            proxy
+                .send_event(AppEvent::AppJs(operators_js(Some(match r {
+                    Ok(()) => "Memory of this operator cleared".into(),
+                    Err(e) => format!("{e:#}"),
+                }))))
+                .ok();
         }
         IpcMessage::OperatorRestore => {
             let r = edit_operators(|o| {
                 for t in crate::agent::operators::templates() {
-                    if !o.operators.iter().any(|x| x.id == t.id) { o.operators.push(t); }
+                    if !o.operators.iter().any(|x| x.id == t.id) {
+                        o.operators.push(t);
+                    }
                 }
                 Ok(())
             });
-            proxy.send_event(AppEvent::AppJs(operators_js(Some(match r { Ok(()) => "Built-in operators restored".into(), Err(e) => format!("{e:#}") })))).ok();
+            proxy
+                .send_event(AppEvent::AppJs(operators_js(Some(match r {
+                    Ok(()) => "Built-in operators restored".into(),
+                    Err(e) => format!("{e:#}"),
+                }))))
+                .ok();
         }
         IpcMessage::TracesGet => {
             let v = crate::agent::db::Db::open(&crate::config::Config::active_db_path())
                 .map(|db| crate::agent::traces::summary_json(&db, 60))
                 .unwrap_or_else(|e| serde_json::json!({ "error": format!("{e:#}") }));
-            proxy.send_event(AppEvent::AppJs(format!("ghostTraces({v})"))).ok();
+            proxy
+                .send_event(AppEvent::AppJs(format!("ghostTraces({v})")))
+                .ok();
         }
         IpcMessage::HomeGet => {
             let v = crate::agent::personal::home_json(&crate::config::Config::dir());
@@ -1547,7 +1714,9 @@ fn forget_chats(proxy: &EventLoopProxy<AppEvent>, id: Option<i64>) {
 pub(crate) fn history_js() -> String {
     let shown = |db: &crate::agent::db::Db| {
         let rows = db.with(|c| {
-            let mut st = c.prepare("SELECT id, ts, request, answer, workflow FROM turns ORDER BY ts DESC LIMIT 120")?;
+            let mut st = c.prepare(
+                "SELECT id, ts, request, answer, workflow FROM turns ORDER BY ts DESC LIMIT 120",
+            )?;
             let v = st
                 .query_map([], |r| {
                     Ok(serde_json::json!({
@@ -1607,7 +1776,9 @@ fn voice_info(dir: &std::path::Path, note: Option<String>) -> serde_json::Value 
     v
 }
 
-fn edit_operators(f: impl FnOnce(&mut crate::agent::operators::Operators) -> anyhow::Result<()>) -> anyhow::Result<()> {
+fn edit_operators(
+    f: impl FnOnce(&mut crate::agent::operators::Operators) -> anyhow::Result<()>,
+) -> anyhow::Result<()> {
     let dir = crate::config::Config::dir();
     let mut o = crate::agent::operators::Operators::load(&dir)?;
     f(&mut o)?;
@@ -1740,7 +1911,10 @@ fn vault_js(note: Option<String>) -> String {
         Err(e) => (Vec::new(), Some(format!("{e:#}"))),
     };
     let note = note.or(error);
-    format!("ghostVault({})", serde_json::json!({ "names": names, "note": note }))
+    format!(
+        "ghostVault({})",
+        serde_json::json!({ "names": names, "note": note })
+    )
 }
 
 /// `ghostTasks({...})` for the Tasks page (internal kinds such as Gmail sync stay hidden).
@@ -1753,38 +1927,42 @@ fn tasks_js(note: Option<String>) -> String {
             .filter(|a| a["status"] == "unknown")
             .take(30)
             .collect();
-        let orchestrations: Vec<serde_json::Value> = crate::agent::orchestration_store::list_recent_runs(db, 12)
-            .unwrap_or_default()
-            .into_iter()
-            .map(|r| {
-                let state_val: serde_json::Value = serde_json::from_str(&r.plan_json).unwrap_or_default();
-                let nodes_obj = state_val["nodes"].as_object();
-                let total = nodes_obj.map(|m| m.len()).unwrap_or(0);
-                let verified = nodes_obj
-                    .map(|m| m.values().filter(|n| n["status"] == "verified").count())
-                    .unwrap_or(0);
-                let managers_summary: Vec<serde_json::Value> = state_val["managers"]
-                    .as_object()
-                    .map(|m| m.values().cloned().collect())
-                    .unwrap_or_default();
-                let records = crate::agent::orchestration_store::list_agent_records(db, &r.id).unwrap_or_default();
-                let bus = crate::agent::orchestration_store::list_run_events(db, &r.id, 15).unwrap_or_default();
-                serde_json::json!({
-                    "id": r.id,
-                    "objective": r.objective,
-                    "status": r.status,
-                    "revision": r.revision,
-                    "stage": state_val["stage"].as_str().unwrap_or(""),
-                    "replans": state_val["replans"].as_u64().unwrap_or(0),
-                    "verified": verified,
-                    "total": total,
-                    "updated_ms": r.updated_ms,
-                    "managers": managers_summary,
-                    "agents": records,
-                    "bus": bus,
+        let orchestrations: Vec<serde_json::Value> =
+            crate::agent::orchestration_store::list_recent_runs(db, 12)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|r| {
+                    let state_val: serde_json::Value =
+                        serde_json::from_str(&r.plan_json).unwrap_or_default();
+                    let nodes_obj = state_val["nodes"].as_object();
+                    let total = nodes_obj.map(|m| m.len()).unwrap_or(0);
+                    let verified = nodes_obj
+                        .map(|m| m.values().filter(|n| n["status"] == "verified").count())
+                        .unwrap_or(0);
+                    let managers_summary: Vec<serde_json::Value> = state_val["managers"]
+                        .as_object()
+                        .map(|m| m.values().cloned().collect())
+                        .unwrap_or_default();
+                    let records = crate::agent::orchestration_store::list_agent_records(db, &r.id)
+                        .unwrap_or_default();
+                    let bus = crate::agent::orchestration_store::list_run_events(db, &r.id, 15)
+                        .unwrap_or_default();
+                    serde_json::json!({
+                        "id": r.id,
+                        "objective": r.objective,
+                        "status": r.status,
+                        "revision": r.revision,
+                        "stage": state_val["stage"].as_str().unwrap_or(""),
+                        "replans": state_val["replans"].as_u64().unwrap_or(0),
+                        "verified": verified,
+                        "total": total,
+                        "updated_ms": r.updated_ms,
+                        "managers": managers_summary,
+                        "agents": records,
+                        "bus": bus,
+                    })
                 })
-            })
-            .collect();
+                .collect();
         extra = serde_json::json!({
             "running": crate::agent::runs::live_json(),
             "problems": crate::agent::runs::recent_problems(db, 15),
@@ -1887,7 +2065,10 @@ pub fn js_line(line: &str) -> String {
 
 /// How the request with this id ended: its answer, or why there is none.
 pub fn js_answer(id: &str, ok: bool, text: &str) -> String {
-    js_call("ghostAnswer", &[serde_json::json!({ "id": id, "ok": ok, "text": text })])
+    js_call(
+        "ghostAnswer",
+        &[serde_json::json!({ "id": id, "ok": ok, "text": text })],
+    )
 }
 
 /// Build a JS call to update the listening state.
@@ -1916,16 +2097,26 @@ mod tests {
     /// The UI's answer, choice and link messages must reach the matching handlers.
     #[test]
     fn ui_question_and_choice_messages_parse() {
-        let answer: IpcMessage = serde_json::from_str(r#"{"type":"answer","id":"q1","text":"E:\\notes"}"#).unwrap();
-        assert!(matches!(answer, IpcMessage::Answer { ref id, ref text } if id == "q1" && text == "E:\\notes"));
-        let choose: IpcMessage = serde_json::from_str(r#"{"type":"choose","panel_id":"p1","option_id":"b"}"#).unwrap();
-        assert!(matches!(choose, IpcMessage::Choose { ref panel_id, ref option_id } if panel_id == "p1" && option_id == "b"));
-        let link: IpcMessage = serde_json::from_str(r#"{"type":"open_url","url":"https://www.hp.com"}"#).unwrap();
+        let answer: IpcMessage =
+            serde_json::from_str(r#"{"type":"answer","id":"q1","text":"E:\\notes"}"#).unwrap();
+        assert!(
+            matches!(answer, IpcMessage::Answer { ref id, ref text } if id == "q1" && text == "E:\\notes")
+        );
+        let choose: IpcMessage =
+            serde_json::from_str(r#"{"type":"choose","panel_id":"p1","option_id":"b"}"#).unwrap();
+        assert!(
+            matches!(choose, IpcMessage::Choose { ref panel_id, ref option_id } if panel_id == "p1" && option_id == "b")
+        );
+        let link: IpcMessage =
+            serde_json::from_str(r#"{"type":"open_url","url":"https://www.hp.com"}"#).unwrap();
         assert!(matches!(link, IpcMessage::OpenUrl { ref url } if url == "https://www.hp.com"));
         let stop: IpcMessage = serde_json::from_str(r#"{"type":"cancel"}"#).unwrap();
         assert!(matches!(stop, IpcMessage::Cancel));
-        let sent: IpcMessage = serde_json::from_str(r#"{"type":"submit","id":"t1","text":"hello"}"#).unwrap();
-        assert!(matches!(sent, IpcMessage::Submit { ref id, ref text } if id == "t1" && text == "hello"));
+        let sent: IpcMessage =
+            serde_json::from_str(r#"{"type":"submit","id":"t1","text":"hello"}"#).unwrap();
+        assert!(
+            matches!(sent, IpcMessage::Submit { ref id, ref text } if id == "t1" && text == "hello")
+        );
         let skipped: IpcMessage = serde_json::from_str(r#"{"type":"dismiss","id":"q1"}"#).unwrap();
         assert!(matches!(skipped, IpcMessage::Dismiss { ref id } if id == "q1"));
     }
@@ -1933,8 +2124,14 @@ mod tests {
     #[test]
     fn text_stays_text_in_a_script() {
         let nasty = "a\"); alert('x'); (\"\n\\";
-        let js = js_call("ghostStep", &[serde_json::json!("t1"), serde_json::json!(nasty)]);
+        let js = js_call(
+            "ghostStep",
+            &[serde_json::json!("t1"), serde_json::json!(nasty)],
+        );
         assert_eq!(js, r#"ghostStep("t1", "a\"); alert('x'); (\"\n\\")"#);
-        assert_eq!(js_answer("t1", true, "Done"), r#"ghostAnswer({"id":"t1","ok":true,"text":"Done"})"#);
+        assert_eq!(
+            js_answer("t1", true, "Done"),
+            r#"ghostAnswer({"id":"t1","ok":true,"text":"Done"})"#
+        );
     }
 }

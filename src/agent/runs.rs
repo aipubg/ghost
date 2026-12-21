@@ -113,7 +113,13 @@ pub fn start(shared: Option<&Arc<Shared>>, s: Start) -> RunHandle {
             Ok(())
         });
     }
-    RunHandle { id, token, deadline, shared: shared.cloned(), done: false }
+    RunHandle {
+        id,
+        token,
+        deadline,
+        shared: shared.cloned(),
+        done: false,
+    }
 }
 
 impl RunHandle {
@@ -127,7 +133,10 @@ impl RunHandle {
             return;
         }
         self.done = true;
-        live().lock().unwrap_or_else(|p| p.into_inner()).remove(&self.id);
+        live()
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(&self.id);
         if let Some(sh) = &self.shared {
             let _ = sh.db.with(|c| {
                 c.execute(
@@ -178,7 +187,11 @@ impl RunHandle {
 impl Drop for RunHandle {
     fn drop(&mut self) {
         if !self.done {
-            let status = if self.token.is_cancelled() { "cancelled" } else { "interrupted" };
+            let status = if self.token.is_cancelled() {
+                "cancelled"
+            } else {
+                "interrupted"
+            };
             self.close(status, "");
         }
     }
@@ -269,16 +282,48 @@ mod tests {
 
     #[tokio::test]
     async fn parent_cancel_reaches_children_and_deadline_stops() {
-        let parent = start(None, Start { kind: "task", title: "parent", parent: None, parent_token: None, deadline: None });
-        let child = start(None, Start { kind: "helper", title: "child", parent: Some(&parent.id), parent_token: None, deadline: None });
+        let parent = start(
+            None,
+            Start {
+                kind: "task",
+                title: "parent",
+                parent: None,
+                parent_token: None,
+                deadline: None,
+            },
+        );
+        let child = start(
+            None,
+            Start {
+                kind: "helper",
+                title: "child",
+                parent: Some(&parent.id),
+                parent_token: None,
+                deadline: None,
+            },
+        );
         assert!(cancel(&parent.id));
         assert!(child.token.is_cancelled(), "child stops with its parent");
         let r: Result<()> = child.bounded(async { Ok(()) }).await;
         assert!(r.is_ok() || child.token.is_cancelled());
         drop(child);
         drop(parent);
-        let slow = start(None, Start { kind: "operator", title: "slow", parent: None, parent_token: None, deadline: Some(Duration::from_millis(30)) });
-        let r: Result<()> = slow.bounded(async { tokio::time::sleep(Duration::from_secs(5)).await; Ok(()) }).await;
+        let slow = start(
+            None,
+            Start {
+                kind: "operator",
+                title: "slow",
+                parent: None,
+                parent_token: None,
+                deadline: Some(Duration::from_millis(30)),
+            },
+        );
+        let r: Result<()> = slow
+            .bounded(async {
+                tokio::time::sleep(Duration::from_secs(5)).await;
+                Ok(())
+            })
+            .await;
         assert!(r.unwrap_err().to_string().contains("time limit"));
         assert!(slow.token.is_cancelled());
     }

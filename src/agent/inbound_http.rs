@@ -92,7 +92,11 @@ pub fn reload() {
     if !cfg.enabled {
         return;
     }
-    let ip = if cfg.bind_lan { [0, 0, 0, 0] } else { [127, 0, 0, 1] };
+    let ip = if cfg.bind_lan {
+        [0, 0, 0, 0]
+    } else {
+        [127, 0, 0, 1]
+    };
     // A listener that was just stopped can hold the port for a moment.
     let mut bound = TcpListener::bind(SocketAddr::from((ip, cfg.port)));
     for _ in 0..10 {
@@ -115,7 +119,11 @@ pub fn reload() {
             match spawned {
                 Ok(_) => {
                     tracing::info!("inbound listener on {addr}");
-                    st.running = Some(Running { addr, lan: cfg.bind_lan, stop });
+                    st.running = Some(Running {
+                        addr,
+                        lan: cfg.bind_lan,
+                        stop,
+                    });
                 }
                 Err(e) => st.error = format!("could not start the listener thread: {e}"),
             }
@@ -239,7 +247,14 @@ fn read_req(stream: &TcpStream) -> Result<Req> {
     }
     let mut body = vec![0u8; len];
     reader.read_exact(&mut body)?;
-    Ok(Req { method, path, query, headers, body, peer })
+    Ok(Req {
+        method,
+        path,
+        query,
+        headers,
+        body,
+        peer,
+    })
 }
 
 fn reason(status: u16) -> &'static str {
@@ -303,8 +318,17 @@ fn handle(stream: TcpStream) -> Result<()> {
     let req = match read_req(&stream) {
         Ok(r) => r,
         Err(e) => {
-            let status = if format!("{e}").contains("1 MiB") { 413 } else { 400 };
-            respond(&stream, status, "application/json", json!({ "error": format!("{e:#}") }).to_string().as_bytes())?;
+            let status = if format!("{e}").contains("1 MiB") {
+                413
+            } else {
+                400
+            };
+            respond(
+                &stream,
+                status,
+                "application/json",
+                json!({ "error": format!("{e:#}") }).to_string().as_bytes(),
+            )?;
             return Ok(());
         }
     };
@@ -364,7 +388,8 @@ fn webhook(req: &Req, cfg: &Config, shared: &Shared, id: &str) -> Reply {
         return json_reply(404, json!({ "error": "unknown or disabled webhook" }));
     };
     let query_token = req.query.get("token").map(|s| s.as_str());
-    if let Err(e) = inbound::verify_webhook(&shared.dir, hook, &req.headers, query_token, &req.body) {
+    if let Err(e) = inbound::verify_webhook(&shared.dir, hook, &req.headers, query_token, &req.body)
+    {
         return json_reply(401, json!({ "error": format!("{e:#}") }));
     }
     let raw = String::from_utf8_lossy(&req.body).into_owned();
@@ -385,7 +410,11 @@ fn webhook(req: &Req, cfg: &Config, shared: &Shared, id: &str) -> Reply {
         source: "webhook".into(),
         source_id: hook.id.clone(),
         sender,
-        subject: if hook.name.is_empty() { hook.id.clone() } else { hook.name.clone() },
+        subject: if hook.name.is_empty() {
+            hook.id.clone()
+        } else {
+            hook.name.clone()
+        },
         text,
         hops: req.hops(),
         origin: req.header("x-ghost-instance").to_owned(),
@@ -431,15 +460,27 @@ fn gmail_push(req: &Req, cfg: &Config, shared: &Shared) -> Reply {
 
 fn oauth_gmail(req: &Req, shared: &Shared) -> Reply {
     if !req.peer.ip().is_loopback() {
-        return html_reply(403, "Not allowed", "Google sign-in can only finish on this PC.");
+        return html_reply(
+            403,
+            "Not allowed",
+            "Google sign-in can only finish on this PC.",
+        );
     }
     if let Some(err) = req.query.get("error") {
-        return html_reply(400, "Gmail was not connected", &format!("Google said: {err}"));
+        return html_reply(
+            400,
+            "Gmail was not connected",
+            &format!("Google said: {err}"),
+        );
     }
     let code = req.query.get("code").map(|s| s.as_str()).unwrap_or("");
     let st = req.query.get("state").map(|s| s.as_str()).unwrap_or("");
     if code.is_empty() {
-        return html_reply(400, "Gmail was not connected", "Google sent no authorization code.");
+        return html_reply(
+            400,
+            "Gmail was not connected",
+            "Google sent no authorization code.",
+        );
     }
     match super::gmail::finish_auth(&shared.dir, code, st) {
         Ok(email) => html_reply(
@@ -457,7 +498,10 @@ fn a2a(req: &Req, cfg: &Config, shared: &Shared) -> Reply {
     }
     if cfg.a2a.require_token {
         let Ok(Some(want)) = vault::get(&shared.dir, A2A_TOKEN) else {
-            return json_reply(401, json!({ "error": "this agent has no access token configured yet" }));
+            return json_reply(
+                401,
+                json!({ "error": "this agent has no access token configured yet" }),
+            );
         };
         let ok = req
             .bearer()

@@ -29,14 +29,18 @@ fn main() {
             .find(|a| a.file_name().is_some_and(|n| n == "build"))
             .and_then(|b| b.parent());
         if let Some(profile_dir) = profile_dir {
-            fs::copy("ghost.py", profile_dir.join("ghost.py")).expect("copy bundled Python helpers");
+            fs::copy("ghost.py", profile_dir.join("ghost.py"))
+                .expect("copy bundled Python helpers");
             copy_dir(Path::new("skills"), &profile_dir.join("skills"));
             fs::copy("ui/ghost-orb.ico", profile_dir.join("ghost-orb.ico")).ok();
             // ghost.exe cannot start without it, so every build puts it there. (In use while
             // Ghost runs; then the one already there is the same file.)
             let loader = profile_dir.join("WebView2Loader.dll");
             if let Err(e) = fs::copy("resources/WebView2Loader.dll", &loader) {
-                assert!(loader.exists(), "WebView2Loader.dll could not be placed next to ghost.exe: {e}");
+                assert!(
+                    loader.exists(),
+                    "WebView2Loader.dll could not be placed next to ghost.exe: {e}"
+                );
             }
         }
     }

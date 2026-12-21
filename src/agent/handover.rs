@@ -68,27 +68,107 @@ pub const PERMISSIONS: &[Permission] = &[
 ];
 
 /// Words that say the next thing is done by somebody: "then order", "please post".
-const LEADS: &[&str] = &["and", "then", "to", "please", "also", "or", "will", "should", "must", "can", "could", "may", "auto", "automatically", "not", "don't", "dont", "never"];
+const LEADS: &[&str] = &[
+    "and",
+    "then",
+    "to",
+    "please",
+    "also",
+    "or",
+    "will",
+    "should",
+    "must",
+    "can",
+    "could",
+    "may",
+    "auto",
+    "automatically",
+    "not",
+    "don't",
+    "dont",
+    "never",
+];
 
 /// What looks like a sign but is something else: "in order to", "read the book", "a blog post".
 fn only_a_noun(w: &[String], i: usize) -> bool {
-    let at = |d: i64| usize::try_from(i as i64 + d).ok().and_then(|k| w.get(k)).map(String::as_str).unwrap_or("");
+    let at = |d: i64| {
+        usize::try_from(i as i64 + d)
+            .ok()
+            .and_then(|k| w.get(k))
+            .map(String::as_str)
+            .unwrap_or("")
+    };
     let led = i == 0 || LEADS.contains(&at(-1));
-    let told = |d: i64| matches!(at(d), "karo" | "kar" | "karna" | "karke" | "kardo" | "करो" | "कर" | "करना" | "करके" | "करें" | "कीजिए");
+    let told = |d: i64| {
+        matches!(
+            at(d),
+            "karo"
+                | "kar"
+                | "karna"
+                | "karke"
+                | "kardo"
+                | "करो"
+                | "कर"
+                | "करना"
+                | "करके"
+                | "करें"
+                | "कीजिए"
+        )
+    };
     match w[i].as_str() {
         "order" | "orders" => {
-            matches!(at(-1), "in" | "alphabetical" | "sort" | "sorted" | "ascending" | "descending" | "right" | "same" | "this" | "that" | "random" | "reverse" | "which")
-                || matches!(at(1), "of" | "by" | "to")
+            matches!(
+                at(-1),
+                "in" | "alphabetical"
+                    | "sort"
+                    | "sorted"
+                    | "ascending"
+                    | "descending"
+                    | "right"
+                    | "same"
+                    | "this"
+                    | "that"
+                    | "random"
+                    | "reverse"
+                    | "which"
+            ) || matches!(at(1), "of" | "by" | "to")
                 || (w[i] == "orders" && !led)
         }
-        "book" | "books" => !(told(1) || (led && w[i] == "book") || matches!(at(1), "ticket" | "tickets" | "flight" | "flights" | "hotel" | "me" | "my")),
+        "book" | "books" => {
+            !(told(1)
+                || (led && w[i] == "book")
+                || matches!(
+                    at(1),
+                    "ticket" | "tickets" | "flight" | "flights" | "hotel" | "me" | "my"
+                ))
+        }
         "post" | "posts" => !(told(1) || (led && w[i] == "post")),
-        "mail" | "mails" | "email" | "emails" => !(told(1) || (led && !w[i].ends_with('s') && !matches!(at(1), "address" | "addresses" | "id" | "ids" | "list" | "lists"))),
+        "mail" | "mails" | "email" | "emails" => {
+            !(told(1)
+                || (led
+                    && !w[i].ends_with('s')
+                    && !matches!(
+                        at(1),
+                        "address" | "addresses" | "id" | "ids" | "list" | "lists"
+                    )))
+        }
         "reply" => matches!(at(1), "with" | "in" | "as" | "only"),
         "pay" => at(1) == "attention",
         "upload" => matches!(at(1), "date" | "dates" | "speed" | "time"),
         "remove" | "removed" | "removing" => (1..=3).any(|d| {
-            matches!(at(d), "duplicate" | "duplicates" | "background" | "backgrounds" | "noise" | "formatting" | "whitespace" | "watermark" | "errors" | "typos")
+            matches!(
+                at(d),
+                "duplicate"
+                    | "duplicates"
+                    | "background"
+                    | "backgrounds"
+                    | "noise"
+                    | "formatting"
+                    | "whitespace"
+                    | "watermark"
+                    | "errors"
+                    | "typos"
+            )
         }),
         "setup" => !told(1) && matches!(at(-1), "the" | "a" | "my" | "this" | "current" | "best"),
         _ => false,
@@ -101,11 +181,38 @@ fn ruled_out(w: &[String], i: usize) -> bool {
         .iter()
         .rev()
         // "don't wait, then send it": the no belongs to what stands before the break.
-        .take_while(|x| !matches!(x.as_str(), "then" | "but" | "and" | "phir" | "फिर" | "लेकिन" | "और" | "aur"))
-        .any(|x| matches!(x.as_str(), "not" | "don't" | "dont" | "doesn't" | "never" | "without" | "no" | "avoid" | "cannot" | "mat" | "bina" | "मत" | "बिना"));
+        .take_while(|x| {
+            !matches!(
+                x.as_str(),
+                "then" | "but" | "and" | "phir" | "फिर" | "लेकिन" | "और" | "aur"
+            )
+        })
+        .any(|x| {
+            matches!(
+                x.as_str(),
+                "not"
+                    | "don't"
+                    | "dont"
+                    | "doesn't"
+                    | "never"
+                    | "without"
+                    | "no"
+                    | "avoid"
+                    | "cannot"
+                    | "mat"
+                    | "bina"
+                    | "मत"
+                    | "बिना"
+            )
+        });
     let after = w[i + 1..w.len().min(i + 4)]
         .iter()
-        .take_while(|x| !matches!(x.as_str(), "then" | "but" | "and" | "phir" | "फिर" | "लेकिन" | "और" | "aur"))
+        .take_while(|x| {
+            !matches!(
+                x.as_str(),
+                "then" | "but" | "and" | "phir" | "फिर" | "लेकिन" | "और" | "aur"
+            )
+        })
         .any(|x| matches!(x.as_str(), "mat" | "nahi" | "nahin" | "नहीं" | "मत"));
     before || after
 }
@@ -119,12 +226,20 @@ fn is_form_of(word: &str, sign: &str) -> bool {
         return false;
     }
     ["s", "es", "d", "ed", "ing", "er"].iter().any(|end| {
-        let Some(root) = word.strip_suffix(end) else { return false };
+        let Some(root) = word.strip_suffix(end) else {
+            return false;
+        };
         let b = root.as_bytes();
         root == sign
             || (matches!(*end, "ed" | "ing" | "er") && format!("{root}e") == sign)
-            || (matches!(*end, "ed" | "ing") && b.len() > 3 && b[b.len() - 1] == b[b.len() - 2] && &root[..root.len() - 1] == sign)
-            || (matches!(*end, "es" | "ed") && root.strip_suffix('i').is_some_and(|r| format!("{r}y") == sign))
+            || (matches!(*end, "ed" | "ing")
+                && b.len() > 3
+                && b[b.len() - 1] == b[b.len() - 2]
+                && &root[..root.len() - 1] == sign)
+            || (matches!(*end, "es" | "ed")
+                && root
+                    .strip_suffix('i')
+                    .is_some_and(|r| format!("{r}y") == sign))
     })
 }
 
@@ -132,9 +247,16 @@ fn is_form_of(word: &str, sign: &str) -> bool {
 fn places(w: &[String], sign: &str) -> Vec<usize> {
     let parts: Vec<&str> = sign.split(' ').collect();
     if parts.len() > 1 {
-        return w.windows(parts.len()).enumerate().filter(|(_, x)| x.iter().zip(&parts).all(|(a, b)| a == b)).map(|(i, _)| i).collect();
+        return w
+            .windows(parts.len())
+            .enumerate()
+            .filter(|(_, x)| x.iter().zip(&parts).all(|(a, b)| a == b))
+            .map(|(i, _)| i)
+            .collect();
     }
-    (0..w.len()).filter(|i| is_form_of(&w[*i], sign) && !only_a_noun(w, *i)).collect()
+    (0..w.len())
+        .filter(|i| is_form_of(&w[*i], sign) && !only_a_noun(w, *i))
+        .collect()
 }
 
 #[derive(Debug, Clone, Default)]
@@ -166,13 +288,21 @@ impl Handover {
 
     /// Permissions this work looks like it needs and nobody has answered yet.
     pub fn missing(&self) -> Vec<&'static Permission> {
-        PERMISSIONS.iter().filter(|p| !self.settled(p.key) && self.speaks_of(p) == Some(true)).collect()
+        PERMISSIONS
+            .iter()
+            .filter(|p| !self.settled(p.key) && self.speaks_of(p) == Some(true))
+            .collect()
     }
 
     /// What the instruction itself forbids ("do not send it") and the user did not grant.
     fn forbidden(&self) -> Vec<String> {
         let mut out = self.denied.clone();
-        out.extend(PERMISSIONS.iter().filter(|p| !self.settled(p.key) && self.speaks_of(p) == Some(false)).map(|p| p.key.to_owned()));
+        out.extend(
+            PERMISSIONS
+                .iter()
+                .filter(|p| !self.settled(p.key) && self.speaks_of(p) == Some(false))
+                .map(|p| p.key.to_owned()),
+        );
         out
     }
 
@@ -204,13 +334,21 @@ impl Handover {
     pub fn brief(&self) -> String {
         let join = |l: &[String]| {
             let l: Vec<String> = l.iter().map(|s| key(s)).filter(|s| !s.is_empty()).collect();
-            if l.is_empty() { "nothing special".to_owned() } else { l.join(", ") }
+            if l.is_empty() {
+                "nothing special".to_owned()
+            } else {
+                l.join(", ")
+            }
         };
         let mut out = self.instruction.trim().to_owned();
         if !self.done_when.trim().is_empty() {
             out.push_str(&format!("\n\nFinished when: {}", self.done_when.trim()));
         }
-        out.push_str(&format!("\n\n{ALLOWED}{}\n{FORBIDDEN}{}", join(&self.granted), join(&self.forbidden())));
+        out.push_str(&format!(
+            "\n\n{ALLOWED}{}\n{FORBIDDEN}{}",
+            join(&self.granted),
+            join(&self.forbidden())
+        ));
         out
     }
 }
@@ -232,7 +370,11 @@ pub fn allows(request: &str, k: &str) -> Option<bool> {
 
 /// What the user was asked and said no to (not merely never asked about).
 pub fn denied(request: &str, k: &str) -> bool {
-    request.lines().rev().find_map(|l| l.strip_prefix(FORBIDDEN)).is_some_and(|l| l.split(',').any(|x| x.trim() == k))
+    request
+        .lines()
+        .rev()
+        .find_map(|l| l.strip_prefix(FORBIDDEN))
+        .is_some_and(|l| l.split(',').any(|x| x.trim() == k))
 }
 
 /// How the user's no reaches the workers.
@@ -245,7 +387,12 @@ pub fn refuses(request: &str, tool: &str, input: &serde_json::Value) -> Option<S
         return None;
     }
     let said = || {
-        ["command", "code", "input"].iter().filter_map(|k| input[*k].as_str()).collect::<Vec<_>>().join(" ").to_lowercase()
+        ["command", "code", "input"]
+            .iter()
+            .filter_map(|k| input[*k].as_str())
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_lowercase()
     };
     let shell = matches!(tool, "run_shell" | "pty_terminal" | "run_python");
     let name = tool.to_lowercase();
@@ -253,18 +400,51 @@ pub fn refuses(request: &str, tool: &str, input: &serde_json::Value) -> Option<S
     let runs = |l: &[&str]| {
         shell && {
             let c = said();
-            l.iter().any(|x| c.match_indices(x).any(|(i, _)| i == 0 || !c[..i].ends_with(|p: char| p.is_alphanumeric() || p == '-' || p == '_')))
+            l.iter().any(|x| {
+                c.match_indices(x).any(|(i, _)| {
+                    i == 0
+                        || !c[..i].ends_with(|p: char| p.is_alphanumeric() || p == '-' || p == '_')
+                })
+            })
         }
     };
-    let key = if matches!(tool, "social_post" | "social_schedule") || named(&["send", "post", "reply", "publish", "submit", "forward"]) || runs(&["send-mailmessage", "smtplib"]) {
+    let key = if matches!(tool, "social_post" | "social_schedule")
+        || named(&["send", "post", "reply", "publish", "submit", "forward"])
+        || runs(&["send-mailmessage", "smtplib"])
+    {
         "send"
-    } else if tool == "ghost_install_github" || runs(&["winget install", "choco install", "scoop install", "pip install", "pip3 install", "npm install -g", "npm i -g", "msiexec", "install-package", "install-module"]) {
+    } else if tool == "ghost_install_github"
+        || runs(&[
+            "winget install",
+            "choco install",
+            "scoop install",
+            "pip install",
+            "pip3 install",
+            "npm install -g",
+            "npm i -g",
+            "msiexec",
+            "install-package",
+            "install-module",
+        ])
+    {
         "install"
     } else if tool == "recycle_path" || named(&["delete", "remove", "trash"]) {
         "delete"
     } else if named(&["pay", "order", "purchase", "checkout", "buy"]) {
         "pay"
-    } else if runs(&["nmap ", "nuclei ", "sqlmap", "ffuf ", "hydra ", "nikto", "masscan", "gobuster", "dirsearch", "wpscan", "feroxbuster"]) {
+    } else if runs(&[
+        "nmap ",
+        "nuclei ",
+        "sqlmap",
+        "ffuf ",
+        "hydra ",
+        "nikto",
+        "masscan",
+        "gobuster",
+        "dirsearch",
+        "wpscan",
+        "feroxbuster",
+    ]) {
         "security_test"
     } else {
         return None;
@@ -287,8 +467,25 @@ pub fn wait_secs(tool: &str, drives_screen: bool) -> u64 {
     }
     let looks_up = is_heavy_tool(tool)
         || tool.starts_with("browser_")
-        || matches!(tool, "app_launch" | "app_close" | "open" | "see_screen" | "screen_capture" | "desktop" | "list_dir" | "recall" | "focus_window" | "system_monitor" | "weather");
-    if looks_up { 20 } else { 8 }
+        || matches!(
+            tool,
+            "app_launch"
+                | "app_close"
+                | "open"
+                | "see_screen"
+                | "screen_capture"
+                | "desktop"
+                | "list_dir"
+                | "recall"
+                | "focus_window"
+                | "system_monitor"
+                | "weather"
+        );
+    if looks_up {
+        20
+    } else {
+        8
+    }
 }
 
 /// What Gemini is told when a tool it no longer waited for has finished.
@@ -304,7 +501,13 @@ pub fn late_note(tool: &str, text: &str, is_error: bool) -> String {
 pub fn is_long_tool(name: &str) -> bool {
     matches!(
         name,
-        "spawn_agents" | "team_run" | "autopilot_start" | "ghost_flow_start" | "ghost_sky_run" | "ghost_sky_extract" | "orchestration_resume"
+        "spawn_agents"
+            | "team_run"
+            | "autopilot_start"
+            | "ghost_flow_start"
+            | "ghost_sky_run"
+            | "ghost_sky_extract"
+            | "orchestration_resume"
     )
 }
 
@@ -312,8 +515,20 @@ pub fn is_long_tool(name: &str) -> bool {
 pub fn is_heavy_tool(name: &str) -> bool {
     matches!(
         name,
-        "run_shell" | "run_python" | "pty_terminal" | "cli_anything" | "web_search" | "fetch_url" | "public_api_fetch"
-            | "read_file" | "read_lines" | "search_files" | "write_file" | "replace_text" | "edit_lines" | "browser_text"
+        "run_shell"
+            | "run_python"
+            | "pty_terminal"
+            | "cli_anything"
+            | "web_search"
+            | "fetch_url"
+            | "public_api_fetch"
+            | "read_file"
+            | "read_lines"
+            | "search_files"
+            | "write_file"
+            | "replace_text"
+            | "edit_lines"
+            | "browser_text"
     )
 }
 
@@ -343,7 +558,10 @@ mod tests {
     use super::*;
 
     fn h(s: &str) -> Handover {
-        Handover { instruction: s.into(), ..Default::default() }
+        Handover {
+            instruction: s.into(),
+            ..Default::default()
+        }
     }
     fn keys(s: &str) -> Vec<&'static str> {
         h(s).missing().iter().map(|p| p.key).collect()
@@ -351,17 +569,35 @@ mod tests {
 
     #[test]
     fn needed_permissions_are_found_in_hindi_and_english() {
-        assert_eq!(keys("Log in to HackerOne and submit the report"), ["sign_in", "send"]);
+        assert_eq!(
+            keys("Log in to HackerOne and submit the report"),
+            ["sign_in", "send"]
+        );
         assert_eq!(keys("Hugging Face का bug bounty करो"), ["security_test"]);
         assert_eq!(keys("पुरानी files डिलीट कर दो"), ["delete"]);
         assert_eq!(keys("मम्मी को मेल भेज दो"), ["send"]);
-        assert_eq!(keys("Install nuclei and register on Bugcrowd"), ["create_account", "install", "security_test"]);
+        assert_eq!(
+            keys("Install nuclei and register on Bugcrowd"),
+            ["create_account", "install", "security_test"]
+        );
         assert!(keys("summarise this article").is_empty());
-        assert!(keys("a postcard facebook page").is_empty(), "whole words only");
+        assert!(
+            keys("a postcard facebook page").is_empty(),
+            "whole words only"
+        );
         // Every ending of the word.
-        assert_eq!(keys("Keep deleting old logs after submitting the forms"), ["send", "delete"]);
-        assert_eq!(keys("Try registering there, then keep paying the invoices"), ["create_account", "pay"]);
-        assert_eq!(keys("amazon se charger order kar do aur report mail karo"), ["send", "pay"]);
+        assert_eq!(
+            keys("Keep deleting old logs after submitting the forms"),
+            ["send", "delete"]
+        );
+        assert_eq!(
+            keys("Try registering there, then keep paying the invoices"),
+            ["create_account", "pay"]
+        );
+        assert_eq!(
+            keys("amazon se charger order kar do aur report mail karo"),
+            ["send", "pay"]
+        );
         assert_eq!(keys("Find flights and book the cheapest"), ["pay"]);
     }
 
@@ -380,7 +616,10 @@ mod tests {
             "Apply the dark theme to the page layout",
         ] {
             let got = keys(s);
-            assert!(got.is_empty() || (s.starts_with("Apply") && got == ["send"]), "{s}: {got:?}");
+            assert!(
+                got.is_empty() || (s.starts_with("Apply") && got == ["send"]),
+                "{s}: {got:?}"
+            );
         }
     }
 
@@ -397,24 +636,54 @@ mod tests {
             assert!(denied(&h(s).brief(), k), "{s}: {}", h(s).brief());
         }
         // Allowed in one place, forbidden in another: that has to be asked.
-        assert_eq!(keys("Do not send the draft, then send the final report"), ["send"]);
+        assert_eq!(
+            keys("Do not send the draft, then send the final report"),
+            ["send"]
+        );
     }
 
     #[test]
     fn a_no_holds_even_if_the_worker_overlooks_it() {
         use serde_json::json;
-        let b = Handover { instruction: "List my mails".into(), granted: vec!["sign_in".into()], denied: vec!["send".into(), "install".into(), "security test".into()], ..Default::default() }.brief();
-        assert!(refuses(&b, "mcp_gmail_send_email", &json!({})).unwrap().contains("send"));
-        assert!(refuses(&b, "run_shell", &json!({"command": "python -m pip install requests"})).is_some());
+        let b = Handover {
+            instruction: "List my mails".into(),
+            granted: vec!["sign_in".into()],
+            denied: vec!["send".into(), "install".into(), "security test".into()],
+            ..Default::default()
+        }
+        .brief();
+        assert!(refuses(&b, "mcp_gmail_send_email", &json!({}))
+            .unwrap()
+            .contains("send"));
+        assert!(refuses(
+            &b,
+            "run_shell",
+            &json!({"command": "python -m pip install requests"})
+        )
+        .is_some());
         assert!(refuses(&b, "run_shell", &json!({"command": "nmap -sV x.example"})).is_some());
-        assert!(refuses(&b, "run_shell", &json!({"command": "Get-ChildItem .\\my-nmap -Recurse"})).is_none());
-        assert!(refuses(&b, "mcp_gmail_search", &json!({})).is_none() && refuses(&b, "recycle_path", &json!({})).is_none(), "never asked about is not a no");
+        assert!(refuses(
+            &b,
+            "run_shell",
+            &json!({"command": "Get-ChildItem .\\my-nmap -Recurse"})
+        )
+        .is_none());
+        assert!(
+            refuses(&b, "mcp_gmail_search", &json!({})).is_none()
+                && refuses(&b, "recycle_path", &json!({})).is_none(),
+            "never asked about is not a no"
+        );
         assert!(refuses("typed in chat", "mcp_gmail_send_email", &json!({})).is_none());
     }
 
     #[test]
     fn a_slow_answer_still_arrives() {
-        assert!(wait_secs("web_search", false) >= 20 && wait_secs("desktop", true) == 45 && wait_secs("desktop", false) == 20 && wait_secs("remember", false) < 10);
+        assert!(
+            wait_secs("web_search", false) >= 20
+                && wait_secs("desktop", true) == 45
+                && wait_secs("desktop", false) == 20
+                && wait_secs("remember", false) < 10
+        );
         let n = late_note("web_search", &"x".repeat(9000), false);
         assert!(n.contains("finished") && n.chars().count() < 4_500);
         assert!(late_note("run_shell", "exit code 1", true).contains("FAILED"));
@@ -424,7 +693,11 @@ mod tests {
     fn nothing_starts_until_the_user_has_answered() {
         let mut t = h("Research Hugging Face bug bounty and submit a report");
         let why = t.check().unwrap_err();
-        assert!(why.contains("NOT STARTED") && why.contains("key: send") && why.contains("key: security_test"));
+        assert!(
+            why.contains("NOT STARTED")
+                && why.contains("key: send")
+                && why.contains("key: security_test")
+        );
         t.granted = vec!["Security Test".into()];
         t.denied = vec!["send".into()];
         assert!(t.check().unwrap_err().contains("what you understood"));
@@ -433,7 +706,10 @@ mod tests {
         t.done_when = "a written report".into();
         assert!(t.check().is_ok());
         assert!(h("").check().is_err());
-        assert!(h("play some music").check().is_ok(), "small things are not slowed down");
+        assert!(
+            h("play some music").check().is_ok(),
+            "small things are not slowed down"
+        );
     }
 
     #[test]
@@ -447,9 +723,19 @@ mod tests {
         };
         let b = t.brief();
         assert!(b.contains("Finished when: a list"));
-        assert_eq!((allows(&b, "sign_in"), allows(&b, "send"), allows(&b, "pay")), (Some(true), Some(false), Some(false)));
+        assert_eq!(
+            (allows(&b, "sign_in"), allows(&b, "send"), allows(&b, "pay")),
+            (Some(true), Some(false), Some(false))
+        );
         assert_eq!(allows("just a chat request", "pay"), None);
-        let all = Handover { granted: vec!["all".into()], denied: vec!["pay".into()], ..t };
-        assert_eq!((allows(&all.brief(), "send"), allows(&all.brief(), "pay")), (Some(true), Some(false)));
+        let all = Handover {
+            granted: vec!["all".into()],
+            denied: vec!["pay".into()],
+            ..t
+        };
+        assert_eq!(
+            (allows(&all.brief(), "send"), allows(&all.brief(), "pay")),
+            (Some(true), Some(false))
+        );
     }
 }
