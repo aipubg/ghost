@@ -1,0 +1,7 @@
+/target/
+/dist/
+/.tools/
+/.venv/
+__pycache__/
+*.pyc
+desktop.ini

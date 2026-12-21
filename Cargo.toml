@@ -1,0 +1,133 @@
+﻿[package]
+name = "ghost"
+version = "0.1.0"
+edition = "2021"
+description = "Ghost – native AI assistant for Windows"
+authors = ["Ghost"]
+build = "build.rs"
+
+[[bin]]
+name = "ghost"
+path = "src/main.rs"
+
+[dependencies]
+# Window + WebView2
+tao   = "0.16"
+wry   = { version = "0.24", features = ["devtools"] }
+
+# Windows Win32 / WinRT APIs
+windows = { version = "0.52", features = [
+    "Win32_Foundation",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Controls",
+    "Win32_UI_Accessibility",
+    "Win32_System_DataExchange",
+    "Win32_System_Memory",
+    "Win32_Graphics_Gdi",
+    "Win32_Graphics_Dwm",
+    "Win32_Media_Audio",
+    "Win32_Media_KernelStreaming",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Variant",
+    "Win32_System_Threading",
+    "Win32_System_JobObjects",
+    "Win32_System_LibraryLoader",
+    "Win32_System_ProcessStatus",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_Networking_WinSock",
+    "Win32_System_WinRT",
+    "Win32_Security",
+    "Win32_Security_Cryptography",   # DPAPI credential vault
+    "Win32_Storage_FileSystem",
+    "Win32_System_Registry",
+    "Win32_System_Console",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Graphics_Direct3D11",
+    # Modern WinRT / Windows App SDK APIs
+    "Media_SpeechSynthesis",
+    "Media_Playback",
+    "Media_Core",
+    "Media_Ocr",              # text on the screen for background workers
+    "Graphics_Imaging",
+    "Globalization",
+    "UI_Notifications",
+    "Data_Xml_Dom",
+    "System",
+    "Storage",
+    "Storage_Streams",
+    "Foundation",
+    "Foundation_Collections",
+] }
+
+# Serialization
+serde        = { version = "1", features = ["derive"] }
+serde_json   = "1"
+
+# Async runtime
+tokio        = { version = "1", features = ["full"] }
+
+# Utilities
+anyhow       = "1"
+tracing      = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+once_cell    = "1"
+dirs         = "5"
+chrono       = { version = "0.4", features = ["clock", "std", "serde"] }
+unicode-segmentation = "1"
+# native-tls = Windows SChannel + system certificate store (no C crypto build needed)
+reqwest      = { version = "0.11", features = ["blocking", "multipart", "json", "native-tls"], default-features = false }
+hound        = "3"       # WAV files: speech clips for Gemini, test audio
+png          = "0.17"    # PNG encoding in screen.rs
+scopeguard   = "1"       # defer! macro in screen.rs
+device_query = "4.0"
+portable-pty = "0.9"
+
+# -- Agent runtime
+rusqlite     = { version = "0.31", features = ["bundled"] }
+async-trait  = "0.1"
+tokio-util   = { version = "0.7", features = ["rt"] }
+urlencoding  = "2"
+futures      = "0.3"
+tokio-tungstenite = { version = "0.26", features = ["native-tls"] }
+sha2         = "0.10"
+base64       = "0.22"
+serde_yaml   = "0.9"
+regex        = "1"
+uuid         = { version = "1", features = ["v4"] }
+globset      = "0.4"
+walkdir      = "2"
+flate2       = "1"       # office documents and PDF (already in the tree through png)
+
+[build-dependencies]
+# embed Windows resources (icon, manifest)
+# winres = "0.1"   # uncomment if winres is available
+
+[profile.release]
+opt-level   = 3
+lto         = true
+strip       = "symbols"
+
+[profile.dev]
+opt-level   = 1
+debug       = 0
+strip       = "debuginfo"
+
+# This PC's i9-14900K logs corrected machine checks (WHEA: internal parity
+# errors on two cores) at the moments rustc and gcc crash with
+# STATUS_ACCESS_VIOLATION. Optimising Ghost's own crate is the heaviest step and
+# failed every time at opt-level 1, 2 and s; unoptimised it builds. The libraries
+# stay optimised. Remove this once the CPU is fixed (BIOS microcode or a
+# replacement) and an optimised build passes again.
+[profile.dev.package.ghost]
+opt-level = 0
+
+[profile.test]
+opt-level   = 0
+debug       = 0

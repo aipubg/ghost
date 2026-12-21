@@ -1,0 +1,17 @@
+{
+  "id": "example-time-server",
+  "title": "Example: Time Server",
+  "description": "Sample community plugin. Copy this folder to %APPDATA%\\Ghost\\plugins to try the Plugin SDK.",
+  "category": "core",
+  "version": "1.0.0",
+  "author": "Ghost",
+  "icon": "icon.svg",
+  "brand_color": "#1F2937",
+  "keywords": ["example", "time", "sdk"],
+  "trust": "sandboxed",
+  "allow_write": false,
+  "mcp": {
+    "command": "uvx",
+    "args": ["mcp-server-time"]
+  }
+}

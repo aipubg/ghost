@@ -1,0 +1,5 @@
+[build]
+incremental = false
+# Rust's build output (target: gigabytes, rebuilt on every build) goes to E:\ghost-delete, never
+# into the project. Relative to the project folder. Safe to delete at any time.
+target-dir = "../ghost-delete/target"

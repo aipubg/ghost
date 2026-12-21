@@ -1,0 +1,8 @@
+# Python packages for Ghost's helpers: system_monitor and process_cleanup (psutil) and the
+# live voice, stt/pipecat_voice.py (Gemini Live with Silero VAD). The Rust runtime does the rest.
+# Keep this Python to these: a tool Ghost installs from GitHub gets an environment of its own
+# (.venv in its folder), so it can never break the voice.
+psutil
+numpy
+pipecat-ai[google,silero]==1.17.0
+pyaudio
