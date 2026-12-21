@@ -18,6 +18,7 @@ const MAX_OUTPUT_BYTES: usize = 512 * 1024; // 512 KB output ring buffer
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PtyInfo {
     pub id: String,
+    pub owner: String,
     pub shell: String,
     pub cols: u16,
     pub rows: u16,
@@ -27,6 +28,7 @@ pub struct PtyInfo {
 
 struct ActiveSession {
     id: String,
+    owner: String,
     shell: String,
     cols: u16,
     rows: u16,
@@ -44,7 +46,7 @@ static SESSIONS: Lazy<Arc<RwLock<HashMap<String, ActiveSession>>>> =
 static SESSION_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 /// Spawn a new pseudo-terminal session (ConPTY on Windows).
-pub fn spawn(shell: Option<&str>, cols: u16, rows: u16) -> Result<String> {
+pub fn spawn(owner: Option<&str>, shell: Option<&str>, cols: u16, rows: u16) -> Result<String> {
     let pty_system = native_pty_system();
     let size = PtySize {
         rows: if rows == 0 { 24 } else { rows },
@@ -142,6 +144,7 @@ pub fn spawn(shell: Option<&str>, cols: u16, rows: u16) -> Result<String> {
 
     let session = ActiveSession {
         id: session_id.clone(),
+        owner: owner.unwrap_or_default().to_string(),
         shell: target_shell.to_string(),
         cols: size.cols,
         rows: size.rows,
@@ -275,6 +278,7 @@ pub fn list_sessions() -> Vec<PtyInfo> {
         .values()
         .map(|s| PtyInfo {
             id: s.id.clone(),
+            owner: s.owner.clone(),
             shell: s.shell.clone(),
             cols: s.cols,
             rows: s.rows,
@@ -305,7 +309,7 @@ mod tests {
         } else {
             "sh -c 'echo GHOST_PTY_OK'"
         };
-        let session_id = spawn(Some(shell), 80, 24).expect("spawn PTY session");
+        let session_id = spawn(None, Some(shell), 80, 24).expect("spawn PTY session");
         assert!(session_id.starts_with("pty-"));
 
         // Verify active in session list

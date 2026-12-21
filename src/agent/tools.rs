@@ -2397,7 +2397,7 @@ async fn dispatch(ctx: &RunCtx, name: &str, input: &Value) -> Result<ToolOutput>
                     let shell = input["shell"].as_str();
                     let cols = input["cols"].as_u64().unwrap_or(80) as u16;
                     let rows = input["rows"].as_u64().unwrap_or(24) as u16;
-                    let id = crate::pty::spawn(shell, cols, rows)?;
+                    let id = crate::pty::spawn(None, shell, cols, rows)?;
                     Ok(ToolOutput::ok(format!(
                         "PTY session spawned successfully: {id}"
                     )))
@@ -2411,7 +2411,7 @@ async fn dispatch(ctx: &RunCtx, name: &str, input: &Value) -> Result<ToolOutput>
                         .or(input["text"].as_str())
                         .context("`input` required")?;
                     if !crate::pty::list_sessions().iter().any(|s| s.id == id) {
-                        let _ = crate::pty::spawn(None, 80, 24);
+                        let _ = crate::pty::spawn(None, None, 80, 24);
                     }
                     crate::pty::write(id, data)?;
                     Ok(ToolOutput::ok(format!(
@@ -2423,7 +2423,7 @@ async fn dispatch(ctx: &RunCtx, name: &str, input: &Value) -> Result<ToolOutput>
                     let id = input["session_id"].as_str().unwrap_or("pty-1");
                     let clear = input["clear"].as_bool().unwrap_or(false);
                     if !crate::pty::list_sessions().iter().any(|s| s.id == id) {
-                        let _ = crate::pty::spawn(None, 80, 24);
+                        let _ = crate::pty::spawn(None, None, 80, 24);
                     }
                     let out = crate::pty::read(id, clear)?;
                     Ok(ToolOutput::ok(if out.is_empty() {
