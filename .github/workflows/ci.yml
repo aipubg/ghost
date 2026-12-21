@@ -15,11 +15,10 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Install MinGW (MSYS2)
-        uses: egor-tensin/setup-msys2@v1
+        uses: msys2/setup-msys2@v2
         with:
-          msystem: mingw64
-          install: >-
-            mingw-w64-x86_64-toolchain
+          msystem: MINGW64
+          install: mingw-w64-x86_64-toolchain
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
@@ -27,17 +26,17 @@ jobs:
       - name: cargo fmt --check
         run: cargo fmt --check
         env:
-          PATH: ${{ env.PATH }}:C:/msys64/mingw64/bin
+          PATH: C:\msys64\mingw64\bin;${{ env.PATH }}
 
       - name: cargo clippy
         run: cargo clippy -- -D warnings
         env:
-          PATH: ${{ env.PATH }}:C:/msys64/mingw64/bin
+          PATH: C:\msys64\mingw64\bin;${{ env.PATH }}
 
       - name: cargo test
         run: cargo test
         env:
-          PATH: ${{ env.PATH }}:C:/msys64/mingw64/bin
+          PATH: C:\msys64\mingw64\bin;${{ env.PATH }}
 
       - name: Install Python
         uses: actions/setup-python@v5
