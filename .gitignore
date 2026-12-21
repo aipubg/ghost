@@ -3,3 +3,11 @@
 __pycache__/
 *.pyc
 desktop.ini
+# Ghost's live data (never committed)
+dist/Ghost/data/browser-profile/
+dist/Ghost/data/webview2/
+dist/Ghost/data/memory_vault/
+dist/Ghost/data/vault.json
+dist/Ghost/data/settings.json
+dist/Ghost/data/mcp.json
+dist/Ghost/data/ghost.log

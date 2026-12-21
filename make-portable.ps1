@@ -50,6 +50,17 @@ if (-not $NoLiveVoice) {
 
 if (-not $UseAppData) { New-Item -ItemType Directory -Force -Path (Join-Path $Out 'data') | Out-Null }
 
+# Safety: warn before packaging a developer's live profile data into a release.
+$dataDir = Join-Path $Out 'data'
+$liveMarkers = @('Login Data', 'Cookies', 'vault.json', 'ghost_memory.db')
+$foundMarkers = $liveMarkers | Where-Object { Test-Path -LiteralPath (Join-Path $dataDir $_) }
+if ($foundMarkers) {
+    Write-Warning "Refusing to package live user data into a release."
+    Write-Warning "Found in $dataDir: $($foundMarkers -join ', ')"
+    Write-Warning "Remove these files from `data` and re-run, or use -UseAppData to keep settings outside the package."
+    throw "Live user data detected in $dataDir; aborting to prevent shipping it."
+}
+
 $size = (Get-ChildItem -LiteralPath $Out -Recurse -File -Force | Measure-Object Length -Sum).Sum / 1MB
 "Ghost is in $Out ({0:N0} MB). Copy the whole folder anywhere and start ghost.exe." -f $size
 if (-not $UseAppData) {
