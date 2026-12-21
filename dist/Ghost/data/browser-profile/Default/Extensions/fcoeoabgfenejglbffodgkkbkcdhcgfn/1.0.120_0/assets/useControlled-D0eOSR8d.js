@@ -1,0 +1,1 @@
+import{X as t,et as e}from"./lastWindow-WKNmcCNt.js";var a=e(t(),1);function o({controlled:t,default:e,name:o,state:s="value"}){const{current:r}=a.useRef(void 0!==t),[n,u]=a.useState(()=>e);return[r&&void 0!==t?t:n,a.useCallback(t=>{r||u(t)},[])]}export{o as t};

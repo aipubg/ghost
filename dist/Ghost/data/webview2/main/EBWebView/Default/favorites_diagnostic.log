@@ -1,0 +1,68 @@
+2026-12-19 12:19:25.915: [INFO] CurrentProfilePath: E:\ghost\dist\Ghost\data\webview2\main\EBWebView\Default
+2026-12-19 12:19:25.915: [INFO] Profiles total count: 1
+2026-12-19 12:19:25.915: [INFO] Profile: name=Profile 1 path=E:\ghost\dist\Ghost\data\webview2\main\EBWebView\Default lastActive=null
+2026-12-19 12:19:25.915: [INFO] LastUsedProfileDir: E:\ghost\dist\Ghost\data\webview2\main\EBWebView\Default
+2026-12-19 12:19:25.915: [INFO] OnDoneLoading sync enabled: 0
+2026-12-19 12:19:25.915: [INFO] BookmarkModelLoaded, ids_reassigned: 0
+2026-12-19 12:19:25.915: [INFO] BookmarksLoadDropped droppedNodes=0
+2026-12-19 12:19:25.915: [INFO] BookmarksSnapshot Startup total=0 bar=0 other=0 mobile=0 showBar=0 showBarNTP=1
+2026-12-19 13:06:49.202: [INFO] BookmarksSnapshot Shutdown total=0 bar=0 other=0 mobile=0 showBar=0 showBarNTP=1
+2026-12-19 13:07:35.215: [INFO] CurrentProfilePath: E:\ghost\dist\Ghost\data\webview2\main\EBWebView\Default
+2026-12-19 13:07:35.215: [INFO] Profiles total count: 1
+2026-12-19 13:07:35.215: [INFO] Profile: name=Profile 1 path=E:\ghost\dist\Ghost\data\webview2\main\EBWebView\Default lastActive=2026-12-19T13:06:46.456Z
+2026-12-19 13:07:35.215: [INFO] LastUsedProfileDir: E:\ghost\dist\Ghost\data\webview2\main\EBWebView\Default
+2026-12-19 13:07:35.215: [INFO] MostRecentlyActiveProfile: name=Profile 1 path=E:\ghost\dist\Ghost\data\webview2\main\EBWebView\Default lastActive=2026-12-19T13:06:46.456Z
+2026-12-19 13:07:35.215: [INFO] OnDoneLoading sync enabled: 0
+2026-12-19 13:07:35.215: [INFO] BookmarkModelLoaded, ids_reassigned: 0
+2026-12-19 13:07:35.215: [INFO] BookmarksLoadDropped droppedNodes=0
+2026-12-19 13:07:35.215: [INFO] BookmarksSnapshot Startup total=0 bar=0 other=0 mobile=0 showBar=0 showBarNTP=1
+2026-12-19 18:11:16.918: [INFO] BookmarksSnapshot Shutdown total=0 bar=0 other=0 mobile=0 showBar=0 showBarNTP=1
+2026-12-20 20:28:33.969: [INFO] CurrentProfilePath: E:\ghost\dist\Ghost\data\webview2\main\EBWebView\Default
+2026-12-20 20:28:33.969: [INFO] Profiles total count: 1
+2026-12-20 20:28:33.969: [INFO] Profile: name=Profile 1 path=E:\ghost\dist\Ghost\data\webview2\main\EBWebView\Default lastActive=2026-12-19T13:07:35.326Z
+2026-12-20 20:28:33.969: [INFO] LastUsedProfileDir: E:\ghost\dist\Ghost\data\webview2\main\EBWebView\Default
+2026-12-20 20:28:33.969: [INFO] MostRecentlyActiveProfile: name=Profile 1 path=E:\ghost\dist\Ghost\data\webview2\main\EBWebView\Default lastActive=2026-12-19T13:07:35.326Z
+2026-12-20 20:28:33.969: [INFO] OnDoneLoading sync enabled: 0
+2026-12-20 20:28:33.969: [INFO] BookmarkModelLoaded, ids_reassigned: 0
+2026-12-20 20:28:33.969: [INFO] BookmarksLoadDropped droppedNodes=0
+2026-12-20 20:28:33.969: [INFO] BookmarksSnapshot Startup total=0 bar=0 other=0 mobile=0 showBar=0 showBarNTP=1
+2026-12-20 20:30:07.400: [INFO] BookmarksSnapshot Shutdown total=0 bar=0 other=0 mobile=0 showBar=0 showBarNTP=1
+2026-12-20 20:32:26.462: [INFO] CurrentProfilePath: E:\ghost\dist\Ghost\data\webview2\main\EBWebView\Default
+2026-12-20 20:32:26.462: [INFO] Profiles total count: 1
+2026-12-20 20:32:26.462: [INFO] Profile: name=Profile 1 path=E:\ghost\dist\Ghost\data\webview2\main\EBWebView\Default lastActive=2026-12-20T20:29:44.939Z
+2026-12-20 20:32:26.462: [INFO] LastUsedProfileDir: E:\ghost\dist\Ghost\data\webview2\main\EBWebView\Default
+2026-12-20 20:32:26.462: [INFO] MostRecentlyActiveProfile: name=Profile 1 path=E:\ghost\dist\Ghost\data\webview2\main\EBWebView\Default lastActive=2026-12-20T20:29:44.939Z
+2026-12-20 20:32:26.462: [INFO] OnDoneLoading sync enabled: 0
+2026-12-20 20:32:26.462: [INFO] BookmarkModelLoaded, ids_reassigned: 0
+2026-12-20 20:32:26.462: [INFO] BookmarksLoadDropped droppedNodes=0
+2026-12-20 20:32:26.462: [INFO] BookmarksSnapshot Startup total=0 bar=0 other=0 mobile=0 showBar=0 showBarNTP=1
+2026-12-20 20:36:50.996: [INFO] BookmarksSnapshot Shutdown total=0 bar=0 other=0 mobile=0 showBar=0 showBarNTP=1
+2026-12-20 21:36:42.005: [INFO] CurrentProfilePath: E:\ghost\dist\Ghost\data\webview2\main\EBWebView\Default
+2026-12-20 21:36:42.005: [INFO] Profiles total count: 1
+2026-12-20 21:36:42.005: [INFO] Profile: name=Profile 1 path=E:\ghost\dist\Ghost\data\webview2\main\EBWebView\Default lastActive=2026-12-20T20:35:28.787Z
+2026-12-20 21:36:42.005: [INFO] LastUsedProfileDir: E:\ghost\dist\Ghost\data\webview2\main\EBWebView\Default
+2026-12-20 21:36:42.005: [INFO] MostRecentlyActiveProfile: name=Profile 1 path=E:\ghost\dist\Ghost\data\webview2\main\EBWebView\Default lastActive=2026-12-20T20:35:28.787Z
+2026-12-20 21:36:42.005: [INFO] OnDoneLoading sync enabled: 0
+2026-12-20 21:36:42.005: [INFO] BookmarkModelLoaded, ids_reassigned: 0
+2026-12-20 21:36:42.005: [INFO] BookmarksLoadDropped droppedNodes=0
+2026-12-20 21:36:42.005: [INFO] BookmarksSnapshot Startup total=0 bar=0 other=0 mobile=0 showBar=0 showBarNTP=1
+2026-12-20 21:44:48.059: [INFO] BookmarksSnapshot Shutdown total=0 bar=0 other=0 mobile=0 showBar=0 showBarNTP=1
+2026-12-20 21:44:54.992: [INFO] CurrentProfilePath: E:\ghost\dist\Ghost\data\webview2\main\EBWebView\Default
+2026-12-20 21:44:54.992: [INFO] Profiles total count: 1
+2026-12-20 21:44:54.992: [INFO] Profile: name=Profile 1 path=E:\ghost\dist\Ghost\data\webview2\main\EBWebView\Default lastActive=2026-12-20T21:44:43.762Z
+2026-12-20 21:44:54.992: [INFO] LastUsedProfileDir: E:\ghost\dist\Ghost\data\webview2\main\EBWebView\Default
+2026-12-20 21:44:54.992: [INFO] MostRecentlyActiveProfile: name=Profile 1 path=E:\ghost\dist\Ghost\data\webview2\main\EBWebView\Default lastActive=2026-12-20T21:44:43.762Z
+2026-12-20 21:44:54.992: [INFO] OnDoneLoading sync enabled: 0
+2026-12-20 21:44:54.992: [INFO] BookmarkModelLoaded, ids_reassigned: 0
+2026-12-20 21:44:54.992: [INFO] BookmarksLoadDropped droppedNodes=0
+2026-12-20 21:44:54.992: [INFO] BookmarksSnapshot Startup total=0 bar=0 other=0 mobile=0 showBar=0 showBarNTP=1
+2026-12-20 22:01:13.149: [INFO] BookmarksSnapshot Shutdown total=0 bar=0 other=0 mobile=0 showBar=0 showBarNTP=1
+2026-12-20 22:01:17.812: [INFO] CurrentProfilePath: E:\ghost\dist\Ghost\data\webview2\main\EBWebView\Default
+2026-12-20 22:01:17.812: [INFO] Profiles total count: 1
+2026-12-20 22:01:17.812: [INFO] Profile: name=Profile 1 path=E:\ghost\dist\Ghost\data\webview2\main\EBWebView\Default lastActive=2026-12-20T21:53:00.186Z
+2026-12-20 22:01:17.812: [INFO] LastUsedProfileDir: E:\ghost\dist\Ghost\data\webview2\main\EBWebView\Default
+2026-12-20 22:01:17.812: [INFO] MostRecentlyActiveProfile: name=Profile 1 path=E:\ghost\dist\Ghost\data\webview2\main\EBWebView\Default lastActive=2026-12-20T21:53:00.186Z
+2026-12-20 22:01:17.812: [INFO] OnDoneLoading sync enabled: 0
+2026-12-20 22:01:17.812: [INFO] BookmarkModelLoaded, ids_reassigned: 0
+2026-12-20 22:01:17.812: [INFO] BookmarksLoadDropped droppedNodes=0
+2026-12-20 22:01:17.812: [INFO] BookmarksSnapshot Startup total=0 bar=0 other=0 mobile=0 showBar=0 showBarNTP=1

@@ -1,0 +1,10 @@
+{
+  "active": "",
+  "model": "",
+  "providers": [],
+  "brain": {
+    "provider": "gemini",
+    "model": ""
+  },
+  "live_api_slot": 0
+}

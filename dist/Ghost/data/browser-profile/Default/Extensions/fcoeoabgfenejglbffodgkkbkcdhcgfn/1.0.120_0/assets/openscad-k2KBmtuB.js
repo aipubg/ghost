@@ -1,0 +1,1 @@
+var a=[{name:"openscad",scopeName:"source.scad",displayName:"OpenSCAD",aliases:["scad"],patterns:[],repository:{}}];export{a as default};

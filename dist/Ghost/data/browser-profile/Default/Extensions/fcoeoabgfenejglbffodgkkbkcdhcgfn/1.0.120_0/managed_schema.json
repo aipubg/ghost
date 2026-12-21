@@ -1,0 +1,28 @@
+{
+  "type": "object",
+  "properties": {
+    "blockedUrlPatterns": {
+      "title": "Blocked URL patterns",
+      "description": "URL patterns where Claude in Chrome is blocked. Each pattern is matched against the page's hostname and path (e.g. 'example.com/admin'). Use '*' as a wildcard to match any sequence of characters. Patterns are case-insensitive; a leading 'http://', 'https://', or 'www.' is ignored. A bare domain with no path is treated as '<domain>/*'. Example: 'github.com/myorg/*' blocks all pages under that path.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "forceLoginOrgUUID": {
+      "title": "Force Login Organization UUID",
+      "description": "Restricts which Anthropic organization(s) the extension can be used with. Accepts either a single UUID string or a JSON-encoded array of UUID strings. The extension works only while it is signed in to an organization in this list, and this also applies to users who are already signed in. Otherwise it asks the user to sign in to a listed organization, disconnects from Anthropic's hosted browser bridge, and refuses browser actions from every Claude app, including Claude Desktop and Claude Code. If the list has exactly one organization, sign-in preselects it. A Claude Desktop of a third-party deployment (an organization using Claude through its own model provider, on Anthropic's control plane) manages the extension while paired with it over the local connection — same account and organization as the extension — and may take control only if its organization is in this list (any organization when the list is unset). While managed, page data and telemetry stay local: the extension does not connect to Anthropic's hosted browser bridge, does not send error reports, performance telemetry, or usage analytics, does not fetch feature configuration from Anthropic, and makes no Anthropic API calls beyond identifying the signed-in user and the hosted URL-safety check; its own chat and tools are unavailable, and per-site permission decisions and prompts are delegated to Claude Desktop (safety-critical confirmations stay in the browser).",
+      "type": "string"
+    },
+    "strictSiteCheckEnabled": {
+      "title": "Require signed URL-safety answers",
+      "description": "When true, Claude in Chrome accepts an answer from Anthropic's hosted URL-safety check only if Anthropic signed it for an organization in forceLoginOrgUUID. Claude cannot read or act on an http or https page if its answer is not signed correctly. If forceLoginOrgUUID is unset or invalid, Claude cannot read or act on any of them.",
+      "type": "boolean"
+    },
+    "selfHostedUrl": {
+      "title": "Claude server URL",
+      "description": "The HTTPS address of your organization’s own Claude server, with no path, such as https://claude.example.com. Use the same address as in Claude Desktop’s configuration. The extension then works only with Claude Desktop, and people sign in at that server. For blocked sites, the extension goes by a list that Anthropic signs and your server sends, in place of Anthropic's hosted URL-safety check, and Claude cannot use the browser without that list. The list has only sites that asked to limit Claude, so use blockedUrlPatterns to block others. If the address is not valid, nobody can use the extension. This setting has no effect until the last Claude account in the extension is logged out, or while forceLoginOrgUUID is set. With strictSiteCheckEnabled also set, Claude cannot use any page.",
+      "type": "string"
+    }
+  }
+}

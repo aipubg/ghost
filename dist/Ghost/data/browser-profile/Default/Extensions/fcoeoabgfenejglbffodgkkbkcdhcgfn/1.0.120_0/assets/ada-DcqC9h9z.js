@@ -1,0 +1,1 @@
+var a=[{name:"ada",scopeName:"source.ada",displayName:"Ada",patterns:[],repository:{}}];export{a as default};

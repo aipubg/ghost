@@ -1,0 +1,1 @@
+import{Mn as e}from"./ShortcutExecutionService-4qGM21Kh.js";function t(t){return new Proxy({},{get(n,o){if("symbol"!=typeof o)throw new e(`\`${t}.${o}\` is not available in this environment; it needs a Node.js-compatible runtime`)}})}var n=t("fs"),o=t("path");export{n as fs,o as path};

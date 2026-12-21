@@ -1,0 +1,1 @@
+import{n as o}from"./zoomKey-CrT2JLOq.js";location.ancestorOrigins[0]===`chrome-extension://${chrome.runtime.id}`&&o();

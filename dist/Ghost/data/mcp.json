@@ -1,0 +1,128 @@
+{
+  "mcpServers": {
+    "context7": {
+      "url": "https://mcp.context7.com/mcp",
+      "transport": "streamable-http",
+      "description": "Up-to-date library documentation and official code examples.",
+      "sandbox": {
+        "trust": "sandboxed",
+        "allowTerminal": false,
+        "allowWrite": false,
+        "allowNetwork": true,
+        "requireApprovalWrites": false
+      }
+    },
+    "deepwiki": {
+      "url": "https://mcp.deepwiki.com/mcp",
+      "transport": "streamable-http",
+      "description": "Ask architecture questions and browse docs of any public GitHub repo.",
+      "sandbox": {
+        "trust": "sandboxed",
+        "allowTerminal": false,
+        "allowWrite": false,
+        "allowNetwork": true,
+        "requireApprovalWrites": false
+      }
+    },
+    "fetch": {
+      "command": "uvx",
+      "args": [
+        "mcp-server-fetch"
+      ],
+      "transport": "stdio",
+      "disabled": true,
+      "description": "Fetch public web pages and convert HTML cleanly into Markdown.",
+      "sandbox": {
+        "trust": "sandboxed",
+        "allowTerminal": false,
+        "allowWrite": false,
+        "allowNetwork": true,
+        "requireApprovalWrites": false
+      }
+    },
+    "filesystem": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-filesystem",
+        "%USERPROFILE%"
+      ],
+      "transport": "stdio",
+      "disabled": true,
+      "description": "Structured file read/search/edit inside your user folder (Documents, Desktop, Downloads).",
+      "sandbox": {
+        "trust": "scoped",
+        "allowTerminal": false,
+        "allowWrite": true,
+        "allowNetwork": true,
+        "requireApprovalWrites": false
+      }
+    },
+    "git": {
+      "command": "uvx",
+      "args": [
+        "mcp-server-git"
+      ],
+      "transport": "stdio",
+      "disabled": true,
+      "description": "Inspect commits, diffs, status, branches and log safely via MCP.",
+      "sandbox": {
+        "trust": "scoped",
+        "allowTerminal": false,
+        "allowWrite": true,
+        "allowNetwork": true,
+        "requireApprovalWrites": false
+      }
+    },
+    "memory": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-memory"
+      ],
+      "transport": "stdio",
+      "disabled": true,
+      "description": "Persistent entity-relation knowledge graph stored across sessions.",
+      "sandbox": {
+        "trust": "sandboxed",
+        "allowTerminal": false,
+        "allowWrite": true,
+        "allowNetwork": true,
+        "requireApprovalWrites": true
+      }
+    },
+    "sequential-thinking": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-sequential-thinking"
+      ],
+      "transport": "stdio",
+      "disabled": true,
+      "description": "Structured multi-step reasoning and hypothesis verification scratchpad.",
+      "sandbox": {
+        "trust": "sandboxed",
+        "allowTerminal": false,
+        "allowWrite": false,
+        "allowNetwork": true,
+        "requireApprovalWrites": false
+      }
+    },
+    "time": {
+      "command": "uvx",
+      "args": [
+        "mcp-server-time"
+      ],
+      "transport": "stdio",
+      "disabled": true,
+      "description": "Accurate UTC / local time lookup and timezone conversion.",
+      "sandbox": {
+        "trust": "sandboxed",
+        "allowTerminal": false,
+        "allowWrite": false,
+        "allowNetwork": true,
+        "requireApprovalWrites": false
+      }
+    }
+  }
+}

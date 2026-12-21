@@ -1,0 +1,1 @@
+var e=e=>e.target instanceof Element&&null!==e.target.closest("[data-grants]");function t(t){return!(!("Enter"===t.key||" "===t.key&&e(t))||!t.repeat)&&(t.preventDefault(),!0)}window.addEventListener("keydown",n=>e(n)&&t(n),!0);export{t};
