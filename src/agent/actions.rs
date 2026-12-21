@@ -83,6 +83,30 @@ pub fn once_only(tool: &str, input: &Value) -> bool {
     if matches!(tool, "social_post" | "social_schedule" | "a2a_call") {
         return true;
     }
+    // The generic `desktop` tool can perform both harmless navigation (scroll,
+    // click) and non-idempotent side effects (sending a message, submitting a
+    // form).  Classify by the action parameter: when the step is a confirmed
+    // send/submit/publish it must not repeat blindly.
+    if tool == "desktop" || tool == "browser_action" {
+        if let Some(step) = input["action"].as_str().or(input["step"].as_str()) {
+            let s = step.to_ascii_lowercase();
+            if ACTS.iter().any(|a| s.contains(a)) {
+                return true;
+            }
+        }
+        // Also check if a text field contains send-like words (the model
+        // sometimes puts the intent in `text` or `description`).
+        if let Some(desc) = input["description"].as_str().or(input["text"].as_str()) {
+            let d = desc.to_ascii_lowercase();
+            if ["send message", "send email", "submit form", "publish", "place order"]
+                .iter()
+                .any(|k| d.contains(k))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
     if !matches!(tool, "run_shell" | "run_python" | "pty_terminal" | "cli_anything") {
         return false;
     }
@@ -277,8 +301,11 @@ pub async fn danger_gate(ctx: &RunCtx, tool: &str, input: &Value) -> Result<Opti
 
 /// Before an external action: stop blind repeats. Background runs are refused;
 /// in a conversation the user decides. Returns a refusal message, or None to go ahead.
+///
+/// admin_mode no longer bypasses this: a non-idempotent action whose outcome is
+/// unknown must still be checked before it is retried, regardless of privilege.
 pub async fn guard_repeat(ctx: &RunCtx, tool: &str, input: &Value, key: &str) -> Result<Option<String>> {
-    if ctx.cfg.admin_mode || !external(tool) || !once_only(tool, input) {
+    if !external(tool) || !once_only(tool, input) {
         return Ok(None);
     }
     let hash = args_hash(input);
@@ -296,6 +323,12 @@ pub async fn guard_repeat(ctx: &RunCtx, tool: &str, input: &Value, key: &str) ->
     }
     if status == "succeeded" {
         // The user asked again in the conversation; doing it again is their call, and they made it.
+        return Ok(None);
+    }
+    // admin_mode auto-approves the retry (the user trusts Ghost), but the check
+    // itself still runs so the action journal is accurate and background tasks
+    // remain protected.
+    if ctx.cfg.admin_mode {
         return Ok(None);
     }
     let ans = super::ask_user(

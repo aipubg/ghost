@@ -166,8 +166,13 @@ pub fn settle_turn(db: &Db, id: &str, result: &std::result::Result<String, Strin
         }
     }
     let (status, body) = match result {
+        Ok(a) if reached_end == Some(true) => ("done", a.as_str()),
         Ok(a) if reached_end == Some(false) => ("partial", a.as_str()),
-        Ok(a) => ("done", a.as_str()),
+        // reached_end == None: the turn did not explicitly report whether it
+        // finished.  A missing completion signal must not automatically become
+        // verified completion — treat it as partial so the orchestrator or
+        // user can confirm.
+        Ok(a) => ("partial", a.as_str()),
         Err(e) if stopped => ("cancelled", e.as_str()),
         Err(e) => ("failed", e.as_str()),
     };
@@ -469,7 +474,7 @@ mod tests {
         settle(&db, "t1", "needs_user", "half", "code?").unwrap();
         assert_eq!(settle_turn(&db, "t1", &Ok("answer".into()), false, Some(true)), "needs_user");
         open(&db, "t2", "b", "b").unwrap();
-        assert_eq!(settle_turn(&db, "t2", &Ok("answer".into()), false, None), "done");
+        assert_eq!(settle_turn(&db, "t2", &Ok("answer".into()), false, None), "partial", "missing end signal is not verified completion");
         open(&db, "t4", "d", "d").unwrap();
         assert_eq!(settle_turn(&db, "t4", &Ok("half of it".into()), false, Some(false)), "partial");
         open(&db, "t3", "c", "c").unwrap();
