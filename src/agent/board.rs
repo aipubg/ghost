@@ -9,6 +9,16 @@ use std::future::Future;
 use super::db::Db;
 use super::text::{preview, unix_ms};
 
+/// Card status vocabulary. Every status string in this file uses these constants.
+pub const RUNNING: &str = "running";
+pub const DONE: &str = "done";
+pub const PARTIAL: &str = "partial";
+pub const NEEDS_USER: &str = "needs_user";
+pub const FAILED: &str = "failed";
+pub const INTERRUPTED: &str = "interrupted";
+pub const CANCELLED: &str = "cancelled";
+pub const CLOSED: &str = "closed";
+
 tokio::task_local! {
     static CARD: String;
 }
@@ -110,8 +120,8 @@ pub fn open(db: &Db, id: &str, title: &str, goal: &str) -> Result<()> {
     let now = unix_ms();
     db.with(|c| {
         c.execute(
-            "INSERT OR REPLACE INTO board_cards (id, title, goal, status, created, updated) VALUES (?1, ?2, ?3, 'running', ?4, ?4)",
-            params![id, preview(&clean(title, 400), 160), clean(goal, 4000), now],
+            "INSERT OR REPLACE INTO board_cards (id, title, goal,                 status, created, updated) VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
+            params![id, preview(&clean(title, 400), 160), clean(goal, 4000), RUNNING, now],
         )?;
         Ok(())
     })
@@ -137,8 +147,8 @@ pub fn attach_handle(db: &Db, id: &str, handle: &str) {
 pub fn restart(db: &Db, id: &str) -> Result<()> {
     db.with(|c| {
         c.execute(
-            "UPDATE board_cards SET status = 'running', question = '', told = 0, shown = 0, updated = ?2 WHERE id = ?1",
-            params![id, unix_ms()],
+            "UPDATE board_cards SET status = ?2, question = '', told = 0, shown = 0, updated = ?3 WHERE id = ?1",
+            params![id, RUNNING, unix_ms()],
         )?;
         Ok(())
     })
@@ -161,20 +171,20 @@ pub fn settle(db: &Db, id: &str, status: &str, body: &str, question: &str) -> Re
 pub fn settle_turn(db: &Db, id: &str, result: &std::result::Result<String, String>, stopped: bool, reached_end: Option<bool>) -> String {
     let now = get(db, id);
     if let Some(c) = &now {
-        if c.status != "running" {
+        if c.status != RUNNING {
             return c.status.clone();
         }
     }
     let (status, body) = match result {
-        Ok(a) if reached_end == Some(true) => ("done", a.as_str()),
-        Ok(a) if reached_end == Some(false) => ("partial", a.as_str()),
+        Ok(a) if reached_end == Some(true) => (DONE, a.as_str()),
+        Ok(a) if reached_end == Some(false) => (PARTIAL, a.as_str()),
         // reached_end == None: the turn did not explicitly report whether it
         // finished.  A missing completion signal must not automatically become
         // verified completion — treat it as partial so the orchestrator or
         // user can confirm.
-        Ok(a) => ("partial", a.as_str()),
-        Err(e) if stopped => ("cancelled", e.as_str()),
-        Err(e) => ("failed", e.as_str()),
+        Ok(a) => (PARTIAL, a.as_str()),
+        Err(e) if stopped => (CANCELLED, e.as_str()),
+        Err(e) => (FAILED, e.as_str()),
     };
     if let Err(e) = settle(db, id, status, body, "") {
         tracing::warn!("notice board not updated: {e:#}");
@@ -185,11 +195,11 @@ pub fn settle_turn(db: &Db, id: &str, result: &std::result::Result<String, Strin
 /// The word the run history uses for how a card ended.
 pub fn run_status(card: &str) -> &'static str {
     match card {
-        "done" => "completed",
-        "needs_user" => "waiting_for_user",
-        "partial" => "incomplete",
-        "interrupted" => "timed_out",
-        "cancelled" | "closed" => "cancelled",
+        DONE => "completed",
+        NEEDS_USER => "waiting_for_user",
+        PARTIAL => "incomplete",
+        INTERRUPTED => "timed_out",
+        CANCELLED | CLOSED => "cancelled",
         _ => "failed",
     }
 }
@@ -198,8 +208,8 @@ pub fn run_status(card: &str) -> &'static str {
 pub fn recover(db: &Db) -> Result<usize> {
     db.with(|c| {
         Ok(c.execute(
-            "UPDATE board_cards SET status = 'interrupted', handle = '', told = 0, shown = 0, updated = ?1 WHERE status = 'running'",
-            [unix_ms()],
+            "UPDATE board_cards SET status = ?1, handle = '', told = 0, shown = 0, updated = ?2 WHERE status = ?3",
+            params![INTERRUPTED, unix_ms(), RUNNING],
         )?)
     })
 }
@@ -222,9 +232,9 @@ fn list(db: &Db, filter: &str, limit: usize) -> Vec<Card> {
 /// The card meant by an id, part of a title, or nothing at all when only one fits.
 pub fn find(db: &Db, what: &str) -> Option<Card> {
     let what = what.trim().to_lowercase();
-    let all = list(db, "status != 'closed'", 60);
+    let all = list(db, &format!("status != '{CLOSED}'"), 60);
     if what.is_empty() {
-        let waiting: Vec<&Card> = all.iter().filter(|c| c.status == "needs_user").collect();
+        let waiting: Vec<&Card> = all.iter().filter(|c| c.status == NEEDS_USER).collect();
         return match (waiting.as_slice(), all.as_slice()) {
             ([one], _) => Some((*one).clone()),
             ([], [one]) => Some(one.clone()),
@@ -258,7 +268,7 @@ pub fn running_like(db: &Db, goal: &str) -> Option<Card> {
     let goal = clean(goal, 4000);
     let want = said_words(&goal);
     let now = unix_ms();
-    list(db, "status = 'running'", 40).into_iter().find(|c| {
+    list(db, &format!("status = '{RUNNING}'"), 40).into_iter().find(|c| {
         if norm(&c.goal) == norm(&goal) {
             return true;
         }
@@ -289,9 +299,9 @@ fn named(text: &str, word: &str) -> bool {
 pub fn mark_told(db: &Db, id: &str) -> usize {
     db.with(|c| {
         Ok(if id.trim().is_empty() {
-            c.execute("UPDATE board_cards SET told = 1 WHERE told = 0 AND status != 'running'", [])?
+            c.execute(&format!("UPDATE board_cards SET told = 1 WHERE told = 0 AND status != '{RUNNING}'"), [])?
         } else {
-            c.execute("UPDATE board_cards SET told = 1 WHERE id = ?1 AND status != 'running'", [id.trim()])?
+            c.execute(&format!("UPDATE board_cards SET told = 1 WHERE id = ?1 AND status != '{RUNNING}'"), [id.trim()])?
         })
     })
     .unwrap_or(0)
@@ -299,19 +309,19 @@ pub fn mark_told(db: &Db, id: &str) -> usize {
 
 pub fn close(db: &Db, id: &str) {
     let _ = db.with(|c| {
-        c.execute("UPDATE board_cards SET status = 'closed', told = 1, updated = ?2 WHERE id = ?1", params![id, unix_ms()])?;
+        c.execute(&format!("UPDATE board_cards SET status = '{CLOSED}', told = 1, updated = ?2 WHERE id = ?1"), params![id, unix_ms()])?;
         Ok(())
     });
 }
 
 fn word(status: &str) -> &'static str {
     match status {
-        "done" => "DONE",
-        "partial" => "PARTLY DONE",
-        "needs_user" => "WAITING FOR THE USER",
-        "failed" => "FAILED",
-        "interrupted" => "STOPPED when Ghost closed; can be continued",
-        "cancelled" => "STOPPED by the user",
+        DONE => "DONE",
+        PARTIAL => "PARTLY DONE",
+        NEEDS_USER => "WAITING FOR THE USER",
+        FAILED => "FAILED",
+        INTERRUPTED => "STOPPED when Ghost closed; can be continued",
+        CANCELLED => "STOPPED by the user",
         _ => "RUNNING",
     }
 }
@@ -342,14 +352,14 @@ fn ago(ms: i64) -> String {
 const MAX_SHOWN: i64 = 1;
 
 fn unread() -> String {
-    format!("told = 0 AND shown < {MAX_SHOWN} AND status NOT IN ('running', 'closed')")
+    format!("told = 0 AND shown < {MAX_SHOWN} AND status NOT IN ('{RUNNING}', '{CLOSED}')")
 }
 
 /// What Gemini gets when a conversation opens. Counts as one showing.
 pub fn opening_block(db: &Db) -> String {
     let news = list(db, &unread(), 8);
-    let waiting: Vec<Card> = list(db, "status = 'needs_user'", 8).into_iter().filter(|c| !news.iter().any(|n| n.id == c.id)).collect();
-    let running = list(db, "status = 'running'", 8);
+    let waiting: Vec<Card> = list(db, &format!("status = '{NEEDS_USER}'"), 8).into_iter().filter(|c| !news.iter().any(|n| n.id == c.id)).collect();
+    let running = list(db, &format!("status = '{RUNNING}'"), 8);
     if news.is_empty() && waiting.is_empty() && running.is_empty() {
         return String::new();
     }
@@ -410,14 +420,14 @@ pub fn status(db: &Db, what: &str, progress: &dyn Fn(&str) -> String) -> String 
         }
         return out;
     }
-    let cards = list(db, "status != 'closed'", 14);
+    let cards = list(db, &format!("status != '{CLOSED}'"), 14);
     if cards.is_empty() {
         return "The notice board is empty: no background work.".into();
     }
     let mut out = String::new();
     for c in &cards {
         out.push_str(&format!("{} ({})\n", line(c, if c.told { 0 } else { 200 }), ago(c.updated)));
-        if c.status == "running" && !c.run_id.is_empty() {
+        if c.status == RUNNING && !c.run_id.is_empty() {
             out.push_str(&format!("  {}\n", progress(&c.run_id).replace('\n', "\n  ")));
         }
     }

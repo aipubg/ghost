@@ -99,6 +99,7 @@ pub mod skills;
 pub mod social;
 pub mod studio;
 pub mod tasks;
+pub mod task_status;
 pub mod text;
 pub mod toolbox;
 pub mod tools;
