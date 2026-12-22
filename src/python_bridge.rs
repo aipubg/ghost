@@ -13,7 +13,12 @@ pub fn find_python() -> Option<String> {
     // Python of its own.
     let beside = crate::agent::live::find_beside_ghost(&[".venv", "Scripts", "python.exe"]);
     let bundled = crate::agent::live::resolve_python_public();
-    candidates.extend(beside.into_iter().chain(bundled).map(|p| p.to_string_lossy().into_owned()));
+    candidates.extend(
+        beside
+            .into_iter()
+            .chain(bundled)
+            .map(|p| p.to_string_lossy().into_owned()),
+    );
     candidates.extend(["python", "python3", "py"].into_iter().map(str::to_owned));
     // uv-managed Python is often installed without a global PATH entry.
     if let Some(root) = dirs::data_dir().map(|p| p.join("uv").join("python")) {
@@ -25,7 +30,12 @@ pub fn find_python() -> Option<String> {
             .filter(|p| p.is_file())
             .collect();
         installed.sort();
-        candidates.extend(installed.into_iter().rev().map(|p| p.to_string_lossy().into_owned()));
+        candidates.extend(
+            installed
+                .into_iter()
+                .rev()
+                .map(|p| p.to_string_lossy().into_owned()),
+        );
     }
     for name in candidates {
         let mut cmd = Command::new(&name);
@@ -35,7 +45,9 @@ pub fn find_python() -> Option<String> {
             use std::os::windows::process::CommandExt;
             cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
         }
-        if cmd.output().is_ok_and(|out| out.status.success() && String::from_utf8_lossy(&out.stdout).trim() == "3") {
+        if cmd.output().is_ok_and(|out| {
+            out.status.success() && String::from_utf8_lossy(&out.stdout).trim() == "3"
+        }) {
             let _ = PYTHON.set(name.clone());
             return Some(name);
         }

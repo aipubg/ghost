@@ -81,14 +81,18 @@ pub fn set(dir: &Path, name: &str, secret: &str) -> Result<()> {
 pub fn get(dir: &Path, name: &str) -> Result<Option<String>> {
     check_name(name)?;
     let f = load(dir)?;
-    let Some(b64) = f.entries.get(name) else { return Ok(None) };
+    let Some(b64) = f.entries.get(name) else {
+        return Ok(None);
+    };
     let sealed = base64::engine::general_purpose::STANDARD
         .decode(b64)
         .context("vault entry is damaged")?;
     let plain = dpapi::unprotect(&sealed, LABEL).with_context(|| {
         format!("could not unseal {name:?} (was it saved by another Windows user?)")
     })?;
-    Ok(Some(String::from_utf8(plain).context("vault entry is not text")?))
+    Ok(Some(
+        String::from_utf8(plain).context("vault entry is not text")?,
+    ))
 }
 
 pub fn remove(dir: &Path, name: &str) -> Result<bool> {

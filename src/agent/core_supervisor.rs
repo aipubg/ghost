@@ -12,8 +12,10 @@ fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
 }
 
-pub static EVENT_BUS: once_cell::sync::Lazy<EventBus> = once_cell::sync::Lazy::new(|| EventBus::new(256));
-pub static MODEL_POOL: once_cell::sync::Lazy<ModelPool> = once_cell::sync::Lazy::new(ModelPool::new);
+pub static EVENT_BUS: once_cell::sync::Lazy<EventBus> =
+    once_cell::sync::Lazy::new(|| EventBus::new(256));
+pub static MODEL_POOL: once_cell::sync::Lazy<ModelPool> =
+    once_cell::sync::Lazy::new(ModelPool::new);
 
 // ── 1. Task progress events ───────────────────────────────────────────────────
 
@@ -158,7 +160,9 @@ impl ModelPool {
     }
 
     pub fn release_slot(&self, provider_id: &str, model: &str) {
-        self.with_endpoint(provider_id, model, |ep| ep.active_load = ep.active_load.saturating_sub(1));
+        self.with_endpoint(provider_id, model, |ep| {
+            ep.active_load = ep.active_load.saturating_sub(1)
+        });
     }
 
     pub fn record_latency_success(&self, provider_id: &str, model: &str, latency_ms: f64) {
@@ -256,10 +260,21 @@ mod tests {
         assert!((pool.snapshot()[0].avg_latency_ms - 340.0).abs() < 1e-6);
 
         pool.record_endpoint_failure("a", "m");
-        assert_eq!(pool.snapshot()[0].cooldown_until_ms, 0, "one failure is not a breakdown");
+        assert_eq!(
+            pool.snapshot()[0].cooldown_until_ms,
+            0,
+            "one failure is not a breakdown"
+        );
         pool.record_endpoint_failure("a", "m");
-        assert!(pool.snapshot()[0].cooldown_until_ms > now_ms(), "two failures rest the endpoint");
+        assert!(
+            pool.snapshot()[0].cooldown_until_ms > now_ms(),
+            "two failures rest the endpoint"
+        );
         pool.record_latency_success("a", "m", 100.0);
-        assert_eq!(pool.snapshot()[0].cooldown_until_ms, 0, "a success ends the rest");
+        assert_eq!(
+            pool.snapshot()[0].cooldown_until_ms,
+            0,
+            "a success ends the rest"
+        );
     }
 }

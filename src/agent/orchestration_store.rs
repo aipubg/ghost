@@ -185,8 +185,11 @@ pub fn forget_run(db: &Db, id: &str) -> Result<()> {
     db.with(|c| {
         let tx = c.transaction()?;
         for (table, column) in [
-            ("orchestration_runs", "id"), ("orchestration_events", "run_id"), ("orchestration_operations", "run_id"),
-            ("orchestration_agent_records", "run_id"), ("orchestration_strategies", "id"),
+            ("orchestration_runs", "id"),
+            ("orchestration_events", "run_id"),
+            ("orchestration_operations", "run_id"),
+            ("orchestration_agent_records", "run_id"),
+            ("orchestration_strategies", "id"),
         ] {
             tx.execute(&format!("DELETE FROM {table} WHERE {column} = ?1"), [id])?;
         }
@@ -279,7 +282,10 @@ pub fn append_event(db: &Db, event: &Event) -> Result<bool> {
     if let Ok(v) = serde_json::from_str::<serde_json::Value>(&event.payload_json) {
         if let Some(hops) = v.get("hop_count").and_then(|x| x.as_u64()) {
             if hops > MAX_BUS_HOPS as u64 {
-                bail!("communication bus hop limit ({MAX_BUS_HOPS}) exceeded for correlation {}", event.correlation_id);
+                bail!(
+                    "communication bus hop limit ({MAX_BUS_HOPS}) exceeded for correlation {}",
+                    event.correlation_id
+                );
             }
         }
     }
@@ -398,7 +404,12 @@ pub fn ack_event(db: &Db, id: &str, recipient: &str) -> Result<bool> {
 
 /// Consume and acknowledge pending messages targeted to `recipient` within `run_id`,
 /// returning a compact scoped summary without forwarding the entire global bus.
-pub fn consume_for_recipient(db: &Db, run_id: &str, recipient: &str, max_chars: usize) -> Result<String> {
+pub fn consume_for_recipient(
+    db: &Db,
+    run_id: &str,
+    recipient: &str,
+    max_chars: usize,
+) -> Result<String> {
     let msgs = pending_events(db, run_id, recipient, 20)?;
     if msgs.is_empty() {
         return Ok(String::new());
@@ -411,7 +422,10 @@ pub fn consume_for_recipient(db: &Db, run_id: &str, recipient: &str, max_chars: 
         } else {
             m.payload_json.clone()
         };
-        let line = format!("[{} from {} | node={} | corr={}] {}", m.kind, m.sender, m.node_id, m.correlation_id, body);
+        let line = format!(
+            "[{} from {} | node={} | corr={}] {}",
+            m.kind, m.sender, m.node_id, m.correlation_id, body
+        );
         if chars + line.len() > max_chars {
             break;
         }
@@ -522,7 +536,8 @@ pub fn relevant_strategy_hints(db: &Db, objective: &str, limit: usize) -> String
     if ensure_tables(db).is_err() {
         return String::new();
     }
-    let terms: std::collections::HashSet<String> = super::memory::query_terms(objective).into_iter().collect();
+    let terms: std::collections::HashSet<String> =
+        super::memory::query_terms(objective).into_iter().collect();
     if terms.is_empty() {
         return String::new();
     }
@@ -569,7 +584,10 @@ pub fn relevant_strategy_hints(db: &Db, objective: &str, limit: usize) -> String
     if picked.is_empty() {
         String::new()
     } else {
-        format!("## Prior Verified Orchestration Strategies\n{}\n", picked.join("\n"))
+        format!(
+            "## Prior Verified Orchestration Strategies\n{}\n",
+            picked.join("\n")
+        )
     }
 }
 
@@ -756,20 +774,24 @@ mod tests {
             created_ms: 0,
         };
         assert!(append_event(&db, &e).is_err());
-        record_strategy_outcome(&db, &StrategyRecord {
-            id: "s1".into(),
-            signature: "build rust microservice api tests".into(),
-            complexity: "moderate".into(),
-            domain: "coding".into(),
-            job_count: 3,
-            manager_count: 1,
-            winning_models_json: "[\"nvidia:nemotron\"]".into(),
-            tools_json: "[\"read_file\",\"run_shell\"]".into(),
-            summary: "Parallel coder + cargo test verifier succeeded".into(),
-            success: true,
-            duration_ms: 1200,
-            updated_ms: 1000,
-        }).unwrap();
+        record_strategy_outcome(
+            &db,
+            &StrategyRecord {
+                id: "s1".into(),
+                signature: "build rust microservice api tests".into(),
+                complexity: "moderate".into(),
+                domain: "coding".into(),
+                job_count: 3,
+                manager_count: 1,
+                winning_models_json: "[\"nvidia:nemotron\"]".into(),
+                tools_json: "[\"read_file\",\"run_shell\"]".into(),
+                summary: "Parallel coder + cargo test verifier succeeded".into(),
+                success: true,
+                duration_ms: 1200,
+                updated_ms: 1000,
+            },
+        )
+        .unwrap();
         let hints = relevant_strategy_hints(&db, "build rust api server", 3);
         assert!(hints.contains("PROVEN"));
     }

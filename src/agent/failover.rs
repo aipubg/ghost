@@ -87,7 +87,11 @@ fn rest(label: &str, why: Why, took: Duration) {
         Why::Unfit => return,
     };
     // It took minutes to fail. Asking it again in a moment would cost those minutes again.
-    let secs = if took > Duration::from_secs(60) { secs.max(10 * 60) } else { secs };
+    let secs = if took > Duration::from_secs(60) {
+        secs.max(10 * 60)
+    } else {
+        secs
+    };
     resting()
         .lock()
         .unwrap_or_else(|p| p.into_inner())
@@ -108,7 +112,10 @@ fn is_resting(label: &str) -> bool {
 
 /// The HTTP status an error tells of: "NVIDIA NIM API error 429 Too Many Requests: …".
 fn status_of(err: &str) -> Option<u16> {
-    let rest = ["api error ", "http ", "status "].iter().find_map(|w| err.split(w).nth(1)).unwrap_or(err);
+    let rest = ["api error ", "http ", "status "]
+        .iter()
+        .find_map(|w| err.split(w).nth(1))
+        .unwrap_or(err);
     let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
     let code = rest.get(..3).filter(|_| digits == 3)?.parse().ok()?;
     (400..600).contains(&code).then_some(code)
@@ -127,25 +134,72 @@ pub fn classify(err: &str) -> Option<Why> {
     }
     let has = |needles: &[&str]| needles.iter().any(|n| t.contains(n));
     let bad_key = || {
-        has(&["invalid api key", "invalid_api_key", "invalid x-api-key", "incorrect api key", "api key not valid", "api_key_invalid", "api key expired"])
+        has(&[
+            "invalid api key",
+            "invalid_api_key",
+            "invalid x-api-key",
+            "incorrect api key",
+            "api key not valid",
+            "api_key_invalid",
+            "api key expired",
+        ])
     };
     // Gemini speaks of a quota when it means so many a minute, which is over in a moment.
     let spent = || {
-        has(&["quota", "billing", "credit", "insufficient balance", "payment required"])
-            && (has(&["insufficient", "per day", "perday", "daily"]) || !has(&["per minute", "perminute", "retry in", "try again in"]))
+        has(&[
+            "quota",
+            "billing",
+            "credit",
+            "insufficient balance",
+            "payment required",
+        ]) && (has(&["insufficient", "per day", "perday", "daily"])
+            || !has(&["per minute", "perminute", "retry in", "try again in"]))
     };
     let Some(status) = status_of(&t) else {
         return if spent() {
             Some(Why::Quota)
         } else if has(&["rate limit", "rate_limit", "too many requests"]) {
             Some(Why::RateLimit)
-        } else if bad_key() || has(&["unauthorized", "forbidden", "authentication", "permission denied", "expired"]) {
+        } else if bad_key()
+            || has(&[
+                "unauthorized",
+                "forbidden",
+                "authentication",
+                "permission denied",
+                "expired",
+            ])
+        {
             Some(Why::BadKey)
-        } else if has(&["not found", "model_not_found", "unknown model", "does not exist"]) {
+        } else if has(&[
+            "not found",
+            "model_not_found",
+            "unknown model",
+            "does not exist",
+        ]) {
             Some(Why::BadModel)
-        } else if has(&["overloaded", " 500", " 502", " 503", " 504", " 529", "server error", "server had an error", "bad gateway", "service unavailable", "gateway timeout"]) {
+        } else if has(&[
+            "overloaded",
+            " 500",
+            " 502",
+            " 503",
+            " 504",
+            " 529",
+            "server error",
+            "server had an error",
+            "bad gateway",
+            "service unavailable",
+            "gateway timeout",
+        ]) {
             Some(Why::Down)
-        } else if has(&["timed out", "timeout", "connection", "dns", "error sending request", "unexpected eof", "broken pipe"]) {
+        } else if has(&[
+            "timed out",
+            "timeout",
+            "connection",
+            "dns",
+            "error sending request",
+            "unexpected eof",
+            "broken pipe",
+        ]) {
             Some(Why::Network)
         } else {
             None
@@ -160,16 +214,43 @@ pub fn classify(err: &str) -> Option<Why> {
         401 => Some(Why::BadKey),
         403 if spent() || has(&["limit exceeded"]) => Some(Why::Quota),
         // A key that is good for other models.
-        403 if has(&["access to model", "access to the model", "access to this model"]) => Some(Why::BadModel),
+        403 if has(&[
+            "access to model",
+            "access to the model",
+            "access to this model",
+        ]) =>
+        {
+            Some(Why::BadModel)
+        }
         403 => Some(Why::BadKey),
         _ if bad_key() => Some(Why::BadKey),
         _ if spent() => Some(Why::Quota),
-        _ if reqwest::StatusCode::from_u16(status).is_ok_and(|s| provider::model_is_gone(s, &t)) => Some(Why::BadModel),
+        _ if reqwest::StatusCode::from_u16(status)
+            .is_ok_and(|s| provider::model_is_gone(s, &t)) =>
+        {
+            Some(Why::BadModel)
+        }
         // What one model cannot take, another one may.
         _ if has(&[
-            "not support", "unsupported", "endpoints found", "context length", "context_length", "context window", "too long", "too large",
-            "too many tokens", "maximum", "unexpected role", "must alternate", "tool choice", "tool-call-parser", "schema",
-            "invalid json payload", "reasoning", "thinking", "thought_signature",
+            "not support",
+            "unsupported",
+            "endpoints found",
+            "context length",
+            "context_length",
+            "context window",
+            "too long",
+            "too large",
+            "too many tokens",
+            "maximum",
+            "unexpected role",
+            "must alternate",
+            "tool choice",
+            "tool-call-parser",
+            "schema",
+            "invalid json payload",
+            "reasoning",
+            "thinking",
+            "thought_signature",
         ]) =>
         {
             Some(Why::Unfit)
@@ -180,14 +261,20 @@ pub fn classify(err: &str) -> Option<Why> {
 
 /// Whether it is worth trying again in a moment: whoever failed was busy or out of reach.
 pub fn passing(err: &str) -> bool {
-    err.split(BETWEEN).any(|e| matches!(classify(e), Some(Why::RateLimit | Why::Down | Why::Network)))
+    err.split(BETWEEN)
+        .any(|e| matches!(classify(e), Some(Why::RateLimit | Why::Down | Why::Network)))
 }
 
 /// Between the errors of several entries.
 const BETWEEN: &str = " | ";
 
 fn has_picture(req: &Request<'_>) -> bool {
-    let shows = |b: &Block| matches!(b, Block::Image(_) | Block::ToolResult { image: Some(_), .. });
+    let shows = |b: &Block| {
+        matches!(
+            b,
+            Block::Image(_) | Block::ToolResult { image: Some(_), .. }
+        )
+    };
     req.messages.iter().flat_map(|m| &m.blocks).any(shows)
 }
 
@@ -211,12 +298,25 @@ impl<'a> Tried<'a> {
 
     fn skips(&self, e: &Entry) -> bool {
         self.errors.iter().any(|(t, _)| std::ptr::eq(*t, e))
-            || self.hopeless.iter().any(|(id, key)| *id == e.provider_id && key.is_none_or(|k| k == e.key))
+            || self
+                .hopeless
+                .iter()
+                .any(|(id, key)| *id == e.provider_id && key.is_none_or(|k| k == e.key))
     }
 
     fn told(&self) -> String {
-        let one = |(e, err): &(&Entry, anyhow::Error)| format!("{}: {}", e.label, super::text::preview(&format!("{err:#}"), 160));
-        self.errors.iter().map(one).collect::<Vec<_>>().join(BETWEEN)
+        let one = |(e, err): &(&Entry, anyhow::Error)| {
+            format!(
+                "{}: {}",
+                e.label,
+                super::text::preview(&format!("{err:#}"), 160)
+            )
+        };
+        self.errors
+            .iter()
+            .map(one)
+            .collect::<Vec<_>>()
+            .join(BETWEEN)
     }
 
     fn give_up(mut self) -> anyhow::Error {
@@ -254,7 +354,12 @@ impl Failover {
             let err = match e.provider.complete(req).await {
                 Ok(r) => {
                     // It turned the picture down and answered without it.
-                    if saw && !e.provider.sees_images() && order[i + 1..].iter().any(|n| !tried.skips(n) && n.provider.sees_images()) {
+                    if saw
+                        && !e.provider.sees_images()
+                        && order[i + 1..]
+                            .iter()
+                            .any(|n| !tried.skips(n) && n.provider.sees_images())
+                    {
                         tried.failed(e, None, anyhow!("takes no pictures"));
                         continue;
                     }
@@ -272,7 +377,11 @@ impl Failover {
             if stopped(&msg) || (why.is_none() && tried.errors.is_empty()) {
                 return Err(err);
             }
-            tracing::warn!("failover: {} failed ({why:?}): {}", e.label, super::text::preview(&msg, 200));
+            tracing::warn!(
+                "failover: {} failed ({why:?}): {}",
+                e.label,
+                super::text::preview(&msg, 200)
+            );
             if let Some(why) = why {
                 e.rest(why, picture, started.elapsed());
             }
@@ -285,11 +394,17 @@ impl Failover {
 #[async_trait]
 impl Provider for Failover {
     fn name(&self) -> &str {
-        self.entries.first().map(|e| e.provider.name()).unwrap_or("none")
+        self.entries
+            .first()
+            .map(|e| e.provider.name())
+            .unwrap_or("none")
     }
 
     fn model(&self) -> String {
-        self.entries.first().map(|e| e.provider.model()).unwrap_or_default()
+        self.entries
+            .first()
+            .map(|e| e.provider.model())
+            .unwrap_or_default()
     }
 
     fn sees_images(&self) -> bool {
@@ -312,7 +427,9 @@ impl Provider for Failover {
         let mut tried = Tried::default();
         let shown = Mutex::new(String::new());
         if let Some(first) = order.first().copied().filter(|e| !e.resting(picture)) {
-            let saw = picture && first.provider.sees_images() && order[1..].iter().any(|e| e.provider.sees_images());
+            let saw = picture
+                && first.provider.sees_images()
+                && order[1..].iter().any(|e| e.provider.sees_images());
             // It turned the picture down and goes on without it: somebody else is asked.
             let turned_down = || saw && !first.provider.sees_images();
             let pass = |t: &str| {
@@ -368,56 +485,98 @@ pub fn pooled_keys(dir: &std::path::Path, id: &str) -> Vec<(String, String)> {
 /// Wrap the chosen provider in a failover chain: its pooled keys, its other models, then other
 /// ready providers. With nothing to add, the provider is returned as it is.
 pub fn wrap(primary: Arc<dyn Provider>, dir: &std::path::Path) -> Arc<dyn Provider> {
-    let Ok(gw) = Gateway::load(dir) else { return primary };
+    let Ok(gw) = Gateway::load(dir) else {
+        return primary;
+    };
     let (id, model) = (primary.name().to_owned(), primary.model());
     if id == "scripted" {
         return primary;
     }
     // A stand-in must be able to do the work: an answer from a tiny model is worse than an
     // error, because it looks like a result.
-    let able = |p: &GatewayProvider, m: &str| !m.trim().is_empty() && Gateway::fits(p, m, "general", true, 0);
+    let able = |p: &GatewayProvider, m: &str| {
+        !m.trim().is_empty() && Gateway::fits(p, m, "general", true, 0)
+    };
     let usable = |p: &GatewayProvider| gateway::ready(dir, p) && gateway::running(p);
     let models = |p: &GatewayProvider| -> Vec<String> {
-        let mut all: Vec<String> = std::iter::once(&p.model).chain(&p.models).filter(|m| able(p, m)).cloned().collect();
+        let mut all: Vec<String> = std::iter::once(&p.model)
+            .chain(&p.models)
+            .filter(|m| able(p, m))
+            .cloned()
+            .collect();
         let mut seen = std::collections::HashSet::new();
         all.retain(|m| seen.insert(m.clone()));
         all
     };
     // Each model rests on its own: one that fails says nothing about its neighbours.
-    let mut entries = vec![Entry { label: format!("{id}:{model}"), provider_id: id.clone(), key: 1, provider: primary.clone() }];
+    let mut entries = vec![Entry {
+        label: format!("{id}:{model}"),
+        provider_id: id.clone(),
+        key: 1,
+        provider: primary.clone(),
+    }];
     let mut add = |p: &GatewayProvider, m: &str, key: Option<(usize, String)>| {
         let (number, key) = match key {
             Some((n, k)) => (n, Some(k)),
             None => (1, gateway::key(dir, p)),
         };
-        let label = if number == 1 { format!("{}:{m}", p.id) } else { format!("{}:{m} key {number}", p.id) };
+        let label = if number == 1 {
+            format!("{}:{m}", p.id)
+        } else {
+            format!("{}:{m} key {number}", p.id)
+        };
         if entries.iter().any(|e| e.label == label) {
             return;
         }
         match provider::from_gateway_with_key(p, m, key) {
-            Ok(provider) => entries.push(Entry { label, provider_id: p.id.clone(), key: number, provider }),
+            Ok(provider) => entries.push(Entry {
+                label,
+                provider_id: p.id.clone(),
+                key: number,
+                provider,
+            }),
             Err(e) => tracing::warn!("failover: {label} left out: {e:#}"),
         }
     };
     let main = gw.find(&id);
     if let Some(p) = main {
         for (name, key) in pooled_keys(dir, &id) {
-            let number = name.rsplit('-').next().and_then(|n| n.parse().ok()).unwrap_or(2);
+            let number = name
+                .rsplit('-')
+                .next()
+                .and_then(|n| n.parse().ok())
+                .unwrap_or(2);
             add(p, &model, Some((number, key)));
         }
         // If one model of a service is gone or busy, its neighbour may not be.
-        models(p).iter().filter(|m| **m != model).take(MAX_OTHER_MODELS).for_each(|m| add(p, m, None));
+        models(p)
+            .iter()
+            .filter(|m| **m != model)
+            .take(MAX_OTHER_MODELS)
+            .for_each(|m| add(p, m, None));
     }
     let others = || gw.providers.iter().filter(|p| p.id != id && usable(p));
-    for p in others().filter(|p| able(p, &gw.model_for(p))).take(MAX_OTHER_PROVIDERS) {
+    for p in others()
+        .filter(|p| able(p, &gw.model_for(p)))
+        .take(MAX_OTHER_PROVIDERS)
+    {
         add(p, &gw.model_for(p), None);
     }
     // Somebody should be able to look at a picture.
     if !entries.iter().any(|e| e.provider.sees_images()) {
         let eyes = |p: &GatewayProvider| models(p).into_iter().find(|m| Gateway::sees_images(p, m));
-        if let Some((p, m)) = main.into_iter().chain(others()).find_map(|p| Some((p, eyes(p)?))) {
+        if let Some((p, m)) = main
+            .into_iter()
+            .chain(others())
+            .find_map(|p| Some((p, eyes(p)?)))
+        {
             if let Ok(provider) = provider::from_gateway_with_key(p, &m, gateway::key(dir, p)) {
-                entries.push(Entry { label: format!("{}:{m}", p.id), provider_id: p.id.clone(), key: 1, provider });
+                entries.push(Entry {
+                    label: format!("{}:{m}", p.id),
+                    provider_id: p.id.clone(),
+                    key: 1,
+                    provider,
+                });
             }
         }
     }
@@ -434,7 +593,12 @@ mod tests {
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
     fn entry(label: &str, provider_id: &str, provider: Arc<dyn Provider>) -> Entry {
-        Entry { label: label.into(), provider_id: provider_id.into(), key: 1, provider }
+        Entry {
+            label: label.into(),
+            provider_id: provider_id.into(),
+            key: 1,
+            provider,
+        }
     }
 
     /// Fails with this error every time, after saying something first if it streams.
@@ -448,7 +612,11 @@ mod tests {
             self.2.fetch_add(1, Ordering::SeqCst);
             anyhow::bail!("{}", self.1)
         }
-        async fn stream_complete(&self, req: &Request<'_>, on_delta: &(dyn for<'d> Fn(&'d str) + Send + Sync)) -> Result<Response> {
+        async fn stream_complete(
+            &self,
+            req: &Request<'_>,
+            on_delta: &(dyn for<'d> Fn(&'d str) + Send + Sync),
+        ) -> Result<Response> {
             on_delta("from ba");
             self.complete(req).await
         }
@@ -458,7 +626,14 @@ mod tests {
     }
 
     fn req_with(msgs: &[Msg]) -> Request<'_> {
-        Request { system: "", messages: msgs, tools: &[], max_tokens: 10, effort: Effort::Low, agent_model: false }
+        Request {
+            system: "",
+            messages: msgs,
+            tools: &[],
+            max_tokens: 10,
+            effort: Effort::Low,
+            agent_model: false,
+        }
     }
 
     #[test]
@@ -496,14 +671,34 @@ mod tests {
     async fn falls_over_on_rate_limit_but_not_on_bad_request() {
         let msgs = [Msg::user_text("hi")];
         let backup = || Scripted::new(|_, _| Scripted::text("from backup"));
-        let chain = Failover::new(vec![entry("t-main-429", "a", fails("a", "429 rate limit")), entry("t-backup", "b", backup())]);
-        assert_eq!(chain.complete(&req_with(&msgs)).await.unwrap().text(), "from backup");
+        let chain = Failover::new(vec![
+            entry("t-main-429", "a", fails("a", "429 rate limit")),
+            entry("t-backup", "b", backup()),
+        ]);
+        assert_eq!(
+            chain.complete(&req_with(&msgs)).await.unwrap().text(),
+            "from backup"
+        );
         assert!(is_resting("t-main-429"));
 
         let never = fails("b", "should not be called");
-        let chain = Failover::new(vec![entry("t-main-400", "a", fails("a", "400 bad request: tools.0 invalid")), entry("t-never", "b", never.clone())]);
-        let err = chain.complete(&req_with(&msgs)).await.unwrap_err().to_string();
-        assert!(err.contains("400") && never.2.load(Ordering::SeqCst) == 0, "request errors are returned as they are: {err}");
+        let chain = Failover::new(vec![
+            entry(
+                "t-main-400",
+                "a",
+                fails("a", "400 bad request: tools.0 invalid"),
+            ),
+            entry("t-never", "b", never.clone()),
+        ]);
+        let err = chain
+            .complete(&req_with(&msgs))
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("400") && never.2.load(Ordering::SeqCst) == 0,
+            "request errors are returned as they are: {err}"
+        );
 
         // A stand-in that cannot read the request is passed over, and everybody is heard at the end.
         let chain = Failover::new(vec![
@@ -511,23 +706,48 @@ mod tests {
             entry("t-odd", "b", fails("b", "400 tools.0 invalid")),
             entry("t-last", "c", backup()),
         ]);
-        assert_eq!(chain.complete(&req_with(&msgs)).await.unwrap().text(), "from backup");
-        let chain = Failover::new(vec![entry("t-one", "a", fails("a", "503 busy")), entry("t-two", "b", fails("b", "404 not found"))]);
-        let err = chain.complete(&req_with(&msgs)).await.unwrap_err().to_string();
-        assert!(err.contains("t-one: 503") && err.contains("t-two: 404") && passing(&err), "{err}");
+        assert_eq!(
+            chain.complete(&req_with(&msgs)).await.unwrap().text(),
+            "from backup"
+        );
+        let chain = Failover::new(vec![
+            entry("t-one", "a", fails("a", "503 busy")),
+            entry("t-two", "b", fails("b", "404 not found")),
+        ]);
+        let err = chain
+            .complete(&req_with(&msgs))
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("t-one: 503") && err.contains("t-two: 404") && passing(&err),
+            "{err}"
+        );
     }
 
     #[tokio::test]
     async fn a_key_that_is_refused_is_not_tried_with_other_models() {
         let msgs = [Msg::user_text("hi")];
-        let (same_key, other_key) = (fails("a", "401 invalid api key"), fails("a", "404 not found"));
+        let (same_key, other_key) = (
+            fails("a", "401 invalid api key"),
+            fails("a", "404 not found"),
+        );
         let chain = Failover::new(vec![
             entry("t-key-1", "a", fails("a", "401 invalid api key")),
             entry("t-key-1-other-model", "a", same_key.clone()),
-            Entry { key: 2, ..entry("t-key-2", "a", other_key.clone()) },
+            Entry {
+                key: 2,
+                ..entry("t-key-2", "a", other_key.clone())
+            },
         ]);
         assert!(chain.complete(&req_with(&msgs)).await.is_err());
-        assert_eq!((same_key.2.load(Ordering::SeqCst), other_key.2.load(Ordering::SeqCst)), (0, 1));
+        assert_eq!(
+            (
+                same_key.2.load(Ordering::SeqCst),
+                other_key.2.load(Ordering::SeqCst)
+            ),
+            (0, 1)
+        );
     }
 
     /// Says whether it was shown the picture. `pretends`: it turns out to be blind when shown one.
@@ -547,38 +767,81 @@ mod tests {
             if self.pretends && has_picture(req) {
                 self.sees.store(false, Ordering::SeqCst);
             }
-            Ok(Scripted::text(if self.sees_images() { "I see it" } else { "I can't see" }))
+            Ok(Scripted::text(if self.sees_images() {
+                "I see it"
+            } else {
+                "I can't see"
+            }))
         }
     }
 
     #[tokio::test]
     async fn a_picture_goes_to_those_who_see_it() {
-        let eyes = |sees: bool, pretends: bool| Arc::new(Eyes { sees: AtomicBool::new(sees), pretends });
+        let eyes = |sees: bool, pretends: bool| {
+            Arc::new(Eyes {
+                sees: AtomicBool::new(sees),
+                pretends,
+            })
+        };
         let words = [Msg::user_text("hi")];
         let mut picture = [Msg::user_text("what is this?")];
-        picture[0].blocks.push(Block::Image(Image { media_type: "image/png".into(), data_b64: "AA".into() }));
+        picture[0].blocks.push(Block::Image(Image {
+            media_type: "image/png".into(),
+            data_b64: "AA".into(),
+        }));
 
-        let chain = || Failover::new(vec![entry("t-blind", "a", eyes(false, false)), entry("t-seeing", "b", eyes(true, false))]);
-        assert_eq!(chain().complete(&req_with(&words)).await.unwrap().text(), "I can't see", "words go to the one that was chosen");
-        assert_eq!(chain().complete(&req_with(&picture)).await.unwrap().text(), "I see it");
+        let chain = || {
+            Failover::new(vec![
+                entry("t-blind", "a", eyes(false, false)),
+                entry("t-seeing", "b", eyes(true, false)),
+            ])
+        };
+        assert_eq!(
+            chain().complete(&req_with(&words)).await.unwrap().text(),
+            "I can't see",
+            "words go to the one that was chosen"
+        );
+        assert_eq!(
+            chain().complete(&req_with(&picture)).await.unwrap().text(),
+            "I see it"
+        );
         assert!(chain().sees_images());
 
         for stream in [false, true] {
-            let chain = Failover::new(vec![entry("t-pretender", "a", eyes(true, true)), entry("t-seeing-2", "b", eyes(true, false))]);
+            let chain = Failover::new(vec![
+                entry("t-pretender", "a", eyes(true, true)),
+                entry("t-seeing-2", "b", eyes(true, false)),
+            ]);
             let heard = Mutex::new(String::new());
             let req = req_with(&picture);
             let r = if stream {
-                chain.stream_complete(&req, &|t: &str| heard.lock().unwrap().push_str(t)).await
+                chain
+                    .stream_complete(&req, &|t: &str| heard.lock().unwrap().push_str(t))
+                    .await
             } else {
                 chain.complete(&req).await
             };
             assert_eq!(r.unwrap().text(), "I see it");
-            assert_eq!(heard.into_inner().unwrap(), if stream { "I see it" } else { "" }, "only the answer that counts is heard");
+            assert_eq!(
+                heard.into_inner().unwrap(),
+                if stream { "I see it" } else { "" },
+                "only the answer that counts is heard"
+            );
         }
 
         // Pictures fail there, words do not.
-        let chain = Failover::new(vec![entry("t-screening", "a", fails("a", "503 content safety screening is unavailable")), entry("t-seeing-3", "b", eyes(true, false))]);
-        assert_eq!(chain.complete(&req_with(&picture)).await.unwrap().text(), "I see it");
+        let chain = Failover::new(vec![
+            entry(
+                "t-screening",
+                "a",
+                fails("a", "503 content safety screening is unavailable"),
+            ),
+            entry("t-seeing-3", "b", eyes(true, false)),
+        ]);
+        assert_eq!(
+            chain.complete(&req_with(&picture)).await.unwrap().text(),
+            "I see it"
+        );
         assert!(chain.entries[0].resting(true) && !chain.entries[0].resting(false));
     }
 
@@ -590,9 +853,21 @@ mod tests {
             ("t-broken-2", "another answer", "from ba\n\nanother answer"),
         ] {
             let backup = Scripted::new(move |_, _| Scripted::text(answer));
-            let chain = Failover::new(vec![entry(label, "a", fails("a", "connection lost in the middle of the answer")), entry("t-backup-s", "b", backup)]);
+            let chain = Failover::new(vec![
+                entry(
+                    label,
+                    "a",
+                    fails("a", "connection lost in the middle of the answer"),
+                ),
+                entry("t-backup-s", "b", backup),
+            ]);
             let heard = Mutex::new(String::new());
-            chain.stream_complete(&req_with(&msgs), &|t: &str| heard.lock().unwrap().push_str(t)).await.unwrap();
+            chain
+                .stream_complete(&req_with(&msgs), &|t: &str| {
+                    heard.lock().unwrap().push_str(t)
+                })
+                .await
+                .unwrap();
             assert_eq!(heard.into_inner().unwrap(), want);
         }
     }

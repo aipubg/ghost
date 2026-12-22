@@ -59,43 +59,272 @@ const fn m(
     vision: bool,
     reasoning: bool,
 ) -> ModelEntry {
-    ModelEntry { id, display_name, context_window, max_output_tokens, input_per_m, output_per_m, vision, reasoning }
+    ModelEntry {
+        id,
+        display_name,
+        context_window,
+        max_output_tokens,
+        input_per_m,
+        output_per_m,
+        vision,
+        reasoning,
+    }
 }
 
 /// Limits and prices as OpenRouter's public list had them on 12 December 2026. Every one of
 /// these calls tools. A model that is not here works just as well: nothing is assumed about it.
 static MODELS: &[ModelEntry] = &[
-    m("anthropic/claude-fable-5-2", "Claude Fable 5.2", 1_000_000, 128_000, 8.0, 40.0, true, true),
-    m("anthropic/claude-haiku-5-5", "Claude Haiku 5.5", 1_000_000, 128_000, 0.1, 0.5, true, true),
-    m("anthropic/claude-opus-5-5", "Claude Opus 5.5", 1_000_000, 128_000, 4.0, 20.0, true, true),
-    m("anthropic/claude-sonnet-5-5", "Claude Sonnet 5.5", 1_000_000, 128_000, 2.0, 10.0, true, true),
-    m("deepseek/deepseek-v4-pro", "DeepSeek V4 Pro", 1_048_576, 393_216, 0.39, 1.56, false, true),
-    m("deepseek/deepseek-v4.1-flash", "DeepSeek V4.1 Flash", 1_048_576, 943_718, 0.05, 0.48, true, true),
-    m("google/gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite", 1_048_576, 65_536, 0.3, 2.5, true, true),
-    m("google/gemini-3.8-flash", "Gemini 3.8 Flash", 1_048_576, 65_536, 0.825, 4.125, true, true),
-    m("google/gemini-4-carbon", "Gemini 4 Carbon", 1_048_576, 943_718, 4.0, 20.0, true, true),
-    m("google/gemini-4-hydrogen", "Gemini 4 Hydrogen", 1_048_576, 943_718, 1.5, 7.5, true, true),
-    m("google/gemini-4-neon", "Gemini 4 Neon", 1_048_576, 943_718, 3.0, 15.0, true, true),
-    m("minimax/minimax-m3.1-flash", "MiniMax M3.1 Flash", 1_048_576, 524_288, 0.15, 0.6, true, true),
-    m("mistralai/mistral-large-4-0", "Mistral Large 4", 1_048_576, 262_144, 0.7, 2.1, true, true),
-    m("mistralai/mistral-small-2603", "Mistral Small (March 2026)", 262_144, 209_715, 0.15, 0.6, true, true),
-    m("moonshotai/kimi-k3.1-pro", "Kimi K3.1 Pro", 1_048_576, 693_000, 0.253, 8.1, true, true),
-    m("nvidia/nemotron-3.5-super-vl", "Nemotron 3.5 Super VL", 1_048_576, 943_718, 0.15, 0.47, true, true),
-    m("openai/gpt-6-luna", "GPT-6 Luna", 1_050_000, 128_000, 0.1, 0.5, true, true),
-    m("openai/gpt-6.1-terra", "GPT-6.1 Terra", 1_050_000, 128_000, 1.0, 5.0, true, true),
-    m("openai/gpt-6.2-sol", "GPT-6.2 Sol", 1_050_000, 128_000, 2.0, 10.0, true, true),
-    m("openai/gpt-6.3-astra", "GPT-6.3 Astra", 1_050_000, 128_000, 8.0, 40.0, true, true),
-    m("openai/gpt-oss-120b", "GPT-OSS 120B", 131_072, 117_964, 0.09, 0.36, false, true),
-    m("openai/gpt-oss-20b", "GPT-OSS 20B", 131_072, 117_964, 0.03, 0.13, false, true),
-    m("x-ai/grok-4.7", "Grok 4.7", 500_000, 450_000, 2.0, 6.0, true, true),
-    m("z-ai/glm-5.3-flash", "GLM 5.3 Flash", 1_048_576, 131_072, 0.074, 0.24, true, true),
+    m(
+        "anthropic/claude-fable-5-2",
+        "Claude Fable 5.2",
+        1_000_000,
+        128_000,
+        8.0,
+        40.0,
+        true,
+        true,
+    ),
+    m(
+        "anthropic/claude-haiku-5-5",
+        "Claude Haiku 5.5",
+        1_000_000,
+        128_000,
+        0.1,
+        0.5,
+        true,
+        true,
+    ),
+    m(
+        "anthropic/claude-opus-5-5",
+        "Claude Opus 5.5",
+        1_000_000,
+        128_000,
+        4.0,
+        20.0,
+        true,
+        true,
+    ),
+    m(
+        "anthropic/claude-sonnet-5-5",
+        "Claude Sonnet 5.5",
+        1_000_000,
+        128_000,
+        2.0,
+        10.0,
+        true,
+        true,
+    ),
+    m(
+        "deepseek/deepseek-v4-pro",
+        "DeepSeek V4 Pro",
+        1_048_576,
+        393_216,
+        0.39,
+        1.56,
+        false,
+        true,
+    ),
+    m(
+        "deepseek/deepseek-v4.1-flash",
+        "DeepSeek V4.1 Flash",
+        1_048_576,
+        943_718,
+        0.05,
+        0.48,
+        true,
+        true,
+    ),
+    m(
+        "google/gemini-3.5-flash-lite",
+        "Gemini 3.5 Flash-Lite",
+        1_048_576,
+        65_536,
+        0.3,
+        2.5,
+        true,
+        true,
+    ),
+    m(
+        "google/gemini-3.8-flash",
+        "Gemini 3.8 Flash",
+        1_048_576,
+        65_536,
+        0.825,
+        4.125,
+        true,
+        true,
+    ),
+    m(
+        "google/gemini-4-carbon",
+        "Gemini 4 Carbon",
+        1_048_576,
+        943_718,
+        4.0,
+        20.0,
+        true,
+        true,
+    ),
+    m(
+        "google/gemini-4-hydrogen",
+        "Gemini 4 Hydrogen",
+        1_048_576,
+        943_718,
+        1.5,
+        7.5,
+        true,
+        true,
+    ),
+    m(
+        "google/gemini-4-neon",
+        "Gemini 4 Neon",
+        1_048_576,
+        943_718,
+        3.0,
+        15.0,
+        true,
+        true,
+    ),
+    m(
+        "minimax/minimax-m3.1-flash",
+        "MiniMax M3.1 Flash",
+        1_048_576,
+        524_288,
+        0.15,
+        0.6,
+        true,
+        true,
+    ),
+    m(
+        "mistralai/mistral-large-4-0",
+        "Mistral Large 4",
+        1_048_576,
+        262_144,
+        0.7,
+        2.1,
+        true,
+        true,
+    ),
+    m(
+        "mistralai/mistral-small-2603",
+        "Mistral Small (March 2026)",
+        262_144,
+        209_715,
+        0.15,
+        0.6,
+        true,
+        true,
+    ),
+    m(
+        "moonshotai/kimi-k3.1-pro",
+        "Kimi K3.1 Pro",
+        1_048_576,
+        693_000,
+        0.253,
+        8.1,
+        true,
+        true,
+    ),
+    m(
+        "nvidia/nemotron-3.5-super-vl",
+        "Nemotron 3.5 Super VL",
+        1_048_576,
+        943_718,
+        0.15,
+        0.47,
+        true,
+        true,
+    ),
+    m(
+        "openai/gpt-6-luna",
+        "GPT-6 Luna",
+        1_050_000,
+        128_000,
+        0.1,
+        0.5,
+        true,
+        true,
+    ),
+    m(
+        "openai/gpt-6.1-terra",
+        "GPT-6.1 Terra",
+        1_050_000,
+        128_000,
+        1.0,
+        5.0,
+        true,
+        true,
+    ),
+    m(
+        "openai/gpt-6.2-sol",
+        "GPT-6.2 Sol",
+        1_050_000,
+        128_000,
+        2.0,
+        10.0,
+        true,
+        true,
+    ),
+    m(
+        "openai/gpt-6.3-astra",
+        "GPT-6.3 Astra",
+        1_050_000,
+        128_000,
+        8.0,
+        40.0,
+        true,
+        true,
+    ),
+    m(
+        "openai/gpt-oss-120b",
+        "GPT-OSS 120B",
+        131_072,
+        117_964,
+        0.09,
+        0.36,
+        false,
+        true,
+    ),
+    m(
+        "openai/gpt-oss-20b",
+        "GPT-OSS 20B",
+        131_072,
+        117_964,
+        0.03,
+        0.13,
+        false,
+        true,
+    ),
+    m(
+        "x-ai/grok-4.7",
+        "Grok 4.7",
+        500_000,
+        450_000,
+        2.0,
+        6.0,
+        true,
+        true,
+    ),
+    m(
+        "z-ai/glm-5.3-flash",
+        "GLM 5.3 Flash",
+        1_048_576,
+        131_072,
+        0.074,
+        0.24,
+        true,
+        true,
+    ),
 ];
 
 /// A model's name without its maker and in one spelling: "Anthropic/Claude-Sonnet-5.5" and
 /// "claude-sonnet-5-5" are the same model, whoever serves it.
 fn bare_name(id: &str) -> String {
     let name = id.trim().rsplit('/').next().unwrap_or_default();
-    name.split(':').next().unwrap_or_default().to_ascii_lowercase().replace('.', "-")
+    name.split(':')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase()
+        .replace('.', "-")
 }
 
 /// The well-known models above. The models Ghost uses are the gateway's, not these.
@@ -105,13 +334,26 @@ pub struct ModelCatalog;
 impl ModelCatalog {
     pub fn find(self, id: &str) -> Option<&'static ModelEntry> {
         let want = bare_name(id);
-        MODELS.iter().find(|m| m.id == id.trim()).or_else(|| MODELS.iter().find(|m| bare_name(m.id) == want))
+        MODELS
+            .iter()
+            .find(|m| m.id == id.trim())
+            .or_else(|| MODELS.iter().find(|m| bare_name(m.id) == want))
     }
 
     /// The models that can do what is asked, of one maker or family ("google", "gemini",
     /// "xAI") or of all.
-    pub fn list(self, provider: Option<&str>, reasoning: bool, vision: bool) -> Vec<&'static ModelEntry> {
-        let letters = |s: &str| s.chars().filter(char::is_ascii_alphanumeric).collect::<String>().to_ascii_lowercase();
+    pub fn list(
+        self,
+        provider: Option<&str>,
+        reasoning: bool,
+        vision: bool,
+    ) -> Vec<&'static ModelEntry> {
+        let letters = |s: &str| {
+            s.chars()
+                .filter(char::is_ascii_alphanumeric)
+                .collect::<String>()
+                .to_ascii_lowercase()
+        };
         let wanted = letters(provider.unwrap_or_default());
         MODELS
             .iter()
@@ -310,7 +552,10 @@ impl ToolCallRepair {
                 i += 1;
             } else if c.is_ascii_alphabetic() || c == '_' {
                 let start = i;
-                while chars.get(i).is_some_and(|d| d.is_ascii_alphanumeric() || *d == '_') {
+                while chars
+                    .get(i)
+                    .is_some_and(|d| d.is_ascii_alphanumeric() || *d == '_')
+                {
                     i += 1;
                 }
                 let word: String = chars[start..i].iter().collect();
@@ -772,7 +1017,10 @@ const CATCH_UP_MINUTES: i64 = 12 * 60;
 /// The last minute before `minute` in which the job was due and nobody was there to start it.
 fn missed(spec: &CronSpec, since_ms: i64, minute: i64) -> Option<i64> {
     let from = (since_ms / 60_000 + 1).max(minute - CATCH_UP_MINUTES);
-    (from..minute).rev().find(|m| chrono::DateTime::from_timestamp_millis(m * 60_000).is_some_and(|t| spec.matches(&t.with_timezone(&chrono::Local))))
+    (from..minute).rev().find(|m| {
+        chrono::DateTime::from_timestamp_millis(m * 60_000)
+            .is_some_and(|t| spec.matches(&t.with_timezone(&chrono::Local)))
+    })
 }
 
 /// Enabled jobs whose schedule matches the current local minute and that have
@@ -780,7 +1028,9 @@ fn missed(spec: &CronSpec, since_ms: i64, minute: i64) -> Option<i64> {
 pub fn cron_enqueue_due(db: &Db, now_ms: i64) -> Result<Vec<CronJob>> {
     use std::sync::atomic::{AtomicI64, Ordering};
     static LAST_LOOK: AtomicI64 = AtomicI64::new(0);
-    let Some(now) = chrono::DateTime::from_timestamp_millis(now_ms) else { return Ok(vec![]); };
+    let Some(now) = chrono::DateTime::from_timestamp_millis(now_ms) else {
+        return Ok(vec![]);
+    };
     let local = now.with_timezone(&chrono::Local);
     let minute = now_ms / 60_000;
     // Looked at every second; a gap means that Ghost was closed or the PC asleep.
@@ -917,20 +1167,46 @@ mod tests {
         let id = |name: &str| ModelCatalog.find(name).map(|m| m.id);
         assert_eq!(id("gpt-6-luna"), Some("openai/gpt-6-luna"));
         assert_eq!(id(" GPT-6.2-Sol "), Some("openai/gpt-6.2-sol"));
-        assert_eq!(id("anthropic/claude-opus-5-5"), Some("anthropic/claude-opus-5-5"));
-        assert_eq!(id("anthropic/claude-opus-5.5"), Some("anthropic/claude-opus-5-5"), "OpenRouter's spelling");
-        assert_eq!(id("minimaxai/minimax-m3.1-flash"), Some("minimax/minimax-m3.1-flash"), "another server's name for the maker");
+        assert_eq!(
+            id("anthropic/claude-opus-5-5"),
+            Some("anthropic/claude-opus-5-5")
+        );
+        assert_eq!(
+            id("anthropic/claude-opus-5.5"),
+            Some("anthropic/claude-opus-5-5"),
+            "OpenRouter's spelling"
+        );
+        assert_eq!(
+            id("minimaxai/minimax-m3.1-flash"),
+            Some("minimax/minimax-m3.1-flash"),
+            "another server's name for the maker"
+        );
         assert!(id("gpt-6").is_none() && id("").is_none());
         for (i, m) in MODELS.iter().enumerate() {
-            assert!(MODELS[i + 1..].iter().all(|o| bare_name(o.id) != bare_name(m.id)), "{} is in the list twice", m.id);
+            assert!(
+                MODELS[i + 1..]
+                    .iter()
+                    .all(|o| bare_name(o.id) != bare_name(m.id)),
+                "{} is in the list twice",
+                m.id
+            );
         }
     }
 
     #[test]
     fn the_model_list_is_filtered_by_everything_asked() {
-        let ids = |p: Option<&str>, r, v| ModelCatalog.list(p, r, v).iter().map(|m| m.id).collect::<Vec<_>>();
+        let ids = |p: Option<&str>, r, v| {
+            ModelCatalog
+                .list(p, r, v)
+                .iter()
+                .map(|m| m.id)
+                .collect::<Vec<_>>()
+        };
         assert_eq!(ids(None, false, false).len(), MODELS.len());
-        assert_eq!(ids(Some("DeepSeek"), false, true), ["deepseek/deepseek-v4.1-flash"]);
+        assert_eq!(
+            ids(Some("DeepSeek"), false, true),
+            ["deepseek/deepseek-v4.1-flash"]
+        );
         assert_eq!(ids(Some("xAI"), true, false), ["x-ai/grok-4.7"]);
         assert!(ids(Some("gemini"), false, false).len() >= 4);
         assert!(ids(Some("nobody"), false, false).is_empty());
@@ -966,12 +1242,32 @@ mod tests {
     fn what_was_due_while_away_is_made_up_for_once() {
         use chrono::TimeZone;
         let spec = CronSpec::parse("0 9 * * *").unwrap();
-        let at = |d: u32, h: u32, m: u32| chrono::Local.with_ymd_and_hms(2026, 12, d, h, m, 0).unwrap().timestamp_millis();
+        let at = |d: u32, h: u32, m: u32| {
+            chrono::Local
+                .with_ymd_and_hms(2026, 12, d, h, m, 0)
+                .unwrap()
+                .timestamp_millis()
+        };
         let nine = at(1, 9, 0) / 60_000;
-        assert_eq!(missed(&spec, at(1, 8, 0), at(1, 9, 40) / 60_000), Some(nine));
-        assert_eq!(missed(&spec, at(1, 9, 0), at(1, 9, 40) / 60_000), None, "it ran");
-        assert_eq!(missed(&spec, at(1, 9, 10), at(1, 9, 40) / 60_000), None, "made after it was due");
-        assert_eq!(missed(&spec, at(1, 8, 0), at(1, 22, 0) / 60_000), None, "too long ago");
+        assert_eq!(
+            missed(&spec, at(1, 8, 0), at(1, 9, 40) / 60_000),
+            Some(nine)
+        );
+        assert_eq!(
+            missed(&spec, at(1, 9, 0), at(1, 9, 40) / 60_000),
+            None,
+            "it ran"
+        );
+        assert_eq!(
+            missed(&spec, at(1, 9, 10), at(1, 9, 40) / 60_000),
+            None,
+            "made after it was due"
+        );
+        assert_eq!(
+            missed(&spec, at(1, 8, 0), at(1, 22, 0) / 60_000),
+            None,
+            "too long ago"
+        );
     }
 
     #[test]
@@ -992,12 +1288,22 @@ mod tests {
         assert_eq!(cron_enqueue_due(&db, now + 60_000).unwrap().len(), 1);
         cron_set_enabled(&db, &job.id, false).unwrap();
         assert!(cron_enqueue_due(&db, now + 120_000).unwrap().is_empty());
-        let count: i64 = db.with(|c| Ok(c.query_row("SELECT COUNT(*) FROM tasks", [], |r| r.get(0))?)).unwrap();
+        let count: i64 = db
+            .with(|c| Ok(c.query_row("SELECT COUNT(*) FROM tasks", [], |r| r.get(0))?))
+            .unwrap();
         assert_eq!(count, 2, "one durable task per cron occurrence");
         cron_set_enabled(&db, &job.id, true).unwrap();
         db.with(|c| { c.execute_batch("CREATE TRIGGER reject_task BEFORE INSERT ON tasks BEGIN SELECT RAISE(ABORT, 'disk simulation'); END;")?; Ok(()) }).unwrap();
         assert!(cron_enqueue_due(&db, now + 180_000).is_err());
-        db.with(|c| { c.execute_batch("DROP TRIGGER reject_task;")?; Ok(()) }).unwrap();
-        assert_eq!(cron_enqueue_due(&db, now + 180_000).unwrap().len(), 1, "failed enqueue must not consume the schedule");
+        db.with(|c| {
+            c.execute_batch("DROP TRIGGER reject_task;")?;
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(
+            cron_enqueue_due(&db, now + 180_000).unwrap().len(),
+            1,
+            "failed enqueue must not consume the schedule"
+        );
     }
 }

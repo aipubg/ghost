@@ -243,10 +243,7 @@ pub async fn discover_local_cdp() -> Option<(String, String)> {
         }
     }
     if let Ok(local) = std::env::var("LOCALAPPDATA") {
-        for rel in [
-            r"Google\Chrome\User Data",
-            r"Microsoft\Edge\User Data",
-        ] {
+        for rel in [r"Google\Chrome\User Data", r"Microsoft\Edge\User Data"] {
             if let Some(ws) = existing(&PathBuf::from(&local).join(rel)) {
                 endpoints.push(ws);
             }

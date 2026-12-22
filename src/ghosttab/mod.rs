@@ -108,7 +108,9 @@ impl Hub {
         }
         if name == "browser_attach" {
             if self.isolated {
-                bail!("Isolated worker browser sessions cannot attach to shared external browsers.");
+                bail!(
+                    "Isolated worker browser sessions cannot attach to shared external browsers."
+                );
             }
             let requested = input["cdp_url"]
                 .as_str()
@@ -150,7 +152,9 @@ impl Hub {
         let override_ep = self.attached_endpoint.lock().await.clone();
         for attempt in 0..2 {
             if guard.as_ref().map_or(true, |e| e.conn.is_closed()) {
-                *guard = Some(Engine::start(dir, headless, override_ep.as_deref(), self.isolated).await?);
+                *guard = Some(
+                    Engine::start(dir, headless, override_ep.as_deref(), self.isolated).await?,
+                );
             }
             let engine = guard.as_mut().expect("engine just started");
             match engine.tool(name, input).await {
@@ -318,9 +322,15 @@ const CANDIDATES: &str = r#"(() => {
 
 /// "@s2j59:e12", "[ref=e12]", "ref_12", "e12" all mean e12.
 fn plain_ref(raw: &str) -> String {
-    let r = raw.trim().trim_matches(['[', ']', '"', '\'', '`']).trim_start_matches('@');
+    let r = raw
+        .trim()
+        .trim_matches(['[', ']', '"', '\'', '`'])
+        .trim_start_matches('@');
     let r = r.rsplit([':', '=']).next().unwrap_or(r).trim();
-    let digits = r.trim_start_matches("ref_").trim_start_matches("ref").trim_start_matches(['e', 'E']);
+    let digits = r
+        .trim_start_matches("ref_")
+        .trim_start_matches("ref")
+        .trim_start_matches(['e', 'E']);
     if !digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit()) {
         format!("e{digits}")
     } else {
@@ -396,7 +406,11 @@ impl Engine {
     async fn connect_external(dir: &Path, ws: String, label: &str) -> Result<Self> {
         let conn = Conn::connect_with_stealth(&ws, cdp::StealthOpts::default()).await?;
         let _ = conn
-            .call(None, "Target.setDiscoverTargets", json!({ "discover": true }))
+            .call(
+                None,
+                "Target.setDiscoverTargets",
+                json!({ "discover": true }),
+            )
             .await;
         let _ = conn
             .call(
@@ -422,7 +436,12 @@ impl Engine {
         })
     }
 
-    async fn start(dir: &Path, headless: bool, override_ep: Option<&str>, isolated: bool) -> Result<Self> {
+    async fn start(
+        dir: &Path,
+        headless: bool,
+        override_ep: Option<&str>,
+        isolated: bool,
+    ) -> Result<Self> {
         if !isolated {
             if let Some(ep) = override_ep {
                 let ws = launch::ws_from_endpoint(ep).await?;
@@ -489,7 +508,11 @@ impl Engine {
             )
         };
         let headless_ua = (owned && headless)
-            .then(|| launch::executable().ok().map(|e| launch::headless_user_agent(&e)))
+            .then(|| {
+                launch::executable()
+                    .ok()
+                    .map(|e| launch::headless_user_agent(&e))
+            })
             .flatten();
         let conn = Conn::connect_with_stealth(
             &ws,
@@ -501,7 +524,11 @@ impl Engine {
         )
         .await?;
         let _ = conn
-            .call(None, "Target.setDiscoverTargets", json!({ "discover": true }))
+            .call(
+                None,
+                "Target.setDiscoverTargets",
+                json!({ "discover": true }),
+            )
             .await;
         let _ = conn
             .call(
@@ -560,7 +587,6 @@ impl Drop for Engine {
 }
 
 impl Engine {
-
     async fn call(&self, session: Option<&str>, method: &str, params: Value) -> Result<Value> {
         self.conn.call(session, method, params).await
     }
@@ -574,9 +600,7 @@ impl Engine {
             .cloned()
             .unwrap_or_default()
             .into_iter()
-            .filter(|t| {
-                t["type"] == "page" && !is_internal_url(t["url"].as_str().unwrap_or(""))
-            })
+            .filter(|t| t["type"] == "page" && !is_internal_url(t["url"].as_str().unwrap_or("")))
             .collect();
         if !list.is_empty() {
             return Ok(list);
@@ -587,8 +611,7 @@ impl Engine {
             .unwrap_or_default()
             .into_iter()
             .filter(|t| {
-                t["type"] == "page"
-                    && !t["url"].as_str().unwrap_or("").starts_with("devtools://")
+                t["type"] == "page" && !t["url"].as_str().unwrap_or("").starts_with("devtools://")
             })
             .collect())
     }
@@ -745,7 +768,10 @@ impl Engine {
     // ── Page helpers ─────────────────────────────────────────────────────────
 
     async fn isolated_context(&self, s: &str) -> Option<i64> {
-        let tree = self.call(Some(s), "Page.getFrameTree", json!({})).await.ok()?;
+        let tree = self
+            .call(Some(s), "Page.getFrameTree", json!({}))
+            .await
+            .ok()?;
         let fid = tree["frameTree"]["frame"]["id"].as_str()?;
         let world = self
             .call(
@@ -758,12 +784,7 @@ impl Engine {
         world["executionContextId"].as_i64()
     }
 
-    async fn eval_isolated_raw(
-        &self,
-        s: &str,
-        expr: &str,
-        return_by_value: bool,
-    ) -> Result<Value> {
+    async fn eval_isolated_raw(&self, s: &str, expr: &str, return_by_value: bool) -> Result<Value> {
         let mut params = json!({
             "expression": expr,
             "returnByValue": return_by_value,
@@ -833,7 +854,10 @@ impl Engine {
     }
 
     async fn where_am_i(&self, s: &str) -> String {
-        match self.eval_isolated(s, "[document.title, location.href]").await {
+        match self
+            .eval_isolated(s, "[document.title, location.href]")
+            .await
+        {
             Ok(v) => format!(
                 "{} — {}",
                 short(v[0].as_str().unwrap_or(""), 100),
@@ -974,7 +998,12 @@ impl Engine {
         Ok(r["result"]["objectId"].as_str().map(str::to_owned))
     }
 
-    async fn resolve_oid(&self, s: &str, oid: String, label: String) -> Result<(i64, String, String)> {
+    async fn resolve_oid(
+        &self,
+        s: &str,
+        oid: String,
+        label: String,
+    ) -> Result<(i64, String, String)> {
         let d = self
             .call(Some(s), "DOM.describeNode", json!({ "objectId": oid }))
             .await?;
@@ -1037,23 +1066,27 @@ impl Engine {
             .map(str::trim)
             .filter(|s| !s.is_empty())
         {
-            if let Some(text_q) = sel.strip_prefix("text:").map(str::trim).filter(|t| !t.is_empty()) {
+            if let Some(text_q) = sel
+                .strip_prefix("text:")
+                .map(str::trim)
+                .filter(|t| !t.is_empty())
+            {
                 if let Some(oid) = self.query_by_text(s, text_q).await? {
                     return self
                         .resolve_oid(s, oid, format!("text:{text_q:?}"))
                         .await
                         .map(Some);
                 }
-                bail!("nothing visible matches text {text_q:?}{}", self.candidates(s, text_q).await);
+                bail!(
+                    "nothing visible matches text {text_q:?}{}",
+                    self.candidates(s, text_q).await
+                );
             }
             let deadline = Instant::now() + Duration::from_secs(5);
             loop {
                 match self.query_css_or_shadow(s, sel).await {
                     Ok(Some(oid)) => {
-                        return self
-                            .resolve_oid(s, oid, format!("`{sel}`"))
-                            .await
-                            .map(Some);
+                        return self.resolve_oid(s, oid, format!("`{sel}`")).await.map(Some);
                     }
                     Err(_) => {
                         if let Ok(Some(oid)) = self.query_by_text(s, sel).await {
@@ -1068,18 +1101,34 @@ impl Engine {
                 }
                 if Instant::now() > deadline {
                     if let Ok(Some(oid)) = self.query_by_text(s, sel).await {
-                        return self.resolve_oid(s, oid, format!("text:{sel:?}")).await.map(Some);
+                        return self
+                            .resolve_oid(s, oid, format!("text:{sel:?}"))
+                            .await
+                            .map(Some);
                     }
-                    bail!("nothing on the page matches {sel:?}{}", self.candidates(s, sel).await);
+                    bail!(
+                        "nothing on the page matches {sel:?}{}",
+                        self.candidates(s, sel).await
+                    );
                 }
                 tokio::time::sleep(Duration::from_millis(250)).await;
             }
         }
         // Only treat bare `text` as a target selector for non-input actions (click/hover/focus/scroll),
         // since `fill`/`type`/`press` use `text` for keystrokes/input text.
-        let kind = input["kind"].as_str().or(input["action"].as_str()).unwrap_or("");
-        if matches!(kind, "click" | "dblclick" | "double_click" | "hover" | "focus" | "scroll" | "") {
-            if let Some(q) = input["text"].as_str().map(str::trim).filter(|t| !t.is_empty()) {
+        let kind = input["kind"]
+            .as_str()
+            .or(input["action"].as_str())
+            .unwrap_or("");
+        if matches!(
+            kind,
+            "click" | "dblclick" | "double_click" | "hover" | "focus" | "scroll" | ""
+        ) {
+            if let Some(q) = input["text"]
+                .as_str()
+                .map(str::trim)
+                .filter(|t| !t.is_empty())
+            {
                 if let Some(oid) = self.query_by_text(s, q).await? {
                     return self
                         .resolve_oid(s, oid, format!("text:{q:?}"))
@@ -1090,7 +1139,10 @@ impl Engine {
                 if kind == "scroll" {
                     return Ok(None);
                 }
-                bail!("nothing visible on page matches text {q:?}{}", self.candidates(s, q).await);
+                bail!(
+                    "nothing visible on page matches text {q:?}{}",
+                    self.candidates(s, q).await
+                );
             }
         }
         Ok(None)
@@ -1100,7 +1152,10 @@ impl Engine {
     async fn candidates(&self, s: &str, query: &str) -> String {
         let expr = CANDIDATES.replace("__Q__", &json!(query).to_string());
         let list: Vec<String> = match self.eval_isolated(s, &expr).await {
-            Ok(Value::Array(a)) => a.iter().filter_map(|v| v.as_str().map(|t| format!("\"{t}\""))).collect(),
+            Ok(Value::Array(a)) => a
+                .iter()
+                .filter_map(|v| v.as_str().map(|t| format!("\"{t}\"")))
+                .collect(),
             _ => Vec::new(),
         };
         if list.is_empty() {
@@ -1110,13 +1165,28 @@ impl Engine {
     }
 
     /// The page as refs to act on, remembered for the next action. At most `limit` characters.
-    async fn look(&mut self, target: &str, s: &str, interactive: bool, limit: usize) -> Result<String> {
+    async fn look(
+        &mut self,
+        target: &str,
+        s: &str,
+        interactive: bool,
+        limit: usize,
+    ) -> Result<String> {
         let nodes = self.snapshot(s).await?;
         let built = snapshot::build(&nodes, interactive);
         let refs = built
             .iter()
             .filter(|n| n.backend != 0)
-            .map(|n| (n.r#ref.clone(), RefInfo { backend: n.backend, role: n.role.clone(), name: n.name.clone() }))
+            .map(|n| {
+                (
+                    n.r#ref.clone(),
+                    RefInfo {
+                        backend: n.backend,
+                        role: n.role.clone(),
+                        name: n.name.clone(),
+                    },
+                )
+            })
             .collect();
         if let Some(t) = self.tabs.get_mut(target) {
             t.refs = refs;
@@ -1126,7 +1196,11 @@ impl Engine {
             Some((at, _)) => {
                 let whole = body[..at].rfind('\n').map_or(at, |n| n + 1);
                 let shown = body[..whole].lines().count();
-                format!("{}… ({} more elements; browser_snapshot shows all)\n", &body[..whole], built.len().saturating_sub(shown))
+                format!(
+                    "{}… ({} more elements; browser_snapshot shows all)\n",
+                    &body[..whole],
+                    built.len().saturating_sub(shown)
+                )
             }
             None => body,
         })
@@ -1203,7 +1277,8 @@ impl Engine {
                         + 3.0 * omt * omt * t * cp1y
                         + 3.0 * omt * t * t * cp2y
                         + t * t * t * ty;
-                    self.mouse(s, "mouseMoved", mx.max(1.0), my.max(1.0), 0).await?;
+                    self.mouse(s, "mouseMoved", mx.max(1.0), my.max(1.0), 0)
+                        .await?;
                     tokio::time::sleep(Duration::from_millis(12)).await;
                 }
                 tokio::time::sleep(Duration::from_millis(25 + (nanos % 30))).await;
@@ -1384,7 +1459,11 @@ impl Engine {
                 text(format!(
                     "Now on: {}\n{}",
                     self.where_am_i(&s).await,
-                    if seen.is_empty() { "Call browser_snapshot to see what you can click or type into.".into() } else { seen }
+                    if seen.is_empty() {
+                        "Call browser_snapshot to see what you can click or type into.".into()
+                    } else {
+                        seen
+                    }
                 ))
             }
             "browser_snapshot" => {
@@ -1818,7 +1897,10 @@ impl Engine {
             tokio::time::sleep(Duration::from_millis(80)).await;
             if let Some(popup_id) = self.adopt_popup(&id).await {
                 if let Ok(popup_s) = self.session(&popup_id).await {
-                    note_tab = format!(" (switched to new tab {})", &popup_id[..popup_id.len().min(8)]);
+                    note_tab = format!(
+                        " (switched to new tab {})",
+                        &popup_id[..popup_id.len().min(8)]
+                    );
                     active_s = popup_s;
                     active_id = popup_id;
                 }
@@ -1833,7 +1915,9 @@ impl Engine {
         }
         let here = self.where_am_i(&active_s).await;
         // Typing into a field leaves the page as it was; anything else may have changed it.
-        let seen = if matches!(kind.as_str(), "fill" | "type" | "hover" | "focus") && input["submit"] != true {
+        let seen = if matches!(kind.as_str(), "fill" | "type" | "hover" | "focus")
+            && input["submit"] != true
+        {
             String::new()
         } else {
             self.view_after(&active_id, &active_s).await
@@ -1848,7 +1932,15 @@ mod tests {
 
     #[test]
     fn refs_are_read_however_they_are_written() {
-        for r in ["e12", "@e12", "@s2j59jrb5r54ak:e12", "[ref=e12]", "ref_12", "E12", " `e12` "] {
+        for r in [
+            "e12",
+            "@e12",
+            "@s2j59jrb5r54ak:e12",
+            "[ref=e12]",
+            "ref_12",
+            "E12",
+            " `e12` ",
+        ] {
             assert_eq!(plain_ref(r), "e12", "{r}");
         }
         assert_eq!(plain_ref("login-button"), "login-button");
@@ -1877,8 +1969,12 @@ mod tests {
         assert!(is_internal_url("chrome://settings"));
         assert!(is_internal_url("chrome-extension://abc/popup.html"));
         assert!(is_internal_url("edge://newtab"));
-        assert!(is_internal_url("devtools://devtools/bundled/inspector.html"));
-        assert!(!is_internal_url("https://www.youtube.com/results?search_query=songs"));
+        assert!(is_internal_url(
+            "devtools://devtools/bundled/inspector.html"
+        ));
+        assert!(!is_internal_url(
+            "https://www.youtube.com/results?search_query=songs"
+        ));
         assert!(!is_internal_url("about:blank"));
     }
 

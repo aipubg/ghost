@@ -102,7 +102,11 @@ fn find(root: &Path, query: &str, limit: usize) -> Result<Vec<CapabilityMatch>> 
             .filter(|e| e.file_type().is_file())
         {
             let name = entry.file_name().to_string_lossy().to_string();
-            let rel = entry.path().strip_prefix(&root)?.to_string_lossy().to_ascii_lowercase();
+            let rel = entry
+                .path()
+                .strip_prefix(&root)?
+                .to_string_lossy()
+                .to_ascii_lowercase();
             if name.to_ascii_lowercase().contains(&q) || rel.contains(&q) {
                 out.push(CapabilityMatch {
                     kind: kind.into(),
@@ -125,5 +129,9 @@ pub fn summary() -> Result<String> {
 
 pub fn search(query: &str, limit: usize) -> Result<String> {
     let root = root().ok_or_else(not_found)?;
-    Ok(serde_json::to_string_pretty(&find(&root, query, limit.min(500))?)?)
+    Ok(serde_json::to_string_pretty(&find(
+        &root,
+        query,
+        limit.min(500),
+    )?)?)
 }

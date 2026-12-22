@@ -18,13 +18,13 @@ mod audio;
 mod cli;
 mod config;
 pub mod desktop;
+mod devserve;
 mod ghost_ecc;
 pub mod ghost_probe;
 mod ghosttab;
 mod hotkey;
 pub mod input_monitor;
 mod ipc;
-mod devserve;
 mod overlay;
 pub mod pty;
 mod python_bridge;
@@ -96,7 +96,11 @@ pub enum AppEvent {
     /// Launch or stop GhostTab browser automation from UI control bar.
     GhostTabToggle(bool),
     /// Event from the Live session for the UI: (user_transcript, model_transcript, status)
-    LiveUpdate { user: Option<String>, model: Option<String>, status: Option<String> },
+    LiveUpdate {
+        user: Option<String>,
+        model: Option<String>,
+        status: Option<String>,
+    },
     /// Active Gemini Live key slot changed (1..=5) during runtime auto-rotation.
     LiveActiveKey(usize),
     LiveSessionEvent(u64, agent::live::LiveEvent),
@@ -202,7 +206,8 @@ impl AppState {
         if !self.live_connected {
             return None;
         }
-        self.live_revivals.retain(|t| now.duration_since(*t) < REVIVE_WINDOW);
+        self.live_revivals
+            .retain(|t| now.duration_since(*t) < REVIVE_WINDOW);
         if self.live_revivals.len() >= REVIVE_MAX {
             return None;
         }
@@ -212,16 +217,26 @@ impl AppState {
 
     fn live_update(&mut self, generation: u64, event: agent::live::LiveEvent) -> Option<AppEvent> {
         use agent::live::LiveEvent;
-        if generation != self.live_generation { return None; }
+        if generation != self.live_generation {
+            return None;
+        }
         let status = match event {
             LiveEvent::ActiveKey(slot) => return Some(AppEvent::LiveActiveKey(slot)),
             LiveEvent::UserTranscript(t) => {
                 self.live_error = None;
-                return Some(AppEvent::LiveUpdate { user: Some(t), model: None, status: None });
+                return Some(AppEvent::LiveUpdate {
+                    user: Some(t),
+                    model: None,
+                    status: None,
+                });
             }
             LiveEvent::ModelTranscript(t) => {
                 self.live_error = None;
-                return Some(AppEvent::LiveUpdate { user: None, model: Some(t), status: None });
+                return Some(AppEvent::LiveUpdate {
+                    user: None,
+                    model: Some(t),
+                    status: None,
+                });
             }
             LiveEvent::Connected => {
                 self.live_connected = true;
@@ -231,12 +246,20 @@ impl AppState {
             LiveEvent::Error(e) => {
                 let status = format!("✗ {e}");
                 self.live_error = Some(status.clone());
-                return Some(AppEvent::LiveUpdate { user: None, model: None, status: Some(status) });
+                return Some(AppEvent::LiveUpdate {
+                    user: None,
+                    model: None,
+                    status: Some(status),
+                });
             }
             LiveEvent::Stopped => self.live_error.take().unwrap_or_else(|| "idle".to_owned()),
         };
         self.live_error = None;
-        Some(AppEvent::LiveUpdate { user: None, model: None, status: Some(status) })
+        Some(AppEvent::LiveUpdate {
+            user: None,
+            model: None,
+            status: Some(status),
+        })
     }
 
     fn new() -> Self {
@@ -257,7 +280,9 @@ struct WindowSink(EventLoopProxy<AppEvent>);
 
 impl WindowSink {
     fn call(&self, function: &str, args: &[serde_json::Value]) {
-        self.0.send_event(AppEvent::AppJs(ipc::js_call(function, args))).ok();
+        self.0
+            .send_event(AppEvent::AppJs(ipc::js_call(function, args)))
+            .ok();
     }
 }
 
@@ -272,7 +297,9 @@ impl agent::Sink for WindowSink {
         self.call("ghostPiece", &[json!(id), json!(text)]);
     }
     fn ended(&self, id: &str, ok: bool, text: &str) {
-        self.0.send_event(AppEvent::AppJs(ipc::js_answer(id, ok, text))).ok();
+        self.0
+            .send_event(AppEvent::AppJs(ipc::js_answer(id, ok, text)))
+            .ok();
         // The list of chats has it too now, if chats are kept.
         self.0.send_event(AppEvent::AppJs(ipc::history_js())).ok();
     }
@@ -361,7 +388,11 @@ fn one_ghost_only() -> bool {
         use windows::core::HSTRING;
         use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS};
         use windows::Win32::System::Threading::CreateMutexW;
-        let made = CreateMutexW(None, true, &HSTRING::from("Local\\Ghost.DesktopAssistant.OneInstance"));
+        let made = CreateMutexW(
+            None,
+            true,
+            &HSTRING::from("Local\\Ghost.DesktopAssistant.OneInstance"),
+        );
         let last = windows::core::Error::from_win32().code();
         // An elevated Ghost's mutex cannot even be opened by a normal one: that is "running" too.
         let other = match made {
@@ -370,7 +401,11 @@ fn one_ghost_only() -> bool {
         };
         if other {
             let me = std::process::id();
-            if let Some(w) = window_mgmt::list_windows().into_iter().find(|w| w.pid != me && w.title == "Ghost" && w.process_name.eq_ignore_ascii_case("ghost.exe")) {
+            if let Some(w) = window_mgmt::list_windows().into_iter().find(|w| {
+                w.pid != me
+                    && w.title == "Ghost"
+                    && w.process_name.eq_ignore_ascii_case("ghost.exe")
+            }) {
                 window_mgmt::focus_window(w.hwnd);
             }
             return false;
@@ -384,7 +419,8 @@ fn ensure_admin_elevation(admin_mode: bool) {
     if !admin_mode
         || is_process_elevated()
         || std::env::args().any(|a| a == "--no-elevate")
-        || std::env::var("GHOST_NO_ELEVATE").is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+        || std::env::var("GHOST_NO_ELEVATE")
+            .is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
     {
         return;
     }
@@ -447,20 +483,33 @@ fn use_parent_console() {
         CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
     };
     use windows::Win32::System::Console::{
-        AttachConsole, GetStdHandle, SetStdHandle, ATTACH_PARENT_PROCESS, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
+        AttachConsole, GetStdHandle, SetStdHandle, ATTACH_PARENT_PROCESS, STD_ERROR_HANDLE,
+        STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
     };
     const READ_WRITE: u32 = 0xC000_0000;
     unsafe {
-        let missing: Vec<_> = [(STD_OUTPUT_HANDLE, w!("CONOUT$")), (STD_ERROR_HANDLE, w!("CONOUT$")), (STD_INPUT_HANDLE, w!("CONIN$"))]
-            .into_iter()
-            .filter(|(id, _)| GetStdHandle(*id).map(|h| h.0 == 0).unwrap_or(true))
-            .collect();
+        let missing: Vec<_> = [
+            (STD_OUTPUT_HANDLE, w!("CONOUT$")),
+            (STD_ERROR_HANDLE, w!("CONOUT$")),
+            (STD_INPUT_HANDLE, w!("CONIN$")),
+        ]
+        .into_iter()
+        .filter(|(id, _)| GetStdHandle(*id).map(|h| h.0 == 0).unwrap_or(true))
+        .collect();
         if missing.is_empty() || AttachConsole(ATTACH_PARENT_PROCESS).is_err() {
             return;
         }
         for (id, name) in missing {
             let share = FILE_SHARE_READ | FILE_SHARE_WRITE;
-            if let Ok(h) = CreateFileW(name, READ_WRITE, share, None, OPEN_EXISTING, FILE_FLAGS_AND_ATTRIBUTES(0), HANDLE::default()) {
+            if let Ok(h) = CreateFileW(
+                name,
+                READ_WRITE,
+                share,
+                None,
+                OPEN_EXISTING,
+                FILE_FLAGS_AND_ATTRIBUTES(0),
+                HANDLE::default(),
+            ) {
                 let _ = SetStdHandle(id, h);
             }
         }
@@ -472,7 +521,9 @@ fn has_output() -> bool {
     #[cfg(windows)]
     unsafe {
         use windows::Win32::System::Console::{GetStdHandle, STD_OUTPUT_HANDLE};
-        return GetStdHandle(STD_OUTPUT_HANDLE).map(|h| h.0 != 0).unwrap_or(false);
+        return GetStdHandle(STD_OUTPUT_HANDLE)
+            .map(|h| h.0 != 0)
+            .unwrap_or(false);
     }
     #[cfg(not(windows))]
     true
@@ -484,8 +535,15 @@ fn start_logging() {
     if !has_output() {
         let path = Config::dir().join("ghost.log");
         let _ = std::fs::create_dir_all(Config::dir());
-        let big = std::fs::metadata(&path).map(|m| m.len() > 2_000_000).unwrap_or(false);
-        let file = std::fs::OpenOptions::new().create(true).write(true).append(!big).truncate(big).open(&path);
+        let big = std::fs::metadata(&path)
+            .map(|m| m.len() > 2_000_000)
+            .unwrap_or(false);
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .append(!big)
+            .truncate(big)
+            .open(&path);
         if let Ok(file) = file {
             tracing_subscriber::fmt()
                 .with_ansi(false)
@@ -495,7 +553,9 @@ fn start_logging() {
             return;
         }
     }
-    tracing_subscriber::fmt().with_env_filter(filter("ghost=info")).init();
+    tracing_subscriber::fmt()
+        .with_env_filter(filter("ghost=info"))
+        .init();
 }
 
 /// A window app that cannot start must say so in a window.
@@ -506,7 +566,12 @@ fn show_fatal(msg: &str) {
         use windows::core::HSTRING;
         use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
         unsafe {
-            MessageBoxW(None, &HSTRING::from(msg), &HSTRING::from("Ghost could not start"), MB_OK | MB_ICONERROR);
+            MessageBoxW(
+                None,
+                &HSTRING::from(msg),
+                &HSTRING::from("Ghost could not start"),
+                MB_OK | MB_ICONERROR,
+            );
         }
     }
 }
@@ -603,7 +668,9 @@ fn run_app() -> Result<()> {
     let app_view = match build_wv(&mut primary_ctx) {
         Ok(wv) => wv,
         Err(e) => {
-            tracing::warn!("Primary WebView2 profile busy ({e:#}), retrying with isolated WebContext");
+            tracing::warn!(
+                "Primary WebView2 profile busy ({e:#}), retrying with isolated WebContext"
+            );
             let mut fallback_ctx =
                 WebContext::new(Some(wv_root.join(format!("p-{}", std::process::id()))));
             build_wv(&mut fallback_ctx)
@@ -615,7 +682,10 @@ fn run_app() -> Result<()> {
     audio::set_microphone(&config.lock().unwrap().microphone);
     // Dev mode: the same UI, wired to this backend, in a normal browser on localhost.
     if let Some(i) = std::env::args().position(|x| x == "--serve") {
-        let port = std::env::args().nth(i + 1).and_then(|p| p.parse::<u16>().ok()).unwrap_or(8780);
+        let port = std::env::args()
+            .nth(i + 1)
+            .and_then(|p| p.parse::<u16>().ok())
+            .unwrap_or(8780);
         let html = app_html();
         match devserve::start(port, proxy.clone(), html.clone(), html, INIT_SCRIPT) {
             Ok(url) => {
@@ -664,7 +734,8 @@ fn run_app() -> Result<()> {
 
     // ── Agent runtime ─────────────────────────────────────────────────────────
     let mut no_agent = String::new();
-    let agent_rt = match AgentRuntime::new(Arc::new(WindowSink(proxy.clone())), initial_cfg.clone()) {
+    let agent_rt = match AgentRuntime::new(Arc::new(WindowSink(proxy.clone())), initial_cfg.clone())
+    {
         Ok(rt) => {
             match rt.provider_ready(&initial_cfg) {
                 Ok(()) => tracing::info!("agent runtime ready"),
@@ -683,7 +754,10 @@ fn run_app() -> Result<()> {
     };
 
     // ── App state ─────────────────────────────────────────────────────────────
-    let state = Arc::new(Mutex::new(AppState { no_agent, ..AppState::new() }));
+    let state = Arc::new(Mutex::new(AppState {
+        no_agent,
+        ..AppState::new()
+    }));
 
     // ── Run event loop ────────────────────────────────────────────────────────
     let agent_rt_ev = agent_rt.clone();
@@ -720,8 +794,6 @@ fn run_app() -> Result<()> {
     });
 }
 
-
-
 #[allow(clippy::too_many_arguments)]
 fn handle_app_event(
     event: AppEvent,
@@ -736,7 +808,9 @@ fn handle_app_event(
         AppEvent::HotkeyDown(id) => {
             if id == HOTKEY_ID_TALK as u32 {
                 let is_live = agent_rt.map(|rt| rt.live_active()).unwrap_or(false);
-                proxy_clone(config).send_event(AppEvent::LiveToggle(!is_live)).ok();
+                proxy_clone(config)
+                    .send_event(AppEvent::LiveToggle(!is_live))
+                    .ok();
             }
         }
 
@@ -764,9 +838,14 @@ fn handle_app_event(
                     let proxy = proxy_clone(config);
                     let cfg = config.lock().unwrap().clone();
                     rt.live_start(cfg, move |ev| {
-                        proxy.send_event(AppEvent::LiveSessionEvent(generation, ev)).ok();
+                        proxy
+                            .send_event(AppEvent::LiveSessionEvent(generation, ev))
+                            .ok();
                     });
-                    let _ = eval_app(app, "ghostLiveStatus({\"status\":\"Starting Pipecat…\",\"active\":true})");
+                    let _ = eval_app(
+                        app,
+                        "ghostLiveStatus({\"status\":\"Starting Pipecat…\",\"active\":true})",
+                    );
                 } else {
                     let _ = eval_app(app, "ghostLiveStatus({\"status\":\"✗ Agent runtime unavailable\",\"active\":false})");
                 }
@@ -841,7 +920,10 @@ fn handle_app_event(
                 tracing::warn!("voice ended by itself; bringing it back in {secs} s");
                 let _ = eval_app(
                     app,
-                    &format!("ghostLiveStatus({{\"status\":{},\"active\":false}})", serde_json::json!(format!("Voice dropped — reconnecting in {secs} s…"))),
+                    &format!(
+                        "ghostLiveStatus({{\"status\":{},\"active\":false}})",
+                        serde_json::json!(format!("Voice dropped — reconnecting in {secs} s…"))
+                    ),
                 );
                 let proxy = proxy_clone(config);
                 std::thread::spawn(move || {
@@ -857,16 +939,33 @@ fn handle_app_event(
             let same = state.lock().unwrap().live_generation == generation;
             let idle = agent_rt.map(|rt| !rt.live_active()).unwrap_or(false);
             if same && idle {
-                handle_app_event(AppEvent::LiveToggle(true), app, agent_rt, config, state, control_flow);
+                handle_app_event(
+                    AppEvent::LiveToggle(true),
+                    app,
+                    agent_rt,
+                    config,
+                    state,
+                    control_flow,
+                );
             }
         }
-        AppEvent::LiveUpdate { user, model, status } => {
+        AppEvent::LiveUpdate {
+            user,
+            model,
+            status,
+        } => {
             if let Some(t) = user {
-                let js = format!("ghostLiveTranscript({{\"role\":\"user\",\"text\":{}}})", serde_json::json!(t));
+                let js = format!(
+                    "ghostLiveTranscript({{\"role\":\"user\",\"text\":{}}})",
+                    serde_json::json!(t)
+                );
                 let _ = eval_app(app, &js);
             }
             if let Some(t) = model {
-                let js = format!("ghostLiveTranscript({{\"role\":\"model\",\"text\":{}}})", serde_json::json!(t));
+                let js = format!(
+                    "ghostLiveTranscript({{\"role\":\"model\",\"text\":{}}})",
+                    serde_json::json!(t)
+                );
                 let _ = eval_app(app, &js);
             }
             if let Some(s) = status {
@@ -898,10 +997,7 @@ fn handle_app_event(
                 }
                 let _ = eval_app(
                     app,
-                    &format!(
-                        "ghostLiveStatus({{\"active_slot\":{}}})",
-                        slot
-                    ),
+                    &format!("ghostLiveStatus({{\"active_slot\":{}}})", slot),
                 );
             }
         }
@@ -923,7 +1019,11 @@ fn handle_app_event(
                         note = Some(format!("Key save failed: {e:#}"));
                     } else {
                         if let Ok(mut gw) = agent::gateway::Gateway::load(&dir) {
-                            let cur_has = agent::gateway::live_slot_key(&dir, gw.live_api_slot % agent::gateway::LIVE_API_SLOTS).is_some();
+                            let cur_has = agent::gateway::live_slot_key(
+                                &dir,
+                                gw.live_api_slot % agent::gateway::LIVE_API_SLOTS,
+                            )
+                            .is_some();
                             if !cur_has || slot_0 == 0 && gw.live_api_slot == 0 {
                                 gw.live_api_slot = slot_0;
                                 let _ = gw.save(&dir);
@@ -947,11 +1047,15 @@ fn handle_app_event(
                 }
                 "select" => {
                     if agent::gateway::live_slot_key(&dir, slot_0).is_some() {
-                        if let Ok(()) = agent::gateway::rotate_live_api_slot(&dir, Some(slot_0)).map(|_| ()) {
+                        if let Ok(()) =
+                            agent::gateway::rotate_live_api_slot(&dir, Some(slot_0)).map(|_| ())
+                        {
                             if let Some(rt) = agent_rt {
                                 rt.live_switch_key(slot);
                             }
-                            note = Some(format!("Switched active Live Online Brain API to Slot {slot}"));
+                            note = Some(format!(
+                                "Switched active Live Online Brain API to Slot {slot}"
+                            ));
                         }
                     } else {
                         note = Some(format!("Slot {slot} has no API key saved yet"));
@@ -1024,17 +1128,31 @@ fn handle_app_event(
                     let _ = eval_app(app, &ipc::js_transcript(&text));
                 }
                 Ok(Heard::TooShort) => {
-                    let _ = eval_app(app, &ipc::js_listen_cancel("Speak a bit longer while recording"));
+                    let _ = eval_app(
+                        app,
+                        &ipc::js_listen_cancel("Speak a bit longer while recording"),
+                    );
                 }
                 Ok(Heard::Silent) => {
-                    let _ = eval_app(app, &ipc::js_listen_cancel("Microphone is silent — check it isn't muted"));
+                    let _ = eval_app(
+                        app,
+                        &ipc::js_listen_cancel("Microphone is silent — check it isn't muted"),
+                    );
                 }
                 Ok(Heard::NoWords) => {
-                    let _ = eval_app(app, &ipc::js_listen_cancel("No words detected — try speaking closer to the mic"));
+                    let _ = eval_app(
+                        app,
+                        &ipc::js_listen_cancel(
+                            "No words detected — try speaking closer to the mic",
+                        ),
+                    );
                 }
                 Err(e) => {
                     tracing::error!("dictation error: {e}");
-                    let _ = eval_app(app, &ipc::js_listen_cancel(&format!("Speech recognition failed: {e}")));
+                    let _ = eval_app(
+                        app,
+                        &ipc::js_listen_cancel(&format!("Speech recognition failed: {e}")),
+                    );
                 }
             }
         }
@@ -1057,11 +1175,17 @@ fn handle_app_event(
             });
             match result {
                 Ok(gw) => {
-                    let _ = eval_app(app, &format!("ghostGateway({})", agent::gateway::status_json(&gw, &dir)));
+                    let _ = eval_app(
+                        app,
+                        &format!("ghostGateway({})", agent::gateway::status_json(&gw, &dir)),
+                    );
                 }
                 Err(e) => {
                     if let Ok(gw) = agent::gateway::Gateway::load(&dir) {
-                        let _ = eval_app(app, &format!("ghostGateway({})", agent::gateway::status_json(&gw, &dir)));
+                        let _ = eval_app(
+                            app,
+                            &format!("ghostGateway({})", agent::gateway::status_json(&gw, &dir)),
+                        );
                     }
                     let _ = eval_app(app, &ipc::js_line(&format!("· Gateway: {e}")));
                 }
@@ -1113,7 +1237,10 @@ fn handle_app_event(
             // Only its size: the log is no place for what the user writes.
             tracing::info!("request {id}: {} characters", text.chars().count());
             let Some(rt) = agent_rt else {
-                let _ = eval_app(app, &ipc::js_answer(&id, false, &state.lock().unwrap().no_agent));
+                let _ = eval_app(
+                    app,
+                    &ipc::js_answer(&id, false, &state.lock().unwrap().no_agent),
+                );
                 return;
             };
             let shot = state.lock().unwrap().screenshot_path.take();
@@ -1122,7 +1249,10 @@ fn handle_app_event(
             if plain && rt.live_active() {
                 // The Live session answers it, and shows both in its own transcript.
                 rt.live_text(text);
-                let _ = eval_app(app, &ipc::js_call("ghostAnswer", &[json!({ "id": id, "live": true })]));
+                let _ = eval_app(
+                    app,
+                    &ipc::js_call("ghostAnswer", &[json!({ "id": id, "live": true })]),
+                );
             } else if plain && agent::voice::enabled(&cfg) {
                 // The brain answers, and hands big work on to the main agent.
                 rt.exchange(&id, Said::Text(text), cfg);
@@ -1188,10 +1318,7 @@ fn handle_app_event(
             let _ = eval_app(app, &ipc::js_listening(false));
             let bg = agent_rt.map(|rt| rt.active_bg_count()).unwrap_or(0);
             if bg > 0 {
-                let _ = eval_app(
-                    app,
-                    &format!("ghostLiveStatus({{\"bg_running\":{}}})", bg),
-                );
+                let _ = eval_app(app, &format!("ghostLiveStatus({{\"bg_running\":{}}})", bg));
             }
         }
 
@@ -1227,7 +1354,9 @@ fn handle_app_event(
                     if let Some(rt) = agent_rt {
                         rt.set_config(cfg.clone());
                         if rt.live_active() {
-                            proxy_clone(config).send_event(AppEvent::LiveToggle(true)).ok();
+                            proxy_clone(config)
+                                .send_event(AppEvent::LiveToggle(true))
+                                .ok();
                         }
                     }
                     return;
@@ -1350,7 +1479,10 @@ fn app_html() -> String {
     include_str!("../ui/app.html")
         .replace("<!--ENGINE-->", &engine_script())
         // The Home room (ui/room.js): its own file, so the classic Home stays untouched.
-        .replace("<!--ROOM-->", &format!("<script>\n{}\n</script>", include_str!("../ui/room.js")))
+        .replace(
+            "<!--ROOM-->",
+            &format!("<script>\n{}\n</script>", include_str!("../ui/room.js")),
+        )
 }
 
 fn engine_script() -> String {
@@ -1380,7 +1512,11 @@ mod page_tests {
         let mut state = AppState::new();
         let previous = state.begin_live_transition();
         let current = state.begin_live_transition();
-        for event in [LiveEvent::ActiveKey(2), LiveEvent::Stopped, LiveEvent::ModelTranscript("late".into())] {
+        for event in [
+            LiveEvent::ActiveKey(2),
+            LiveEvent::Stopped,
+            LiveEvent::ModelTranscript("late".into()),
+        ] {
             assert!(state.live_update(previous, event).is_none());
         }
         state.live_update(current, LiveEvent::Error("device unavailable".into()));
@@ -1399,7 +1535,11 @@ mod page_tests {
         let mut state = AppState::new();
         let now = std::time::Instant::now();
         let g = state.begin_live_transition();
-        assert_eq!(state.revive_after(now), None, "a voice that never connected stays off");
+        assert_eq!(
+            state.revive_after(now),
+            None,
+            "a voice that never connected stays off"
+        );
         state.live_update(g, LiveEvent::Connected);
         assert_eq!(state.revive_after(now), Some(2));
         state.begin_live_transition();
@@ -1408,7 +1548,11 @@ mod page_tests {
         assert_eq!(state.revive_after(now), Some(8));
         assert_eq!(state.revive_after(now), None, "it keeps dropping: stay off");
         let later = now + REVIVE_WINDOW + std::time::Duration::from_secs(1);
-        assert_eq!(state.revive_after(later), Some(2), "old drops stop counting");
+        assert_eq!(
+            state.revive_after(later),
+            Some(2),
+            "old drops stop counting"
+        );
     }
 
     #[test]

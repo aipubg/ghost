@@ -70,10 +70,20 @@ pub fn last_shot() -> Option<Shot> {
 pub fn to_screen(x: f64, y: f64, space: Option<&str>) -> Result<(i32, i32)> {
     let space = space.unwrap_or("").trim().to_ascii_lowercase();
     match space.as_str() {
-        "screen" | "physical" => Ok(ghost_gui::resolve_screen_coords(x, y, Some("screen"), None, None)),
-        "normalized" | "norm" | "0_1000" => {
-            Ok(ghost_gui::resolve_screen_coords(x, y, Some("normalized"), None, None))
-        }
+        "screen" | "physical" => Ok(ghost_gui::resolve_screen_coords(
+            x,
+            y,
+            Some("screen"),
+            None,
+            None,
+        )),
+        "normalized" | "norm" | "0_1000" => Ok(ghost_gui::resolve_screen_coords(
+            x,
+            y,
+            Some("normalized"),
+            None,
+            None,
+        )),
         "" | "image" => {
             let s = last_shot().context("take a screenshot first: coordinates are read from it")?;
             check_layout(&s, crate::screen::virtual_screen_rect())?;
@@ -120,7 +130,12 @@ pub fn screenshot(region: Option<[i32; 4]>) -> Result<(Image, String)> {
     let (iw, ih, mut px) = super::grid::shrink(&rgba, w, h, 4, MAX_EDGE);
     let (cx, cy) = ghost_gui::get_cursor_pos();
     {
-        let mut canvas = super::grid::Canvas { px: &mut px, w: iw, h: ih, bpp: 4 };
+        let mut canvas = super::grid::Canvas {
+            px: &mut px,
+            w: iw,
+            h: ih,
+            bpp: 4,
+        };
         super::grid::draw_pointer(
             &mut canvas,
             (cx - rect[0]) as i64 * iw as i64 / w.max(1) as i64,
@@ -133,6 +148,15 @@ pub fn screenshot(region: Option<[i32; 4]>) -> Result<(Image, String)> {
         Some((ix, iy)) => format!("pointer at ({ix},{iy}) (red ring)"),
         None => "pointer outside this view".to_owned(),
     };
-    let what = if region.is_some() { "Part of the screen" } else { "Screen" };
-    Ok((image, format!("{what} {ew}x{eh} px; {pointer}. To act on an app, read it with desktop action='read'.")))
+    let what = if region.is_some() {
+        "Part of the screen"
+    } else {
+        "Screen"
+    };
+    Ok((
+        image,
+        format!(
+            "{what} {ew}x{eh} px; {pointer}. To act on an app, read it with desktop action='read'."
+        ),
+    ))
 }

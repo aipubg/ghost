@@ -160,8 +160,17 @@ const VENDOR: &str = "appium:";
 
 /// W3C's own capabilities, which carry no vendor prefix.
 const W3C_STANDARD: &[&str] = &[
-    "acceptInsecureCerts", "browserName", "browserVersion", "pageLoadStrategy", "platformName", "proxy",
-    "setWindowRect", "strictFileInteractability", "timeouts", "unhandledPromptBehavior", "webSocketUrl",
+    "acceptInsecureCerts",
+    "browserName",
+    "browserVersion",
+    "pageLoadStrategy",
+    "platformName",
+    "proxy",
+    "setWindowRect",
+    "strictFileInteractability",
+    "timeouts",
+    "unhandledPromptBehavior",
+    "webSocketUrl",
 ];
 
 /// The name a capability goes to the server under.
@@ -213,7 +222,10 @@ impl CapabilitySet {
     pub fn to_w3c(&self) -> Value {
         let mut always_match = serde_json::Map::new();
         always_match.insert("platformName".into(), json!(self.platform_name));
-        always_match.insert(format!("{VENDOR}automationName"), json!(self.automation_name));
+        always_match.insert(
+            format!("{VENDOR}automationName"),
+            json!(self.automation_name),
+        );
         for (k, v) in &self.extras {
             always_match.insert(k.clone(), v.clone());
         }
@@ -222,17 +234,27 @@ impl CapabilitySet {
 
     /// Build capability set from a JSON object, with or without the `appium:` prefix.
     pub fn from_value(v: &Value) -> Self {
-        const AUTOMATION: [&str; 4] = ["appium:automationName", "ghost_driver:automationName", "automationName", "automation_name"];
+        const AUTOMATION: [&str; 4] = [
+            "appium:automationName",
+            "ghost_driver:automationName",
+            "automationName",
+            "automation_name",
+        ];
         let platform = v["platformName"]
             .as_str()
             .or_else(|| v["platform_name"].as_str())
             .unwrap_or("")
             .to_string();
-        let automation = AUTOMATION.iter().find_map(|k| v[*k].as_str()).unwrap_or("").to_string();
+        let automation = AUTOMATION
+            .iter()
+            .find_map(|k| v[*k].as_str())
+            .unwrap_or("")
+            .to_string();
         let mut extras = std::collections::HashMap::new();
         if let Some(obj) = v.as_object() {
             for (k, val) in obj {
-                if k != "platformName" && k != "platform_name" && !AUTOMATION.contains(&k.as_str()) {
+                if k != "platformName" && k != "platform_name" && !AUTOMATION.contains(&k.as_str())
+                {
                     extras.insert(wire_name(k), val.clone());
                 }
             }
@@ -887,6 +909,12 @@ mod tests {
         assert_eq!(m["appium:udid"], "x");
         assert_eq!(m["ms:waitForAppLaunch"], 5);
         assert_eq!(m["timeouts"]["implicit"], 0);
-        assert!(m.as_object().unwrap().keys().all(|k| !k.starts_with("ghost_driver:")), "{m}");
+        assert!(
+            m.as_object()
+                .unwrap()
+                .keys()
+                .all(|k| !k.starts_with("ghost_driver:")),
+            "{m}"
+        );
     }
 }

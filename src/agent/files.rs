@@ -19,7 +19,8 @@ const TEXT_EXTS: &[&str] = &[
     "txt", "md", "markdown", "rst", "csv", "tsv", "json", "yaml", "yml", "toml", "ini", "cfg",
     "xml", "html", "htm", "css", "js", "ts", "tsx", "jsx", "py", "rs", "go", "java", "kt", "c",
     "h", "cpp", "hpp", "cs", "rb", "php", "sh", "ps1", "bat", "sql", "log", "tex", "vue", "svelte",
-    "lua", "swift", "m", "r", "dart", "scala", "pdf", "docx", "xlsx", "pptx", "odt", "ods", "odp", "epub", "rtf",
+    "lua", "swift", "m", "r", "dart", "scala", "pdf", "docx", "xlsx", "pptx", "odt", "ods", "odp",
+    "epub", "rtf",
 ];
 
 pub fn absolute(path: &str) -> Result<PathBuf> {
@@ -32,10 +33,15 @@ pub fn absolute(path: &str) -> Result<PathBuf> {
 
 /// The arguments of a file tool with every path written out in full, so that the checks on
 /// where it may read and write see the same path the tool uses.
-pub fn tidy_paths(name: &str, input: &serde_json::Value, base: Option<&Path>) -> Option<serde_json::Value> {
+pub fn tidy_paths(
+    name: &str,
+    input: &serde_json::Value,
+    base: Option<&Path>,
+) -> Option<serde_json::Value> {
     let keys: &[&str] = match name {
-        "read_file" | "read_lines" | "list_dir" | "search_files" | "index_folder" | "write_file" | "edit_lines" | "replace_text" | "make_folder"
-        | "recycle_path" | "undo_file_change" | "list_file_changes" | "pdf_form_fields" => &["path"],
+        "read_file" | "read_lines" | "list_dir" | "search_files" | "index_folder"
+        | "write_file" | "edit_lines" | "replace_text" | "make_folder" | "recycle_path"
+        | "undo_file_change" | "list_file_changes" | "pdf_form_fields" => &["path"],
         "fill_pdf_form" => &["path", "output"],
         "copy_path" | "move_path" => &["from", "to"],
         "run_shell" => {
@@ -49,7 +55,9 @@ pub fn tidy_paths(name: &str, input: &serde_json::Value, base: Option<&Path>) ->
     let mut out = input.clone();
     let mut changed = false;
     for k in keys {
-        let Some(said) = input[*k].as_str().filter(|s| !s.trim().is_empty()) else { continue };
+        let Some(said) = input[*k].as_str().filter(|s| !s.trim().is_empty()) else {
+            continue;
+        };
         let mut p = super::workmethod::plain_path(said);
         if !p.is_absolute() {
             let Some(b) = base else { continue };
@@ -65,21 +73,39 @@ pub fn tidy_paths(name: &str, input: &serde_json::Value, base: Option<&Path>) ->
 }
 
 fn squeezed(s: &str) -> String {
-    s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+    s.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
 }
 
 /// For a path that is not there: what is there that may have been meant.
 pub fn not_there(path: &Path) -> String {
     let mut out = format!("{} does not exist.", path.display());
-    let Some(name) = path.file_name().map(|n| n.to_string_lossy().into_owned()) else { return out };
+    let Some(name) = path.file_name().map(|n| n.to_string_lossy().into_owned()) else {
+        return out;
+    };
     let mut dir = path.parent();
     while dir.is_some_and(|d| !d.is_dir()) {
         dir = dir.and_then(Path::parent);
     }
     if let Some(d) = dir {
-        let want = if path.parent() == Some(d) { name.clone() } else { path.strip_prefix(d).ok().and_then(|r| r.components().next()).map(|c| c.as_os_str().to_string_lossy().into_owned()).unwrap_or_default() };
+        let want = if path.parent() == Some(d) {
+            name.clone()
+        } else {
+            path.strip_prefix(d)
+                .ok()
+                .and_then(|r| r.components().next())
+                .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                .unwrap_or_default()
+        };
         let want = squeezed(&want);
-        let stem = squeezed(Path::new(&want).file_stem().and_then(|s| s.to_str()).unwrap_or(&want));
+        let stem = squeezed(
+            Path::new(&want)
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or(&want),
+        );
         let mut near: Vec<(usize, String)> = std::fs::read_dir(d)
             .into_iter()
             .flatten()
@@ -88,24 +114,59 @@ pub fn not_there(path: &Path) -> String {
             .filter_map(|e| {
                 let n = e.file_name().to_string_lossy().into_owned();
                 let s = squeezed(&n);
-                let same = want.chars().zip(s.chars()).take_while(|(a, b)| a == b).count();
-                let score = if s == want { 100 } else if !stem.is_empty() && (s.contains(&stem) || stem.contains(&s) && s.len() > 2) { 50 + same } else if same >= 3 { same } else { return None };
+                let same = want
+                    .chars()
+                    .zip(s.chars())
+                    .take_while(|(a, b)| a == b)
+                    .count();
+                let score = if s == want {
+                    100
+                } else if !stem.is_empty()
+                    && (s.contains(&stem) || stem.contains(&s) && s.len() > 2)
+                {
+                    50 + same
+                } else if same >= 3 {
+                    same
+                } else {
+                    return None;
+                };
                 Some((score, n))
             })
             .collect();
         near.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
         if path.parent() != Some(d) {
-            out.push_str(&format!(" The nearest folder that exists is {}.", d.display()));
+            out.push_str(&format!(
+                " The nearest folder that exists is {}.",
+                d.display()
+            ));
         }
         if !near.is_empty() {
-            out.push_str(&format!(" In {} there is: {}.", d.display(), near.iter().take(6).map(|(_, n)| n.as_str()).collect::<Vec<_>>().join(", ")));
+            out.push_str(&format!(
+                " In {} there is: {}.",
+                d.display(),
+                near.iter()
+                    .take(6)
+                    .map(|(_, n)| n.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
         }
     }
     // The same name in the places people keep files.
     let mut found = Vec::new();
     let started = std::time::Instant::now();
-    for root in [dirs::desktop_dir(), dirs::document_dir(), dirs::download_dir()].into_iter().flatten() {
-        let walk = walkdir::WalkDir::new(root).max_depth(4).into_iter().filter_entry(|e| e.depth() == 0 || !skip_dir(&e.file_name().to_string_lossy()));
+    for root in [
+        dirs::desktop_dir(),
+        dirs::document_dir(),
+        dirs::download_dir(),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        let walk = walkdir::WalkDir::new(root)
+            .max_depth(4)
+            .into_iter()
+            .filter_entry(|e| e.depth() == 0 || !skip_dir(&e.file_name().to_string_lossy()));
         for e in walk.flatten() {
             if started.elapsed() > Duration::from_millis(900) || found.len() >= 4 {
                 break;
@@ -134,7 +195,13 @@ fn text_of(path: &Path) -> Result<(String, &'static str)> {
 
 /// When a file was last changed, as people write it.
 pub fn changed_at(meta: &std::fs::Metadata) -> String {
-    meta.modified().map(|t| chrono::DateTime::<chrono::Local>::from(t).format("%Y-%m-%d %H:%M").to_string()).unwrap_or_default()
+    meta.modified()
+        .map(|t| {
+            chrono::DateTime::<chrono::Local>::from(t)
+                .format("%Y-%m-%d %H:%M")
+                .to_string()
+        })
+        .unwrap_or_default()
 }
 
 pub fn size_of(bytes: u64) -> String {
@@ -147,12 +214,18 @@ pub fn size_of(bytes: u64) -> String {
 
 /// How many threads look through folders and files. More of them only wait for the disk.
 fn threads() -> usize {
-    std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(2, 8)
+    std::thread::available_parallelism()
+        .map_or(4, |n| n.get())
+        .clamp(2, 8)
 }
 
 /// Shows everything below a folder to `look`, on several threads, what is near the top first,
 /// until `stop` is set. For a folder, `look` says whether to go into it. Links are not followed.
-fn walk_wide(root: &Path, stop: &AtomicBool, look: &(dyn Fn(&std::fs::DirEntry, std::fs::FileType) -> bool + Sync)) {
+fn walk_wide(
+    root: &Path,
+    stop: &AtomicBool,
+    look: &(dyn Fn(&std::fs::DirEntry, std::fs::FileType) -> bool + Sync),
+) {
     // The folders not read yet, and how many are being read.
     let waiting = Mutex::new((VecDeque::from([root.to_owned()]), 0usize));
     let more = Condvar::new();
@@ -207,11 +280,21 @@ pub fn find_names(root: Option<&Path>, name: &str, limit: usize, largest: bool) 
         bail!("{}", not_there(&root));
     }
     let glob = if name.contains(['*', '?', '[']) {
-        Some(globset::GlobBuilder::new(name.rsplit(['/', '\\']).next().unwrap_or(name)).case_insensitive(true).build().with_context(|| format!("bad name pattern {name:?}"))?.compile_matcher())
+        Some(
+            globset::GlobBuilder::new(name.rsplit(['/', '\\']).next().unwrap_or(name))
+                .case_insensitive(true)
+                .build()
+                .with_context(|| format!("bad name pattern {name:?}"))?
+                .compile_matcher(),
+        )
     } else {
         None
     };
-    let words: Vec<String> = name.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_lowercase).collect();
+    let words: Vec<String> = name
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(str::to_lowercase)
+        .collect();
     if glob.is_none() && words.is_empty() {
         bail!("give part of the name, or a pattern like *.pdf");
     }
@@ -228,8 +311,16 @@ pub fn find_names(root: Option<&Path>, name: &str, limit: usize, largest: bool) 
         let n = n.to_string_lossy();
         let low = n.to_lowercase();
         if kind.is_dir()
-            && (matches!(low.as_str(), "node_modules" | ".git" | "__pycache__" | "$recycle.bin" | "system volume information" | "winsxs" | "installer")
-                || at_home && low == "appdata")
+            && (matches!(
+                low.as_str(),
+                "node_modules"
+                    | ".git"
+                    | "__pycache__"
+                    | "$recycle.bin"
+                    | "system volume information"
+                    | "winsxs"
+                    | "installer"
+            ) || at_home && low == "appdata")
         {
             return false;
         }
@@ -239,7 +330,10 @@ pub fn find_names(root: Option<&Path>, name: &str, limit: usize, largest: bool) 
         };
         if hit && !(largest && kind.is_dir()) {
             if let Ok(meta) = e.metadata() {
-                found.lock().unwrap_or_else(|p| p.into_inner()).push((e.path(), meta));
+                found
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .push((e.path(), meta));
             }
         }
         true
@@ -250,7 +344,11 @@ pub fn find_names(root: Option<&Path>, name: &str, limit: usize, largest: bool) 
     if largest {
         found.sort_by(|a, b| b.1.len().cmp(&a.1.len()).then_with(|| a.0.cmp(&b.0)));
     } else {
-        found.sort_by(|a, b| changed(&b.1).cmp(&changed(&a.1)).then_with(|| a.0.cmp(&b.0)));
+        found.sort_by(|a, b| {
+            changed(&b.1)
+                .cmp(&changed(&a.1))
+                .then_with(|| a.0.cmp(&b.0))
+        });
     }
     let total = found.len();
     let mut out = if total == 0 {
@@ -260,17 +358,28 @@ pub fn find_names(root: Option<&Path>, name: &str, limit: usize, largest: bool) 
             .iter()
             .take(limit)
             .map(|(path, meta)| {
-                let kind = if meta.is_dir() { "folder".to_owned() } else { size_of(meta.len()) };
+                let kind = if meta.is_dir() {
+                    "folder".to_owned()
+                } else {
+                    size_of(meta.len())
+                };
                 format!("{} ({kind}, {})", path.display(), changed_at(meta))
             })
             .collect();
-        format!("{total} found under {}, {} first:\n{}", root.display(), if largest { "largest" } else { "newest" }, shown.join("\n"))
+        format!(
+            "{total} found under {}, {} first:\n{}",
+            root.display(),
+            if largest { "largest" } else { "newest" },
+            shown.join("\n")
+        )
     };
     if total > limit {
         out.push_str(&format!("\n… {} more", total - limit));
     }
     if stopped {
-        out.push_str("\n(Stopped after 12 seconds: not everything was looked at. Pass a narrower `path`.)");
+        out.push_str(
+            "\n(Stopped after 12 seconds: not everything was looked at. Pass a narrower `path`.)",
+        );
     }
     Ok(out)
 }
@@ -295,8 +404,24 @@ fn around(text: &str, from: usize, to: usize) -> String {
 /// Text left out of a "whole" file ("// … rest of the code unchanged"): the line it stands on.
 pub fn left_out(content: &str) -> Option<(usize, String)> {
     const SAID: [&str; 18] = [
-        "rest of the", "rest of your", "existing code", "remaining code", "previous code", "other code", "remains unchanged", "remain unchanged", "stays the same", "same as before", "same as above",
-        "unchanged code", "code unchanged", "omitted for brevity", "truncated for brevity", "shortened for brevity", "keep the existing", "keep existing",
+        "rest of the",
+        "rest of your",
+        "existing code",
+        "remaining code",
+        "previous code",
+        "other code",
+        "remains unchanged",
+        "remain unchanged",
+        "stays the same",
+        "same as before",
+        "same as above",
+        "unchanged code",
+        "code unchanged",
+        "omitted for brevity",
+        "truncated for brevity",
+        "shortened for brevity",
+        "keep the existing",
+        "keep existing",
     ];
     content.lines().enumerate().find_map(|(i, l)| {
         let t = l.trim();
@@ -304,8 +429,17 @@ pub fn left_out(content: &str) -> Option<(usize, String)> {
             return None;
         }
         let low = t.to_lowercase();
-        let marked = ["//", "#", "--", "/*", "<!--", "*", ";", "%", "...", "…", "[", "(", "{/*", "\"\"\""].iter().any(|m| t.starts_with(m));
-        let dots = low.contains("...") || low.contains('…') || low.contains("brevity") || low.contains("unchanged") || low.contains("here") || low.contains("same");
+        let marked = [
+            "//", "#", "--", "/*", "<!--", "*", ";", "%", "...", "…", "[", "(", "{/*", "\"\"\"",
+        ]
+        .iter()
+        .any(|m| t.starts_with(m));
+        let dots = low.contains("...")
+            || low.contains('…')
+            || low.contains("brevity")
+            || low.contains("unchanged")
+            || low.contains("here")
+            || low.contains("same");
         (marked && dots && SAID.iter().any(|s| low.contains(s))).then(|| (i + 1, t.to_owned()))
     })
 }
@@ -314,20 +448,40 @@ pub fn left_out(content: &str) -> Option<(usize, String)> {
 pub async fn form_error(path: &Path, text: &str) -> Option<String> {
     let ext = path.extension()?.to_str()?.to_ascii_lowercase();
     match ext.as_str() {
-        "json" | "ipynb" | "webmanifest" => serde_json::from_str::<serde_json::Value>(text.trim_start_matches('\u{feff}')).err().map(|e| format!("not valid JSON: {e}")),
-        "jsonl" | "ndjson" => text.lines().enumerate().filter(|(_, l)| !l.trim().is_empty()).find_map(|(i, l)| serde_json::from_str::<serde_json::Value>(l).err().map(|e| format!("line {} is not valid JSON: {e}", i + 1))),
+        "json" | "ipynb" | "webmanifest" => {
+            serde_json::from_str::<serde_json::Value>(text.trim_start_matches('\u{feff}'))
+                .err()
+                .map(|e| format!("not valid JSON: {e}"))
+        }
+        "jsonl" | "ndjson" => text
+            .lines()
+            .enumerate()
+            .filter(|(_, l)| !l.trim().is_empty())
+            .find_map(|(i, l)| {
+                serde_json::from_str::<serde_json::Value>(l)
+                    .err()
+                    .map(|e| format!("line {} is not valid JSON: {e}", i + 1))
+            }),
         "yaml" | "yml" => {
             use serde::Deserialize;
-            serde_yaml::Deserializer::from_str(text).find_map(|d| serde_yaml::Value::deserialize(d).err()).map(|e| format!("not valid YAML: {e}"))
+            serde_yaml::Deserializer::from_str(text)
+                .find_map(|d| serde_yaml::Value::deserialize(d).err())
+                .map(|e| format!("not valid YAML: {e}"))
         }
         "csv" => {
-            let wide: Vec<usize> = text.lines().filter(|l| !l.trim().is_empty() && !l.contains('"')).map(|l| l.matches(',').count()).collect();
+            let wide: Vec<usize> = text
+                .lines()
+                .filter(|l| !l.trim().is_empty() && !l.contains('"'))
+                .map(|l| l.matches(',').count())
+                .collect();
             let first = *wide.first()?;
             let odd = wide.iter().filter(|n| **n != first).count();
             (odd > 0 && first > 0 && text.lines().all(|l| !l.contains('"'))).then(|| format!("{odd} row(s) do not have as many columns as the first one; a value with a comma needs quotes"))
         }
         "py" => {
-            let python = tokio::task::spawn_blocking(crate::python_bridge::find_python).await.ok()??;
+            let python = tokio::task::spawn_blocking(crate::python_bridge::find_python)
+                .await
+                .ok()??;
             let mut cmd = tokio::process::Command::new(python);
             cmd.args(["-I", "-X", "utf8", "-c", "import ast,sys\ntry:\n ast.parse(open(sys.argv[1],encoding='utf-8-sig').read())\nexcept SyntaxError as e:\n print(f'line {e.lineno}: {e.msg}')"])
                 .arg(path)
@@ -335,7 +489,10 @@ pub async fn form_error(path: &Path, text: &str) -> Option<String> {
                 .kill_on_drop(true);
             #[cfg(windows)]
             cmd.creation_flags(0x0800_0000);
-            let out = tokio::time::timeout(Duration::from_secs(6), cmd.output()).await.ok()?.ok()?;
+            let out = tokio::time::timeout(Duration::from_secs(6), cmd.output())
+                .await
+                .ok()?
+                .ok()?;
             let said = String::from_utf8_lossy(&out.stdout).trim().to_owned();
             (!said.is_empty()).then(|| format!("Python cannot read it: {said}"))
         }
@@ -350,7 +507,12 @@ fn globs(patterns: &[String]) -> Result<Option<GlobSet>> {
     let mut b = GlobSetBuilder::new();
     for p in patterns {
         // Windows does not tell "x.PDF" from "x.pdf".
-        b.add(GlobBuilder::new(p).case_insensitive(true).build().with_context(|| format!("bad glob {p:?}"))?);
+        b.add(
+            GlobBuilder::new(p)
+                .case_insensitive(true)
+                .build()
+                .with_context(|| format!("bad glob {p:?}"))?,
+        );
     }
     Ok(Some(b.build()?))
 }
@@ -386,9 +548,10 @@ fn skip_dir(name: &str) -> bool {
 /// Windows-1252 for the bytes 0x80..=0x9F. The five unassigned ones map to themselves,
 /// so every byte has exactly one character and back.
 const CP1252: [char; 32] = [
-    '\u{20AC}', '\u{81}', '\u{201A}', '\u{192}', '\u{201E}', '\u{2026}', '\u{2020}', '\u{2021}', '\u{2C6}', '\u{2030}', '\u{160}',
-    '\u{2039}', '\u{152}', '\u{8D}', '\u{17D}', '\u{8F}', '\u{90}', '\u{2018}', '\u{2019}', '\u{201C}', '\u{201D}', '\u{2022}', '\u{2013}',
-    '\u{2014}', '\u{2DC}', '\u{2122}', '\u{161}', '\u{203A}', '\u{153}', '\u{9D}', '\u{17E}', '\u{178}',
+    '\u{20AC}', '\u{81}', '\u{201A}', '\u{192}', '\u{201E}', '\u{2026}', '\u{2020}', '\u{2021}',
+    '\u{2C6}', '\u{2030}', '\u{160}', '\u{2039}', '\u{152}', '\u{8D}', '\u{17D}', '\u{8F}',
+    '\u{90}', '\u{2018}', '\u{2019}', '\u{201C}', '\u{201D}', '\u{2022}', '\u{2013}', '\u{2014}',
+    '\u{2DC}', '\u{2122}', '\u{161}', '\u{203A}', '\u{153}', '\u{9D}', '\u{17E}', '\u{178}',
 ];
 
 fn from_1252(bytes: &[u8]) -> String {
@@ -405,7 +568,9 @@ fn to_1252(text: &str) -> Option<Vec<u8>> {
     text.chars()
         .map(|c| match CP1252.iter().position(|x| *x == c) {
             Some(i) => Some(0x80 + i as u8),
-            None => u8::try_from(c as u32).ok().filter(|b| !(0x80..=0x9F).contains(b)),
+            None => u8::try_from(c as u32)
+                .ok()
+                .filter(|b| !(0x80..=0x9F).contains(b)),
         })
         .collect()
 }
@@ -500,9 +665,14 @@ fn write_text(path: &Path, text: &str, encoding: &str) -> Result<()> {
             .chain(text.encode_utf16().flat_map(|u| u.to_be_bytes()))
             .collect(),
         "utf-8-bom" => [0xEF, 0xBB, 0xBF].into_iter().chain(text.bytes()).collect(),
-        "windows-1252" => to_1252(text).context("a character cannot be written in this file's encoding; nothing was written")?,
+        "windows-1252" => to_1252(text).context(
+            "a character cannot be written in this file's encoding; nothing was written",
+        )?,
         "utf-8" => text.as_bytes().to_vec(),
-        other => bail!("{} ({other}) cannot be written back exactly; nothing was written", path.display()),
+        other => bail!(
+            "{} ({other}) cannot be written back exactly; nothing was written",
+            path.display()
+        ),
     };
     let tmp = path.with_extension(format!(
         "{}.ghost-tmp",
@@ -548,7 +718,13 @@ fn only_online(meta: &std::fs::Metadata) -> bool {
 
 /// The lines of one text that match, with the lines around them: how many there are, and how
 /// they are shown. At most `most` of them.
-fn matching_lines(path: &Path, text: &str, re: &regex::Regex, context: usize, most: usize) -> (usize, String) {
+fn matching_lines(
+    path: &Path,
+    text: &str,
+    re: &regex::Regex,
+    context: usize,
+    most: usize,
+) -> (usize, String) {
     let lines: Vec<&str> = text.lines().collect();
     let (mut out, mut hits, mut shown_until) = (String::new(), 0usize, 0usize);
     for (i, line) in lines.iter().enumerate() {
@@ -583,7 +759,15 @@ pub fn search(root: &Path, o: &SearchOptions) -> Result<String> {
     if !root.exists() {
         bail!("{}", not_there(root));
     }
-    let as_regex = if o.regex { RegexBuilder::new(&o.pattern).case_insensitive(!o.case_sensitive).multi_line(true).build().ok() } else { None };
+    let as_regex = if o.regex {
+        RegexBuilder::new(&o.pattern)
+            .case_insensitive(!o.case_sensitive)
+            .multi_line(true)
+            .build()
+            .ok()
+    } else {
+        None
+    };
     // "foo(" is not a regex, but it is something to look for.
     let re = if let Some(re) = as_regex {
         re
@@ -600,7 +784,10 @@ pub fn search(root: &Path, o: &SearchOptions) -> Result<String> {
     let stopped: Mutex<Option<&'static str>> = Mutex::new(None);
     let stop = AtomicBool::new(false);
     let halt = |why: &'static str| {
-        stopped.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert(why);
+        stopped
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get_or_insert(why);
         stop.store(true, Ordering::Relaxed);
     };
 
@@ -608,7 +795,10 @@ pub fn search(root: &Path, o: &SearchOptions) -> Result<String> {
     let (scanned, away) = (AtomicUsize::new(0), AtomicUsize::new(0));
     let found: Mutex<Vec<PathBuf>> = Mutex::default();
     if root.is_file() {
-        found.lock().unwrap_or_else(|p| p.into_inner()).push(root.to_owned());
+        found
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .push(root.to_owned());
     } else {
         walk_wide(root, &stop, &|e, kind| {
             if scanned.fetch_add(1, Ordering::Relaxed) >= MOST_ENTRIES {
@@ -647,7 +837,12 @@ pub fn search(root: &Path, o: &SearchOptions) -> Result<String> {
 
     // Reading it, in order, until there are enough matches.
     stop.store(false, Ordering::Relaxed);
-    let (next, read, unread, seen) = (AtomicUsize::new(0), AtomicUsize::new(0), AtomicUsize::new(0), AtomicUsize::new(0));
+    let (next, read, unread, seen) = (
+        AtomicUsize::new(0),
+        AtomicUsize::new(0),
+        AtomicUsize::new(0),
+        AtomicUsize::new(0),
+    );
     let matched: Mutex<Vec<(usize, String)>> = Mutex::default();
     let look = || loop {
         let i = next.fetch_add(1, Ordering::Relaxed);
@@ -666,7 +861,10 @@ pub fn search(root: &Path, o: &SearchOptions) -> Result<String> {
         read.fetch_add(1, Ordering::Relaxed);
         let (n, _) = matching_lines(path, &text, &re, 0, o.max_results);
         if n > 0 {
-            matched.lock().unwrap_or_else(|p| p.into_inner()).push((i, text));
+            matched
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .push((i, text));
             if seen.fetch_add(n, Ordering::Relaxed) + n >= o.max_results {
                 stop.store(true, Ordering::Relaxed);
             }
@@ -695,15 +893,21 @@ pub fn search(root: &Path, o: &SearchOptions) -> Result<String> {
         .map(|r| format!("\n(stopped early at {r}, so this is NOT the whole folder; pass a narrower path or glob pattern)"))
         .unwrap_or_default();
     if hits == 0 && unread > 0 {
-        suffix.push_str(&format!("\n({unread} file(s) are not text and were not searched.)"));
+        suffix.push_str(&format!(
+            "\n({unread} file(s) are not text and were not searched.)"
+        ));
     }
     if away > 0 {
-        suffix.push_str(&format!("\n({away} file(s) are only online, in OneDrive, and were not searched.)"));
+        suffix.push_str(&format!(
+            "\n({away} file(s) are only online, in OneDrive, and were not searched.)"
+        ));
     }
     if hits == 0 {
         return Ok(format!("No matches in {files} searched files.{suffix}"));
     }
-    Ok(format!("{hits} matches in {files} searched files.\n{out}{suffix}"))
+    Ok(format!(
+        "{hits} matches in {files} searched files.\n{out}{suffix}"
+    ))
 }
 
 // ── read_file_segment ────────────────────────────────────────────────────────
@@ -731,7 +935,11 @@ pub fn read_lines(path: &Path, start: usize, end: Option<usize>) -> Result<Strin
         out.push_str(&format!("{:>6}: {}\n", i + 1, truncate_chars(l, 2_000)));
     }
     if end < lines.len() {
-        out.push_str(&format!("… {} more lines; go on with start={}\n", lines.len() - end, end + 1));
+        out.push_str(&format!(
+            "… {} more lines; go on with start={}\n",
+            lines.len() - end,
+            end + 1
+        ));
     }
     Ok(out)
 }
@@ -819,18 +1027,30 @@ fn loose_places(lines: &[&str], find: &str) -> Vec<(usize, usize, String, String
     let indent = |s: &str| s[..s.len() - s.trim_start().len()].to_owned();
     let mut out = Vec::new();
     for at in 0..=lines.len() - want.len() {
-        let have: Vec<String> = lines[at..at + want.len()].iter().map(|l| loose(l)).collect();
+        let have: Vec<String> = lines[at..at + want.len()]
+            .iter()
+            .map(|l| loose(l))
+            .collect();
         if have == want {
             out.push((at, want.len(), String::new(), String::new()));
             continue;
         }
         // The same block, all of it further in or further out.
-        if have.iter().zip(&want).all(|(h, w)| h.trim_start() == w.trim_start()) {
-            let Some(k) = want.iter().position(|w| !w.trim().is_empty()) else { continue };
+        if have
+            .iter()
+            .zip(&want)
+            .all(|(h, w)| h.trim_start() == w.trim_start())
+        {
+            let Some(k) = want.iter().position(|w| !w.trim().is_empty()) else {
+                continue;
+            };
             let (h, w) = (indent(&have[k]), indent(&want[k]));
-            let same = have.iter().zip(&want).all(|(a, b)| b.trim().is_empty() || {
-                let (ia, ib) = (indent(a), indent(b));
-                ib.strip_prefix(w.as_str()).is_some_and(|rest| format!("{h}{rest}") == ia)
+            let same = have.iter().zip(&want).all(|(a, b)| {
+                b.trim().is_empty() || {
+                    let (ia, ib) = (indent(a), indent(b));
+                    ib.strip_prefix(w.as_str())
+                        .is_some_and(|rest| format!("{h}{rest}") == ia)
+                }
             });
             if same {
                 out.push((at, want.len(), h, w));
@@ -842,8 +1062,15 @@ fn loose_places(lines: &[&str], find: &str) -> Vec<(usize, usize, String, String
 
 /// The line most like the first line looked for.
 fn nearest_line(lines: &[&str], find: &str) -> Option<usize> {
-    let first = find.lines().map(str::trim).find(|l| l.chars().count() > 2)?;
-    let words: Vec<String> = first.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_lowercase).collect();
+    let first = find
+        .lines()
+        .map(str::trim)
+        .find(|l| l.chars().count() > 2)?;
+    let words: Vec<String> = first
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(str::to_lowercase)
+        .collect();
     if words.is_empty() {
         return None;
     }
@@ -852,7 +1079,10 @@ fn nearest_line(lines: &[&str], find: &str) -> Option<usize> {
         .enumerate()
         .map(|(i, l)| {
             let low = l.to_lowercase();
-            (words.iter().filter(|w| low.contains(w.as_str())).count() * 100 / words.len(), i)
+            (
+                words.iter().filter(|w| low.contains(w.as_str())).count() * 100 / words.len(),
+                i,
+            )
         })
         .max_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)))?;
     (score >= 50).then_some(at)
@@ -877,7 +1107,10 @@ pub fn replace_text(path: &Path, find: &str, replace: &str, expected: usize) -> 
     if count == expected {
         check_editable(path, &text, encoding, replace)?;
         let after = text.replace(&find_n, &repl_n);
-        let from = text[..text.find(&find_n).unwrap_or(0)].lines().count().max(1);
+        let from = text[..text.find(&find_n).unwrap_or(0)]
+            .lines()
+            .count()
+            .max(1);
         write_text(path, &after, encoding)?;
         return Ok(format!(
             "Replaced {count} occurrence(s) in {}. Now:\n{}",
@@ -886,7 +1119,10 @@ pub fn replace_text(path: &Path, find: &str, replace: &str, expected: usize) -> 
         ));
     }
     let raw: Vec<&str> = text.split_inclusive('\n').collect();
-    let lines: Vec<&str> = raw.iter().map(|l| l.trim_end_matches(['\r', '\n'])).collect();
+    let lines: Vec<&str> = raw
+        .iter()
+        .map(|l| l.trim_end_matches(['\r', '\n']))
+        .collect();
     if count == 0 && expected == 1 {
         if let [(at, many, more, less)] = loose_places(&lines, find).as_slice() {
             check_editable(path, &text, encoding, replace)?;
@@ -894,10 +1130,20 @@ pub fn replace_text(path: &Path, find: &str, replace: &str, expected: usize) -> 
                 .replace("\r\n", "\n")
                 .trim_matches('\n')
                 .split('\n')
-                .map(|l| if l.trim().is_empty() { String::new() } else { l.strip_prefix(less.as_str()).map_or_else(|| l.to_owned(), |rest| format!("{more}{rest}")) })
+                .map(|l| {
+                    if l.trim().is_empty() {
+                        String::new()
+                    } else {
+                        l.strip_prefix(less.as_str())
+                            .map_or_else(|| l.to_owned(), |rest| format!("{more}{rest}"))
+                    }
+                })
                 .collect();
             // Every line keeps the ending the old one had.
-            let ending = |k: usize| raw.get(k).map_or("", |l| &l[l.trim_end_matches(['\r', '\n']).len()..]);
+            let ending = |k: usize| {
+                raw.get(k)
+                    .map_or("", |l| &l[l.trim_end_matches(['\r', '\n']).len()..])
+            };
             let last = ending(at + many - 1);
             let mut after: String = raw[..*at].concat();
             if !replace.trim().is_empty() {
@@ -916,7 +1162,10 @@ pub fn replace_text(path: &Path, find: &str, replace: &str, expected: usize) -> 
             ));
         }
     }
-    let mut why = format!("found the text {count} time(s) in {}, expected {expected}; nothing was changed.", path.display());
+    let mut why = format!(
+        "found the text {count} time(s) in {}, expected {expected}; nothing was changed.",
+        path.display()
+    );
     if count == 0 {
         if let Some(at) = nearest_line(&lines, find) {
             why.push_str(&format!(" The closest place is:\n{}Copy the text exactly from there (without the line numbers), or use edit_lines.", around(&text, at + 1, at + find.lines().count())));
@@ -924,7 +1173,11 @@ pub fn replace_text(path: &Path, find: &str, replace: &str, expected: usize) -> 
             why.push_str(" Nothing in the file is like it: read the file first.");
         }
     } else {
-        let at: Vec<String> = text.match_indices(&find_n).take(8).map(|(i, _)| (text[..i].matches('\n').count() + 1).to_string()).collect();
+        let at: Vec<String> = text
+            .match_indices(&find_n)
+            .take(8)
+            .map(|(i, _)| (text[..i].matches('\n').count() + 1).to_string())
+            .collect();
         why.push_str(&format!(" It is at line(s) {}. Give a longer snippet that is there once, or pass count={count} to change all of them.", at.join(", ")));
     }
     bail!("{why}")
@@ -980,7 +1233,17 @@ pub fn copy_path(from: &Path, to: &Path) -> Result<String> {
             }
         }
         if !missed.is_empty() {
-            bail!("copied {n} files to {}, but {} could not be copied: {}", to.display(), missed.len(), missed.iter().take(5).cloned().collect::<Vec<_>>().join("; "));
+            bail!(
+                "copied {n} files to {}, but {} could not be copied: {}",
+                to.display(),
+                missed.len(),
+                missed
+                    .iter()
+                    .take(5)
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            );
         }
         Ok(format!("Copied folder ({n} files) to {}", to.display()))
     } else {
@@ -997,8 +1260,13 @@ pub fn move_path(from: &Path, to: &Path) -> Result<String> {
         bail!("{}", not_there(from));
     }
     // Only the capitals change: Windows calls that the same file.
-    let renamed = from.to_string_lossy().to_lowercase() == to.to_string_lossy().to_lowercase() && from != to;
-    let to = &if renamed { to.to_owned() } else { into_folder(from, to) };
+    let renamed =
+        from.to_string_lossy().to_lowercase() == to.to_string_lossy().to_lowercase() && from != to;
+    let to = &if renamed {
+        to.to_owned()
+    } else {
+        into_folder(from, to)
+    };
     if from.is_dir() && to.starts_with(from) && !renamed {
         bail!("a folder cannot be moved into itself");
     }
@@ -1017,8 +1285,16 @@ pub fn move_path(from: &Path, to: &Path) -> Result<String> {
             return Err(e).with_context(|| format!("moving {}", from.display()));
         }
         copy_path(from, to)?;
-        win::recycle(from).with_context(|| format!("copied to {}, but the original could not be moved to the Recycle Bin", to.display()))?;
-        return Ok(format!("Moved to {} (another drive; the original is in the Recycle Bin)", to.display()));
+        win::recycle(from).with_context(|| {
+            format!(
+                "copied to {}, but the original could not be moved to the Recycle Bin",
+                to.display()
+            )
+        })?;
+        return Ok(format!(
+            "Moved to {} (another drive; the original is in the Recycle Bin)",
+            to.display()
+        ));
     }
     Ok(format!("Moved to {}", to.display()))
 }
@@ -1078,7 +1354,14 @@ pub fn index_folder(db: &Db, folder: &Path, extensions: &[String]) -> Result<Str
             continue;
         }
         let Ok(meta) = entry.metadata() else { continue };
-        if meta.len() > if super::documents::is_document(entry.path()) { 30 } else { 2 } * 1024 * 1024 {
+        if meta.len()
+            > if super::documents::is_document(entry.path()) {
+                30
+            } else {
+                2
+            } * 1024
+                * 1024
+        {
             continue;
         }
         let path = entry.path().to_string_lossy().to_string();
@@ -1092,11 +1375,15 @@ pub fn index_folder(db: &Db, folder: &Path, extensions: &[String]) -> Result<Str
             )
             .ok())
         })?;
-        if known.as_ref().is_some_and(|(m, _)| *m == mtime && mtime != RACY) {
+        if known
+            .as_ref()
+            .is_some_and(|(m, _)| *m == mtime && mtime != RACY)
+        {
             unchanged += 1;
             continue;
         }
-        let Some((n, changed)) = index_file(db, entry.path(), &path, &key, known.map(|(_, h)| h))? else {
+        let Some((n, changed)) = index_file(db, entry.path(), &path, &key, known.map(|(_, h)| h))?
+        else {
             continue;
         };
         if !changed {
@@ -1136,12 +1423,22 @@ fn stamp(meta: &std::fs::Metadata) -> i64 {
     if t.elapsed().map(|e| e.as_secs() < 3).unwrap_or(true) {
         return RACY;
     }
-    t.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as i64).unwrap_or(RACY)
+    t.duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos() as i64)
+        .unwrap_or(RACY)
 }
 
 /// (Re)index one file. Returns its chunks and whether its content had changed; None when it cannot be read.
-fn index_file(db: &Db, file: &Path, path: &str, folder: &str, known: Option<String>) -> Result<Option<(usize, bool)>> {
-    let (Ok(meta), Ok((text, _))) = (std::fs::metadata(file), text_of(file)) else { return Ok(None) };
+fn index_file(
+    db: &Db,
+    file: &Path,
+    path: &str,
+    folder: &str,
+    known: Option<String>,
+) -> Result<Option<(usize, bool)>> {
+    let (Ok(meta), Ok((text, _))) = (std::fs::metadata(file), text_of(file)) else {
+        return Ok(None);
+    };
     let hash = super::text::sha256_hex(text.as_bytes());
     let changed = known.as_deref() != Some(hash.as_str());
     let chunks = chunk(&text);
@@ -1170,7 +1467,9 @@ pub fn refresh_index(db: &Db, file: &Path) {
     let wanted = file.to_string_lossy().replace('/', "\\").to_lowercase();
     let known: Vec<(String, String)> = db
         .with(|c| {
-            let mut st = c.prepare("SELECT path, folder FROM idx_files WHERE lower(replace(path, '/', '\\')) = ?1")?;
+            let mut st = c.prepare(
+                "SELECT path, folder FROM idx_files WHERE lower(replace(path, '/', '\\')) = ?1",
+            )?;
             let rows = st.query_map([&wanted], |r| Ok((r.get(0)?, r.get(1)?)))?;
             Ok(rows.filter_map(|r| r.ok()).collect())
         })
@@ -1257,7 +1556,8 @@ pub fn indexed_folders(db: &Db) -> Result<Vec<(String, i64)>> {
 // ── python_runner ────────────────────────────────────────────────────────────
 
 pub async fn run_python(code: &str, timeout_secs: u64) -> Result<String> {
-    let python = tokio::task::spawn_blocking(crate::python_bridge::find_python).await?
+    let python = tokio::task::spawn_blocking(crate::python_bridge::find_python)
+        .await?
         .context("Python is not installed or not on PATH")?;
     let dir = std::env::temp_dir().join(format!("ghost-py-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&dir)?;
@@ -1286,7 +1586,9 @@ pub async fn run_python(code: &str, timeout_secs: u64) -> Result<String> {
         "\n[exit code {}]",
         out.status.code().unwrap_or(-1)
     ));
-    if !out.status.success() { bail!("{text}"); }
+    if !out.status.success() {
+        bail!("{text}");
+    }
     Ok(text)
 }
 
@@ -1313,7 +1615,11 @@ mod tests {
             for b in 0..6 {
                 let f = d.join(format!("a{a}")).join(format!("b{b}")).join("deep");
                 std::fs::create_dir_all(&f).unwrap();
-                std::fs::write(f.join("note.TXT"), format!("needle {a} {b}\nother\nneedle again")).unwrap();
+                std::fs::write(
+                    f.join("note.TXT"),
+                    format!("needle {a} {b}\nother\nneedle again"),
+                )
+                .unwrap();
             }
         }
         std::fs::write(d.join("big.bin"), vec![0u8; 50_000]).unwrap();
@@ -1330,16 +1636,45 @@ mod tests {
             include_hidden: false,
         };
         let all = search(&d, &o(1_000)).unwrap();
-        assert!(all.starts_with("132 matches in 66 searched files."), "{}", &all[..200]);
+        assert!(
+            all.starts_with("132 matches in 66 searched files."),
+            "{}",
+            &all[..200]
+        );
         assert_eq!(all.matches("needle again").count(), 66);
-        let order: Vec<&Path> = all.lines().filter(|l| l.ends_with("note.TXT")).map(Path::new).collect();
-        assert!(order.windows(2).all(|w| w[0] < w[1]), "in the order of their names");
+        let order: Vec<&Path> = all
+            .lines()
+            .filter(|l| l.ends_with("note.TXT"))
+            .map(Path::new)
+            .collect();
+        assert!(
+            order.windows(2).all(|w| w[0] < w[1]),
+            "in the order of their names"
+        );
         let some = search(&d, &o(3)).unwrap();
-        assert!(some.starts_with("3 matches") && some.matches("needle").count() == 3 && some.contains("stopped after 3"), "{some}");
-        assert!(search(&d.join("big.bin"), &SearchOptions { include: vec![], ..o(5) }).unwrap().contains("1 file(s) are not text"));
-        assert!(find_names(Some(&d), "note", 500, false).unwrap().starts_with("72 found"));
+        assert!(
+            some.starts_with("3 matches")
+                && some.matches("needle").count() == 3
+                && some.contains("stopped after 3"),
+            "{some}"
+        );
+        assert!(search(
+            &d.join("big.bin"),
+            &SearchOptions {
+                include: vec![],
+                ..o(5)
+            }
+        )
+        .unwrap()
+        .contains("1 file(s) are not text"));
+        assert!(find_names(Some(&d), "note", 500, false)
+            .unwrap()
+            .starts_with("72 found"));
         let largest = find_names(Some(&d), "*", 2, true).unwrap();
-        assert!(largest.starts_with("73 found") && largest.lines().nth(1).unwrap().contains("big.bin"), "{largest}");
+        assert!(
+            largest.starts_with("73 found") && largest.lines().nth(1).unwrap().contains("big.bin"),
+            "{largest}"
+        );
         assert!(largest.contains("largest first"));
         std::fs::remove_dir_all(d).ok();
     }
@@ -1398,28 +1733,68 @@ mod tests {
             after, "fn main() {\r\n    println!(\"नमस्ते\");\r\n    println!(\"two\");\r\n}\r\n",
             "CRLF and trailing newline kept"
         );
-        let twice = replace_text(&main, "println", "print", 1).unwrap_err().to_string();
-        assert!(twice.contains("line(s) 2, 3") && twice.contains("count=2"), "{twice}");
+        let twice = replace_text(&main, "println", "print", 1)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            twice.contains("line(s) 2, 3") && twice.contains("count=2"),
+            "{twice}"
+        );
         // Wrong indentation, curly quotes and blanks at the end do not stop an edit.
-        let said = replace_text(&main, "println!(\u{201c}two\u{201d});  ", "println!(\"three\");", 1).unwrap();
+        let said = replace_text(
+            &main,
+            "println!(\u{201c}two\u{201d});  ",
+            "println!(\"three\");",
+            1,
+        )
+        .unwrap();
         assert!(said.contains("     3:     println!(\"three\");"), "{said}");
         // A block given further out than it is goes back in at its own depth.
         let deep = d.join("deep.py");
         std::fs::write(&deep, "def f():\n    if a:\n        b()\n    return 1\n").unwrap();
         replace_text(&deep, "if a:\n    b()", "if a:\n    c()\nelse:\n    d()", 1).unwrap();
-        assert_eq!(std::fs::read_to_string(&deep).unwrap(), "def f():\n    if a:\n        c()\n    else:\n        d()\n    return 1\n");
+        assert_eq!(
+            std::fs::read_to_string(&deep).unwrap(),
+            "def f():\n    if a:\n        c()\n    else:\n        d()\n    return 1\n"
+        );
         std::fs::remove_file(&deep).unwrap();
-        let said = replace_text(&main, "fn main() {\n  println!(\"x\");", "y", 1).unwrap_err().to_string();
+        let said = replace_text(&main, "fn main() {\n  println!(\"x\");", "y", 1)
+            .unwrap_err()
+            .to_string();
         assert!(said.contains("nothing was changed"), "{said}");
         replace_text(&main, "println!(\"three\");", "println!(\"two\");", 1).unwrap();
-        let far = replace_text(&main, "println!(\"twoo\")", "x", 1).unwrap_err().to_string();
-        assert!(far.contains("The closest place is") && far.contains("println!(\"two\")"), "{far}");
-        assert!(read_lines(&d.join("notez.md"), 1, None).unwrap_err().to_string().contains("notes.md"));
+        let far = replace_text(&main, "println!(\"twoo\")", "x", 1)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            far.contains("The closest place is") && far.contains("println!(\"two\")"),
+            "{far}"
+        );
+        assert!(read_lines(&d.join("notez.md"), 1, None)
+            .unwrap_err()
+            .to_string()
+            .contains("notes.md"));
         let names = find_names(Some(&d), "main", 10, false).unwrap();
-        assert!(names.starts_with("1 found") && names.contains("main.rs"), "{names}");
-        assert!(find_names(Some(&d), "*.MD", 10, false).unwrap().contains("notes.md") && find_names(Some(&d), "zzz", 10, false).unwrap().starts_with("Nothing"));
-        assert_eq!(left_out("fn a() {}\n// ... rest of the code remains unchanged ...\n").map(|l| l.0), Some(2));
-        assert!(left_out("The rest of the day was sunny.\n# Notes\nkeep existing customers happy").is_none());
+        assert!(
+            names.starts_with("1 found") && names.contains("main.rs"),
+            "{names}"
+        );
+        assert!(
+            find_names(Some(&d), "*.MD", 10, false)
+                .unwrap()
+                .contains("notes.md")
+                && find_names(Some(&d), "zzz", 10, false)
+                    .unwrap()
+                    .starts_with("Nothing")
+        );
+        assert_eq!(
+            left_out("fn a() {}\n// ... rest of the code remains unchanged ...\n").map(|l| l.0),
+            Some(2)
+        );
+        assert!(
+            left_out("The rest of the day was sunny.\n# Notes\nkeep existing customers happy")
+                .is_none()
+        );
         replace_text(&main, "\"two\"", "\"2\"", 1).unwrap();
         assert!(std::fs::read_to_string(&main).unwrap().contains("\"2\""));
 
@@ -1438,18 +1813,49 @@ mod tests {
         std::fs::write(&old, b"caf\xE9 OLD \x93q\x94 \x81\r\nnext\nlast").unwrap();
         assert_eq!(read_text(&old).unwrap().1, "windows-1252");
         replace_text(&old, "OLD", "NEW", 1).unwrap();
-        assert_eq!(std::fs::read(&old).unwrap(), b"caf\xE9 NEW \x93q\x94 \x81\r\nnext\nlast");
+        assert_eq!(
+            std::fs::read(&old).unwrap(),
+            b"caf\xE9 NEW \x93q\x94 \x81\r\nnext\nlast"
+        );
         edit_lines(&old, 2, None, "caf\u{e9}").unwrap();
-        assert_eq!(std::fs::read(&old).unwrap(), b"caf\xE9 NEW \x93q\x94 \x81\r\ncaf\xE9\r\nlast", "a character it already has is written the same way");
+        assert_eq!(
+            std::fs::read(&old).unwrap(),
+            b"caf\xE9 NEW \x93q\x94 \x81\r\ncaf\xE9\r\nlast",
+            "a character it already has is written the same way"
+        );
         let before = std::fs::read(&old).unwrap();
-        assert!(replace_text(&old, "NEW", "नया", 1).is_err() && replace_text(&old, "NEW", "\u{e8}", 1).is_err());
-        assert_eq!(std::fs::read(&old).unwrap(), before, "refused edits write nothing");
-        for (name, bytes) in [("u8.txt", "नमस्ते OLD".as_bytes().iter().copied().chain([0xE9]).collect::<Vec<u8>>()),
-                              ("u16.txt", vec![0xFF, 0xFE, b'O', 0, 0x00, 0xD8, b'L', 0]), ("bom.txt", b"\xEF\xBB\xBFOLD \xE9".to_vec())] {
+        assert!(
+            replace_text(&old, "NEW", "नया", 1).is_err()
+                && replace_text(&old, "NEW", "\u{e8}", 1).is_err()
+        );
+        assert_eq!(
+            std::fs::read(&old).unwrap(),
+            before,
+            "refused edits write nothing"
+        );
+        for (name, bytes) in [
+            (
+                "u8.txt",
+                "नमस्ते OLD"
+                    .as_bytes()
+                    .iter()
+                    .copied()
+                    .chain([0xE9])
+                    .collect::<Vec<u8>>(),
+            ),
+            ("u16.txt", vec![0xFF, 0xFE, b'O', 0, 0x00, 0xD8, b'L', 0]),
+            ("bom.txt", b"\xEF\xBB\xBFOLD \xE9".to_vec()),
+        ] {
             let f = d.join(name);
             std::fs::write(&f, &bytes).unwrap();
-            assert!(read_text(&f).unwrap().1.ends_with("damaged"), "{name} can still be read");
-            assert!(replace_text(&f, "O", "0", 1).is_err() && edit_lines(&f, 1, None, "x").is_err(), "{name}");
+            assert!(
+                read_text(&f).unwrap().1.ends_with("damaged"),
+                "{name} can still be read"
+            );
+            assert!(
+                replace_text(&f, "O", "0", 1).is_err() && edit_lines(&f, 1, None, "x").is_err(),
+                "{name}"
+            );
             assert_eq!(std::fs::read(&f).unwrap(), bytes, "{name} untouched");
             std::fs::remove_file(&f).unwrap();
         }
@@ -1472,15 +1878,23 @@ mod tests {
         index_folder(&idx, &d, &[]).unwrap();
         std::fs::write(&note, "status final").unwrap();
         index_folder(&idx, &d, &[]).unwrap();
-        assert!(search_index(&idx, "final", None).unwrap().contains("plan.md"));
-        assert!(!search_index(&idx, "draft", None).unwrap().contains("plan.md"));
+        assert!(search_index(&idx, "final", None)
+            .unwrap()
+            .contains("plan.md"));
+        assert!(!search_index(&idx, "draft", None)
+            .unwrap()
+            .contains("plan.md"));
         // Ghost's own edit shows up without indexing the folder again.
         replace_text(&note, "final", "approved", 1).unwrap();
         refresh_index(&idx, &note);
-        assert!(search_index(&idx, "approved", None).unwrap().contains("plan.md"));
+        assert!(search_index(&idx, "approved", None)
+            .unwrap()
+            .contains("plan.md"));
         std::fs::remove_file(&note).unwrap();
         refresh_index(&idx, Path::new(&note.to_string_lossy().to_uppercase()));
-        assert!(!search_index(&idx, "approved", None).unwrap().contains("plan.md"));
+        assert!(!search_index(&idx, "approved", None)
+            .unwrap()
+            .contains("plan.md"));
 
         let db = Db::in_memory().unwrap();
         let first = index_folder(&db, &d, &[]).unwrap();
@@ -1502,7 +1916,11 @@ mod tests {
         std::fs::write(d.join("one.txt"), "1").unwrap();
         move_path(&d.join("one.txt"), &d.join("src2")).unwrap();
         assert!(d.join("src2").join("one.txt").exists());
-        move_path(&d.join("src2").join("one.txt"), &d.join("src2").join("ONE.txt")).unwrap();
+        move_path(
+            &d.join("src2").join("one.txt"),
+            &d.join("src2").join("ONE.txt"),
+        )
+        .unwrap();
         move_path(&d.join("src2"), &d.join("src3")).unwrap();
         assert!(d.join("src3").join("main.rs").exists());
         assert!(

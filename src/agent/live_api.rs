@@ -65,11 +65,18 @@ pub async fn fetch(raw_url: &str) -> Result<Value> {
         bail!("API rate limit reached; Retry-After: {retry}");
     }
     if status.is_redirection() {
-        let to = response.headers().get("location").and_then(|v| v.to_str().ok()).unwrap_or("");
+        let to = response
+            .headers()
+            .get("location")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("");
         if to.is_empty() {
             bail!("API returned HTTP {status} without saying where to; redirects are not followed");
         }
-        let to = url.join(to).map(|u| u.to_string()).unwrap_or_else(|_| to.to_owned());
+        let to = url
+            .join(to)
+            .map(|u| u.to_string())
+            .unwrap_or_else(|_| to.to_owned());
         bail!("API returned HTTP {status}: it moved to {to}. Redirects are not followed, so call that address instead");
     }
     if !status.is_success() {

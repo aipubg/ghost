@@ -143,7 +143,14 @@ pub fn mask_api_key(key: &str) -> String {
         return "••••".into();
     }
     let head: String = chars.iter().take(4).collect();
-    let tail: String = chars.iter().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect();
+    let tail: String = chars
+        .iter()
+        .rev()
+        .take(4)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
     format!("{head}••••{tail}")
 }
 
@@ -295,7 +302,9 @@ fn p(
 /// own entries in gateway.json.
 pub fn presets() -> Vec<GatewayProvider> {
     use Kind::*;
-    let preset = |id, label, kind, base, key_env, models: &[&str]| p(id, label, kind, base, key_env, models[0], models);
+    let preset = |id, label, kind, base, key_env, models: &[&str]| {
+        p(id, label, kind, base, key_env, models[0], models)
+    };
     vec![
         preset(
             "nvidia",
@@ -315,7 +324,12 @@ pub fn presets() -> Vec<GatewayProvider> {
             Openai,
             "https://api.openai.com/v1",
             "OPENAI_API_KEY",
-            &["gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.3-astra"],
+            &[
+                "gpt-6-luna",
+                "gpt-6.1-terra",
+                "gpt-6.2-sol",
+                "gpt-6.3-astra",
+            ],
         ),
         preset(
             "anthropic",
@@ -323,7 +337,12 @@ pub fn presets() -> Vec<GatewayProvider> {
             Anthropic,
             "https://api.anthropic.com",
             "ANTHROPIC_API_KEY",
-            &["claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5", "claude-fable-5-2"],
+            &[
+                "claude-sonnet-5-5",
+                "claude-haiku-5-5",
+                "claude-opus-5-5",
+                "claude-fable-5-2",
+            ],
         ),
         preset(
             "gemini",
@@ -331,7 +350,13 @@ pub fn presets() -> Vec<GatewayProvider> {
             Openai,
             "https://generativelanguage.googleapis.com/v1beta/openai",
             "GEMINI_API_KEY",
-            &["gemini-flash-latest", "gemini-4-neon", "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite"],
+            &[
+                "gemini-flash-latest",
+                "gemini-4-neon",
+                "gemini-4-hydrogen",
+                "gemini-3.8-flash",
+                "gemini-3.5-flash-lite",
+            ],
         ),
         preset(
             "deepseek",
@@ -355,7 +380,14 @@ pub fn presets() -> Vec<GatewayProvider> {
                 "deepseek/deepseek-v4.1-flash",
             ],
         ),
-        preset("grok", "xAI Grok", Openai, "https://api.x.ai/v1", "XAI_API_KEY", &["grok-4.7"]),
+        preset(
+            "grok",
+            "xAI Grok",
+            Openai,
+            "https://api.x.ai/v1",
+            "XAI_API_KEY",
+            &["grok-4.7"],
+        ),
         preset(
             "groq",
             "Groq",
@@ -391,7 +423,12 @@ pub fn presets() -> Vec<GatewayProvider> {
 /// What earlier versions wrote for the services they listed: id, address, usual model and
 /// models. An entry that still says exactly this is nobody's choice.
 const OLD_PRESETS: &[(&str, &str, &str, &[&str])] = &[
-    ("openai", "https://api.openai.com/v1", "gpt-4o-mini", &["gpt-4o-mini", "gpt-4o", "o4-mini"]),
+    (
+        "openai",
+        "https://api.openai.com/v1",
+        "gpt-4o-mini",
+        &["gpt-4o-mini", "gpt-4o", "o4-mini"],
+    ),
     (
         "anthropic",
         "https://api.anthropic.com",
@@ -404,30 +441,67 @@ const OLD_PRESETS: &[(&str, &str, &str, &[&str])] = &[
         "gemini-2.0-flash",
         &["gemini-2.0-flash", "gemini-2.5-pro"],
     ),
-    ("deepseek", "https://api.deepseek.com/v1", "deepseek-chat", &["deepseek-chat", "deepseek-reasoner"]),
+    (
+        "deepseek",
+        "https://api.deepseek.com/v1",
+        "deepseek-chat",
+        &["deepseek-chat", "deepseek-reasoner"],
+    ),
     (
         "openrouter",
         "https://openrouter.ai/api/v1",
         "openrouter/auto",
-        &["openrouter/auto", "anthropic/claude-sonnet-5-5", "google/gemini-2.5-pro", "deepseek/deepseek-chat"],
+        &[
+            "openrouter/auto",
+            "anthropic/claude-sonnet-5-5",
+            "google/gemini-2.5-pro",
+            "deepseek/deepseek-chat",
+        ],
     ),
-    ("grok", "https://api.x.ai/v1", "grok-3", &["grok-3", "grok-3-mini"]),
-    ("groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile", &["llama-3.3-70b-versatile"]),
-    ("mistral", "https://api.mistral.ai/v1", "mistral-large-latest", &["mistral-large-latest", "mistral-small-latest"]),
+    (
+        "grok",
+        "https://api.x.ai/v1",
+        "grok-3",
+        &["grok-3", "grok-3-mini"],
+    ),
+    (
+        "groq",
+        "https://api.groq.com/openai/v1",
+        "llama-3.3-70b-versatile",
+        &["llama-3.3-70b-versatile"],
+    ),
+    (
+        "mistral",
+        "https://api.mistral.ai/v1",
+        "mistral-large-latest",
+        &["mistral-large-latest", "mistral-small-latest"],
+    ),
     (
         "together",
         "https://api.together.xyz/v1",
         "meta-llama/Llama-3.3-70B-Instruct-Turbo",
         &["meta-llama/Llama-3.3-70B-Instruct-Turbo"],
     ),
-    ("ollama", "http://localhost:11434", "llama3.2", &["llama3.2", "qwen2.5", "llama3.3"]),
+    (
+        "ollama",
+        "http://localhost:11434",
+        "llama3.2",
+        &["llama3.2", "qwen2.5", "llama3.3"],
+    ),
     ("lmstudio", "http://localhost:1234/v1", "local-model", &[]),
 ];
 
 /// Models their services have switched off: asking for one fails every time. One that is
 /// switched off after this was written is found out when it is asked for; see `stand_in`.
 const RETIRED_MODELS: &[(&str, &[&str])] = &[
-    ("nvidia", &["deepseek-ai/deepseek-r1", "qwen/qwen3-235b-a22b", "meta/llama-3.3-70b-instruct"]),
+    (
+        "nvidia",
+        &[
+            "deepseek-ai/deepseek-r1",
+            "qwen/qwen3-235b-a22b",
+            "meta/llama-3.3-70b-instruct",
+        ],
+    ),
     ("openai", &["o4-mini"]),
     ("gemini", &["gemini-2.0-flash", "gemini-2.0-flash-lite"]),
     ("groq", &["llama-3.3-70b-versatile"]),
@@ -458,7 +532,11 @@ impl Gateway {
     fn bring_up_to_date(&mut self) {
         let presets = presets();
         let mut saved = std::mem::take(&mut self.providers);
-        for id in saved.iter_mut().map(|p| &mut p.id).chain([&mut self.active, &mut self.brain.provider]) {
+        for id in saved
+            .iter_mut()
+            .map(|p| &mut p.id)
+            .chain([&mut self.active, &mut self.brain.provider])
+        {
             *id = id.trim().to_lowercase();
         }
 
@@ -473,7 +551,8 @@ impl Gateway {
         if gone(&self.brain.provider) {
             self.brain = Brain::default();
         }
-        self.removed.retain(|id| presets.iter().any(|p| p.id == *id));
+        self.removed
+            .retain(|id| presets.iter().any(|p| p.id == *id));
 
         let untouched = |p: &GatewayProvider| {
             OLD_PRESETS.iter().any(|(id, base, model, models)| {
@@ -498,13 +577,17 @@ impl Gateway {
         // Ollama and LM Studio were listed for everybody, installed or not. One that is really
         // in use stays, as an entry of the user's own: its work must not quietly go online.
         let in_use = |id: &str| {
-            self.active == id || self.brain.provider == id || self.routes.iter().any(|r| r.provider == id)
+            self.active == id
+                || self.brain.provider == id
+                || self.routes.iter().any(|r| r.provider == id)
         };
         saved.retain(|p| !untouched(p) || in_use(&p.id));
         self.providers.append(&mut saved);
 
         for (id, models) in RETIRED_MODELS {
-            let Some(preset) = presets.iter().find(|p| p.id == *id) else { continue };
+            let Some(preset) = presets.iter().find(|p| p.id == *id) else {
+                continue;
+            };
             for old in *models {
                 self.replace_model(id, old, &preset.model);
             }
@@ -526,7 +609,12 @@ impl Gateway {
             if self.brain.provider == p.id {
                 used.push(&self.brain.model);
             }
-            used.extend(self.routes.iter().filter(|r| r.provider == p.id).map(|r| &r.model));
+            used.extend(
+                self.routes
+                    .iter()
+                    .filter(|r| r.provider == p.id)
+                    .map(|r| &r.model),
+            );
             for m in used {
                 if !m.trim().is_empty() && !p.models.contains(m) {
                     p.models.push(m.clone());
@@ -541,7 +629,12 @@ impl Gateway {
         std::fs::create_dir_all(dir)?;
         let presets = presets();
         let own = Gateway {
-            providers: self.providers.iter().filter(|p| !presets.contains(p)).cloned().collect(),
+            providers: self
+                .providers
+                .iter()
+                .filter(|p| !presets.contains(p))
+                .cloned()
+                .collect(),
             ..self.clone()
         };
         let file = path(dir);
@@ -728,7 +821,10 @@ impl Gateway {
         if self.brain.provider == id {
             swap(&mut self.brain.model);
         }
-        self.routes.iter_mut().filter(|r| r.provider == id).for_each(|r| swap(&mut r.model));
+        self.routes
+            .iter_mut()
+            .filter(|r| r.provider == id)
+            .for_each(|r| swap(&mut r.model));
         if let Some(p) = self.providers.iter_mut().find(|p| p.id == id) {
             swap(&mut p.model);
             p.models.iter_mut().for_each(&mut swap);
@@ -872,8 +968,14 @@ impl Gateway {
     /// A server on this computer or in the user's own network: work sent there goes no further.
     pub fn is_local_provider(p: &GatewayProvider) -> bool {
         use std::net::IpAddr;
-        let Ok(url) = reqwest::Url::parse(&p.base_url) else { return false };
-        let host = url.host_str().unwrap_or_default().trim_matches(['[', ']']).to_ascii_lowercase();
+        let Ok(url) = reqwest::Url::parse(&p.base_url) else {
+            return false;
+        };
+        let host = url
+            .host_str()
+            .unwrap_or_default()
+            .trim_matches(['[', ']'])
+            .to_ascii_lowercase();
         match host.parse::<IpAddr>() {
             Ok(IpAddr::V4(ip)) => ip.is_loopback() || ip.is_private(),
             Ok(IpAddr::V6(ip)) => ip.is_loopback(),
@@ -885,31 +987,49 @@ impl Gateway {
     fn billions(model: &str) -> Option<f64> {
         let m = model.to_ascii_lowercase();
         let b = m.as_bytes();
-        (0..b.len()).filter(|i| b[*i] == b'b' && b.get(i + 1).is_none_or(|c| !c.is_ascii_alphanumeric())).find_map(|end| {
-            let start = m[..end].rfind(|c: char| !(c.is_ascii_digit() || c == '.')).map_or(0, |p| p + 1);
-            m[start..end].parse().ok()
-        })
+        (0..b.len())
+            .filter(|i| b[*i] == b'b' && b.get(i + 1).is_none_or(|c| !c.is_ascii_alphanumeric()))
+            .find_map(|end| {
+                let start = m[..end]
+                    .rfind(|c: char| !(c.is_ascii_digit() || c == '.'))
+                    .map_or(0, |p| p + 1);
+                m[start..end].parse().ok()
+            })
     }
 
     /// Whether one of `words` is a word of the model's name: "mini" is one of "gpt-5.4-mini",
     /// but not of "gemini" or "minimax".
     fn named(model: &str, words: &[&str]) -> bool {
-        model.to_ascii_lowercase().split(|c: char| !c.is_ascii_alphanumeric()).any(|w| words.contains(&w))
+        model
+            .to_ascii_lowercase()
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .any(|w| words.contains(&w))
     }
 
     /// Whether pictures can be sent to this model: what gateway.json says, else its name,
     /// unless it has turned one down.
     pub fn sees_images(p: &GatewayProvider, model: &str) -> bool {
-        p.vision.unwrap_or_else(|| super::provider::model_sees_images(model)) && !super::openai::refused_pictures(&p.base_url, model)
+        p.vision
+            .unwrap_or_else(|| super::provider::model_sees_images(model))
+            && !super::openai::refused_pictures(&p.base_url, model)
     }
 
     /// Whether a model can do a job at all. One nothing is known about gets the benefit
     /// of the doubt, except a tiny one for work that needs tools.
-    pub fn fits(p: &GatewayProvider, model: &str, capability: &str, requires_tools: bool, min_context_tokens: usize) -> bool {
+    pub fn fits(
+        p: &GatewayProvider,
+        model: &str,
+        capability: &str,
+        requires_tools: bool,
+        min_context_tokens: usize,
+    ) -> bool {
         let known = ModelCatalog.find(model);
         let tools = known.is_some() || Self::billions(model).is_none_or(|b| b >= 1.5);
         let room = known.is_none_or(|e| e.context_window >= min_context_tokens);
-        let eyes = !matches!(capability.trim().to_ascii_lowercase().as_str(), "vision" | "multimodal") || Self::sees_images(p, model);
+        let eyes = !matches!(
+            capability.trim().to_ascii_lowercase().as_str(),
+            "vision" | "multimodal"
+        ) || Self::sees_images(p, model);
         (tools || !requires_tools) && room && eyes
     }
 
@@ -944,7 +1064,9 @@ impl Gateway {
                             r.model.clone()
                         };
                         // The user's choice counts among the models that can do the job.
-                        if !chosen.is_empty() && Self::fits(p, &chosen, &cap, requires_tools, min_context_tokens) {
+                        if !chosen.is_empty()
+                            && Self::fits(p, &chosen, &cap, requires_tools, min_context_tokens)
+                        {
                             return Some((
                                 p.clone(),
                                 chosen,
@@ -984,14 +1106,41 @@ impl Gateway {
                 // Nearly every model thinks first now, so that says little. What its maker
                 // asks for it, or a name for the large ones, tells the strong ones apart.
                 let is_strong = known.is_some_and(|c| c.output_per_m >= 5.0)
-                    || Self::named(&m, &["r1", "o3", "o4", "opus", "fable", "pro", "120b", "405b"])
+                    || Self::named(
+                        &m,
+                        &["r1", "o3", "o4", "opus", "fable", "pro", "120b", "405b"],
+                    )
                     || has(&["reason", "think"]);
                 let is_coder = has(&[
-                    "coder", "codestral", "devstral", "claude", "deepseek", "qwen", "gpt-4", "gpt-5", "gpt-6", "glm", "kimi", "minimax",
+                    "coder",
+                    "codestral",
+                    "devstral",
+                    "claude",
+                    "deepseek",
+                    "qwen",
+                    "gpt-4",
+                    "gpt-5",
+                    "gpt-6",
+                    "glm",
+                    "kimi",
+                    "minimax",
                 ]);
                 let is_fast = Self::named(
                     &m,
-                    &["flash", "haiku", "mini", "nano", "lite", "luna", "small", "instant", "turbo", "lightning", "8b", "3b"],
+                    &[
+                        "flash",
+                        "haiku",
+                        "mini",
+                        "nano",
+                        "lite",
+                        "luna",
+                        "small",
+                        "instant",
+                        "turbo",
+                        "lightning",
+                        "8b",
+                        "3b",
+                    ],
                 );
 
                 let mut score = 0.0f64;
@@ -1020,13 +1169,20 @@ impl Gateway {
                 }
 
                 // Live MODEL_POOL health, latency, circuit-breaker cooldown, and load balancing.
-                if let Some(ep) = pool_snap.iter().find(|e| e.provider_id == p.id && e.model == m) {
+                if let Some(ep) = pool_snap
+                    .iter()
+                    .find(|e| e.provider_id == p.id && e.model == m)
+                {
                     if ep.cooldown_until_ms > now_ms {
                         score -= 5.0;
                     }
                     score += (ep.success_rate - 0.5) * 1.4;
                     if ep.avg_latency_ms > 0.0 {
-                        let lat_weight = if cap == "fast" || cap == "quick" { 2.0 } else { 1.0 };
+                        let lat_weight = if cap == "fast" || cap == "quick" {
+                            2.0
+                        } else {
+                            1.0
+                        };
                         score -= ((ep.avg_latency_ms / 15_000.0).min(0.8)) * lat_weight;
                     }
                     if ep.active_load > 0 {
@@ -1088,7 +1244,10 @@ impl Gateway {
                 }
 
                 let key = format!("{}:{}", p.id, m);
-                if avoid_models.iter().any(|av| av == &key || av == &m || av == &p.id) {
+                if avoid_models
+                    .iter()
+                    .any(|av| av == &key || av == &m || av == &p.id)
+                {
                     score -= 4.0;
                 }
                 if let Some(q) = rl_priors.get(&key) {
@@ -1096,10 +1255,20 @@ impl Gateway {
                 }
                 // One that cannot do the job is only a last resort, however well it scores.
                 // Nor is one whose server is not running.
-                let rank = u8::from(up) * 2 + u8::from(Self::fits(p, &m, &cap, requires_tools, min_context_tokens));
-                let replace = best.as_ref().map(|(r, s, ..)| rank > *r || (rank == *r && score > *s)).unwrap_or(true);
+                let rank = u8::from(up) * 2
+                    + u8::from(Self::fits(p, &m, &cap, requires_tools, min_context_tokens));
+                let replace = best
+                    .as_ref()
+                    .map(|(r, s, ..)| rank > *r || (rank == *r && score > *s))
+                    .unwrap_or(true);
                 if replace {
-                    best = Some((rank, score, p.clone(), m, format!("{cap}, score {score:.2}")));
+                    best = Some((
+                        rank,
+                        score,
+                        p.clone(),
+                        m,
+                        format!("{cap}, score {score:.2}"),
+                    ));
                 }
             }
         }
@@ -1167,7 +1336,11 @@ pub fn key(dir: &Path, p: &GatewayProvider) -> Option<String> {
         }
     }
     let tidy = |k: String| Some(k.trim().to_owned()).filter(|k| !k.is_empty());
-    let env = if p.key_env.is_empty() { None } else { std::env::var(&p.key_env).ok().and_then(tidy) };
+    let env = if p.key_env.is_empty() {
+        None
+    } else {
+        std::env::var(&p.key_env).ok().and_then(tidy)
+    };
     let saved = super::vault::get(dir, &p.id).ok().flatten().and_then(tidy);
     better_key(&p.id, env, saved)
 }
@@ -1186,10 +1359,23 @@ pub fn gemini_keys(dir: &Path) -> Vec<String> {
         .into_iter()
         .find(|p| p.id == "gemini")
         .and_then(|p| {
-            let env = std::env::var(&p.key_env).ok().map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
-            env.or_else(|| super::vault::get(dir, &p.id).ok().flatten().map(|k| k.trim().to_owned()).filter(|k| !k.is_empty()))
+            let env = std::env::var(&p.key_env)
+                .ok()
+                .map(|v| v.trim().to_owned())
+                .filter(|v| !v.is_empty());
+            env.or_else(|| {
+                super::vault::get(dir, &p.id)
+                    .ok()
+                    .flatten()
+                    .map(|k| k.trim().to_owned())
+                    .filter(|k| !k.is_empty())
+            })
         });
-    for k in own.into_iter().chain(std::env::var("GOOGLE_API_KEY").ok().map(|v| v.trim().to_owned())) {
+    for k in own.into_iter().chain(
+        std::env::var("GOOGLE_API_KEY")
+            .ok()
+            .map(|v| v.trim().to_owned()),
+    ) {
         if !k.is_empty() && !keys.contains(&k) {
             keys.push(k);
         }
@@ -1200,7 +1386,10 @@ pub fn gemini_keys(dir: &Path) -> Vec<String> {
 /// Whether a provider can be used now (local providers need no key).
 pub fn ready(dir: &Path, p: &GatewayProvider) -> bool {
     // Anthropic takes a token from the environment in place of a key.
-    let token = || p.id == "anthropic" && std::env::var("ANTHROPIC_AUTH_TOKEN").is_ok_and(|t| !t.trim().is_empty());
+    let token = || {
+        p.id == "anthropic"
+            && std::env::var("ANTHROPIC_AUTH_TOKEN").is_ok_and(|t| !t.trim().is_empty())
+    };
     !p.needs_key || key(dir, p).is_some() || token()
 }
 
@@ -1210,12 +1399,22 @@ pub fn running(p: &GatewayProvider) -> bool {
     use std::net::ToSocketAddrs;
     use std::time::{Duration, Instant};
     static SEEN: OnceLock<Mutex<HashMap<String, (Instant, bool)>>> = OnceLock::new();
-    let Ok(url) = reqwest::Url::parse(&p.base_url) else { return true };
-    let host = url.host_str().unwrap_or("").trim_matches(['[', ']']).to_owned();
+    let Ok(url) = reqwest::Url::parse(&p.base_url) else {
+        return true;
+    };
+    let host = url
+        .host_str()
+        .unwrap_or("")
+        .trim_matches(['[', ']'])
+        .to_owned();
     if !matches!(host.as_str(), "localhost" | "127.0.0.1" | "::1") {
         return true;
     }
-    let addr = format!("{}:{}", if host == "::1" { "[::1]" } else { &host }, url.port_or_known_default().unwrap_or(80));
+    let addr = format!(
+        "{}:{}",
+        if host == "::1" { "[::1]" } else { &host },
+        url.port_or_known_default().unwrap_or(80)
+    );
     let seen = SEEN.get_or_init(Default::default);
     if let Some((at, up)) = seen.lock().unwrap_or_else(|p| p.into_inner()).get(&addr) {
         if at.elapsed() < Duration::from_secs(20) {
@@ -1224,9 +1423,15 @@ pub fn running(p: &GatewayProvider) -> bool {
     }
     let up = addr
         .to_socket_addrs()
-        .map(|mut all| all.any(|a| std::net::TcpStream::connect_timeout(&a, Duration::from_millis(250)).is_ok()))
+        .map(|mut all| {
+            all.any(|a| {
+                std::net::TcpStream::connect_timeout(&a, Duration::from_millis(250)).is_ok()
+            })
+        })
         .unwrap_or(false);
-    seen.lock().unwrap_or_else(|p| p.into_inner()).insert(addr, (Instant::now(), up));
+    seen.lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .insert(addr, (Instant::now(), up));
     up
 }
 
@@ -1379,11 +1584,17 @@ pub async fn remote_models_raw(
         .await
         .with_context(|| format!("cannot reach {label}"))?;
     let status = resp.status();
-    let bytes = resp.bytes().await.with_context(|| format!("{label} broke off its answer"))?;
+    let bytes = resp
+        .bytes()
+        .await
+        .with_context(|| format!("{label} broke off its answer"))?;
     let v: Option<serde_json::Value> = serde_json::from_slice(&bytes).ok();
     if !status.is_success() {
         let said = v.unwrap_or_else(|| String::from_utf8_lossy(&bytes).into_owned().into());
-        bail!("{label} answered {status}: {}", super::provider::error_text(&said));
+        bail!(
+            "{label} answered {status}: {}",
+            super::provider::error_text(&said)
+        );
     }
     let v = v.with_context(|| format!("{label} sent no model list; is the address right?"))?;
     // Under `data`, under `models`, or as the bare list (Together).
@@ -1439,18 +1650,29 @@ pub fn current_model(base_url: &str, model: &str) -> String {
 /// one on the provider's own list, else the usual one. The choice is saved, so that the next
 /// request asks for it at once. None when nothing fits, or when `gone` is still on the list:
 /// then the trouble is another one, such as a key without access to it.
-pub async fn stand_in(id: &str, kind: Kind, base_url: &str, key: Option<&str>, gone: &str) -> Option<String> {
+pub async fn stand_in(
+    id: &str,
+    kind: Kind,
+    base_url: &str,
+    key: Option<&str>,
+    gone: &str,
+) -> Option<String> {
     let list = match remote_models_raw(kind, base_url, key, id).await {
         Ok(list) => list,
         Err(e) => {
-            tracing::warn!("{id} says it has no model {gone}, and its list of models cannot be read: {e:#}");
+            tracing::warn!(
+                "{id} says it has no model {gone}, and its list of models cannot be read: {e:#}"
+            );
             return None;
         }
     };
     let usual = presets().into_iter().find(|p| p.id == id).map(|p| p.model);
     let new = nearest_model(gone, &list, usual.as_deref())?;
     tracing::warn!("{id} no longer has the model {gone}; using {new} from now on");
-    stand_ins().lock().unwrap_or_else(|p| p.into_inner()).insert(at_service(base_url, gone), new.clone());
+    stand_ins()
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .insert(at_service(base_url, gone), new.clone());
     let dir = crate::config::Config::dir();
     let saved = Gateway::load(&dir).and_then(|mut gw| {
         if gw.replace_model(id, gone, &new) {
@@ -1475,19 +1697,33 @@ struct Name {
 }
 
 fn read_name(model: &str) -> Name {
-    let name = model.rsplit('/').next().unwrap_or(model).to_ascii_lowercase();
+    let name = model
+        .rsplit('/')
+        .next()
+        .unwrap_or(model)
+        .to_ascii_lowercase();
     let mut n = Name::default();
     // A whole number that the next one may complete: the 4 of "4-1".
     let mut whole: Option<String> = None;
     for piece in name.split(['-', '_', ':', ' ']).filter(|p| !p.is_empty()) {
-        let number: String = piece.chars().skip_while(|c| !c.is_ascii_digit()).take_while(|c| c.is_ascii_digit() || *c == '.').collect();
-        let before = piece.split(|c: char| c.is_ascii_digit()).next().unwrap_or_default();
+        let number: String = piece
+            .chars()
+            .skip_while(|c| !c.is_ascii_digit())
+            .take_while(|c| c.is_ascii_digit() || *c == '.')
+            .collect();
+        let before = piece
+            .split(|c: char| c.is_ascii_digit())
+            .next()
+            .unwrap_or_default();
         if piece == "latest" {
             n.latest = true;
             continue;
         }
         // "120b", "a12b" and "1t" are sizes.
-        let size = !number.is_empty() && before.len() <= 1 && piece.ends_with(['b', 't']) && piece.len() == before.len() + number.len() + 1;
+        let size = !number.is_empty()
+            && before.len() <= 1
+            && piece.ends_with(['b', 't'])
+            && piece.len() == before.len() + number.len() + 1;
         if size {
             continue;
         }
@@ -1501,7 +1737,9 @@ fn read_name(model: &str) -> Name {
         match (number.parse::<f64>(), &whole) {
             (Ok(v), _) if v >= 1000.0 && !number.contains('.') => n.date = v as u64,
             (Ok(v), Some(major)) if before.is_empty() && v < 100.0 => {
-                n.version = format!("{major}.{number}").parse::<f64>().map_or(n.version, |v| (v * 1000.0).round() as u64);
+                n.version = format!("{major}.{number}")
+                    .parse::<f64>()
+                    .map_or(n.version, |v| (v * 1000.0).round() as u64);
                 whole = None;
             }
             (Ok(v), _) if n.version == 0 => {
@@ -1519,9 +1757,34 @@ fn read_name(model: &str) -> Name {
 fn nearest_model(gone: &str, list: &[String], usual: Option<&str>) -> Option<String> {
     // These carry the family's name too, but they answer no chat.
     const OTHER_WORK: &[&str] = &[
-        "embed", "embedding", "embeddings", "tts", "audio", "live", "realtime", "transcribe", "whisper", "image", "images",
-        "imagen", "video", "veo", "music", "moderation", "guard", "safeguard", "rerank", "reranker", "robotics", "ocr", "aqa",
-        "banana", "translate", "batch", "search", "computer",
+        "embed",
+        "embedding",
+        "embeddings",
+        "tts",
+        "audio",
+        "live",
+        "realtime",
+        "transcribe",
+        "whisper",
+        "image",
+        "images",
+        "imagen",
+        "video",
+        "veo",
+        "music",
+        "moderation",
+        "guard",
+        "safeguard",
+        "rerank",
+        "reranker",
+        "robotics",
+        "ocr",
+        "aqa",
+        "banana",
+        "translate",
+        "batch",
+        "search",
+        "computer",
     ];
     if list.iter().any(|m| m.eq_ignore_ascii_case(gone)) {
         return None;
@@ -1532,11 +1795,23 @@ fn nearest_model(gone: &str, list: &[String], usual: Option<&str>) -> Option<Str
         list.iter()
             .map(|m| (m, read_name(m)))
             .filter(|(_, n)| n.words.contains(family))
-            .filter(|(_, n)| !n.words.iter().any(|w| OTHER_WORK.contains(&w.as_str()) && !old.words.contains(w)))
+            .filter(|(_, n)| {
+                !n.words
+                    .iter()
+                    .any(|w| OTHER_WORK.contains(&w.as_str()) && !old.words.contains(w))
+            })
             .map(|(m, n)| {
                 let shared = old.words.iter().filter(|w| n.words.contains(w)).count();
                 let extra = n.words.iter().filter(|w| !old.words.contains(w)).count();
-                (shared, std::cmp::Reverse(extra), n.latest, n.version, n.date, std::cmp::Reverse(m.len()), m)
+                (
+                    shared,
+                    std::cmp::Reverse(extra),
+                    n.latest,
+                    n.version,
+                    n.date,
+                    std::cmp::Reverse(m.len()),
+                    m,
+                )
             })
             .max()
     });
@@ -1575,16 +1850,26 @@ mod tests {
     fn a_model_can_be_named_with_its_provider() {
         let dir = std::env::temp_dir().join(format!("ghost-gw-name-{}", uuid::Uuid::new_v4()));
         super::super::vault::set(&dir, "deepseek", "sk-made-up-key").unwrap();
-        let mut gw = Gateway { providers: presets(), ..Default::default() };
+        let mut gw = Gateway {
+            providers: presets(),
+            ..Default::default()
+        };
         gw.select("nvidia", None).unwrap();
         let (p, m) = gw.split_name(" Gemini:gemini-flash-latest ").unwrap();
         assert_eq!((p.id.as_str(), m), ("gemini", "gemini-flash-latest"));
-        assert!(gw.split_name("qwen4:8b").is_none(), "the colon is the model's own");
+        assert!(
+            gw.split_name("qwen4:8b").is_none(),
+            "the colon is the model's own"
+        );
         assert!(gw.split_name("gemini:").is_none() && gw.split_name("deepseek-flash").is_none());
 
         let own = gw.find("nvidia").unwrap().model.clone();
         assert_eq!(gw.full_name(&dir, &own), format!("nvidia:{own}"));
-        assert_eq!(gw.full_name(&dir, "deepseek-flash"), "deepseek:deepseek-flash", "the provider that lists it");
+        assert_eq!(
+            gw.full_name(&dir, "deepseek-flash"),
+            "deepseek:deepseek-flash",
+            "the provider that lists it"
+        );
         assert_eq!(gw.full_name(&dir, "deepseek:other"), "deepseek:other");
         assert_eq!(gw.full_name(&dir, "never-heard-of"), "never-heard-of");
         let _ = std::fs::remove_dir_all(&dir);
@@ -1599,13 +1884,38 @@ mod tests {
                 "duplicate {}",
                 p.id
             );
-            assert!(p.base_url.starts_with("https://") && !Gateway::is_local_provider(p), "{}", p.id);
+            assert!(
+                p.base_url.starts_with("https://") && !Gateway::is_local_provider(p),
+                "{}",
+                p.id
+            );
             assert!(p.needs_key && !p.key_env.is_empty(), "{}", p.id);
-            assert_eq!(p.models.first(), Some(&p.model), "{}: the default comes first", p.id);
-            let gone = |m: &String| RETIRED_MODELS.iter().any(|(id, old)| *id == p.id && old.contains(&m.as_str()));
-            assert!(!p.models.iter().any(gone), "{} offers a retired model", p.id);
+            assert_eq!(
+                p.models.first(),
+                Some(&p.model),
+                "{}: the default comes first",
+                p.id
+            );
+            let gone = |m: &String| {
+                RETIRED_MODELS
+                    .iter()
+                    .any(|(id, old)| *id == p.id && old.contains(&m.as_str()))
+            };
+            assert!(
+                !p.models.iter().any(gone),
+                "{} offers a retired model",
+                p.id
+            );
         }
-        for id in ["nvidia", "openai", "anthropic", "gemini", "deepseek", "openrouter", "grok"] {
+        for id in [
+            "nvidia",
+            "openai",
+            "anthropic",
+            "gemini",
+            "deepseek",
+            "openrouter",
+            "grok",
+        ] {
             assert!(all.iter().any(|p| p.id == id), "missing {id}");
         }
     }
@@ -1639,16 +1949,30 @@ mod tests {
             back.model_for(back.find("deepseek").unwrap()),
             "deepseek-v4-pro"
         );
-        let usual = presets().into_iter().find(|p| p.id == "openai").unwrap().model;
+        let usual = presets()
+            .into_iter()
+            .find(|p| p.id == "openai")
+            .unwrap()
+            .model;
         assert_eq!(back.model_for(back.find("openai").unwrap()), usual);
         assert_eq!(back.find("groq").unwrap().model, "my-model");
         assert!(back.find("mine").is_some());
         assert_eq!(back.providers.len(), presets().len() + 1);
         // Only what the user changed is written down, so newer presets reach everybody else.
-        let file: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path(&dir)).unwrap()).unwrap();
-        let written: Vec<&str> = file["providers"].as_array().unwrap().iter().map(|p| p["id"].as_str().unwrap()).collect();
+        let file: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(path(&dir)).unwrap()).unwrap();
+        let written: Vec<&str> = file["providers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p["id"].as_str().unwrap())
+            .collect();
         assert_eq!(written, ["groq", "mine"]);
-        assert_eq!(back.providers.last().unwrap().id, "mine", "the user's own come after the built-in ones");
+        assert_eq!(
+            back.providers.last().unwrap().id,
+            "mine",
+            "the user's own come after the built-in ones"
+        );
         let mut gw = back;
         gw.remove_provider("grok").unwrap();
         gw.remove_provider("deepseek").unwrap();
@@ -1684,7 +2008,9 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let preset = |id: &str| presets().into_iter().find(|p| p.id == id);
         let old = |id: &str, kind: &str, base: &str, models: &[&str]| {
-            let (label, env) = preset(id).map_or(("Local".to_owned(), String::new()), |p| (p.label, p.key_env));
+            let (label, env) = preset(id).map_or(("Local".to_owned(), String::new()), |p| {
+                (p.label, p.key_env)
+            });
             serde_json::json!({ "id": id, "label": label, "kind": kind, "base_url": base, "needs_key": !env.is_empty(),
                 "key_env": env, "model": models[0], "models": models, "max_out": 8192 })
         };
@@ -1708,12 +2034,21 @@ mod tests {
             assert_eq!(gw.find(id), Some(&preset(id)), "{id} was never edited");
         }
         let usual = preset("gemini").model;
-        assert_eq!((gw.model.as_str(), gw.brain.model.as_str()), (usual.as_str(), usual.as_str()));
+        assert_eq!(
+            (gw.model.as_str(), gw.brain.model.as_str()),
+            (usual.as_str(), usual.as_str())
+        );
         let groq = gw.find("groq").unwrap();
         assert_eq!(groq.model, preset("groq").model);
-        assert!(groq.models.contains(&"my-own-pick".to_owned()) && !groq.models.contains(&"llama-3.3-70b-versatile".to_owned()));
+        assert!(
+            groq.models.contains(&"my-own-pick".to_owned())
+                && !groq.models.contains(&"llama-3.3-70b-versatile".to_owned())
+        );
         assert_eq!(gw.routes[0].model, preset("groq").model);
-        assert!(gw.find("ollama").is_none() && gw.find("qwen-local").is_none(), "nothing local is left over");
+        assert!(
+            gw.find("ollama").is_none() && gw.find("qwen-local").is_none(),
+            "nothing local is left over"
+        );
         assert_eq!(gw.removed, ["grok"]);
 
         // A local server somebody really works with stays, and is asked the way it answers.
@@ -1723,44 +2058,95 @@ mod tests {
         std::fs::write(path(&dir), json.to_string()).unwrap();
         let gw = Gateway::load(&dir).unwrap();
         let mine = gw.find("ollama").unwrap();
-        assert_eq!((mine.kind, mine.base_url.as_str()), (Kind::Openai, "http://localhost:11434/v1"));
+        assert_eq!(
+            (mine.kind, mine.base_url.as_str()),
+            (Kind::Openai, "http://localhost:11434/v1")
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn a_model_that_is_gone_is_replaced_by_the_nearest() {
         let list: Vec<String> = [
-            "gemini-flash-latest", "gemini-3.8-flash", "gemini-4-neon", "gemini-3.5-flash-lite", "gemini-3.8-flash-tts",
-            "gemini-embedding-2", "grok-4.7", "grok-4.20", "claude-opus-4-8", "claude-opus-5-5", "claude-haiku-5-5",
-            "mistral-large-2512", "gpt-6-luna", "gpt-5.4-mini", "gpt-5.4-mini-transcribe", "openai/gpt-oss-120b",
+            "gemini-flash-latest",
+            "gemini-3.8-flash",
+            "gemini-4-neon",
+            "gemini-3.5-flash-lite",
+            "gemini-3.8-flash-tts",
+            "gemini-embedding-2",
+            "grok-4.7",
+            "grok-4.20",
+            "claude-opus-4-8",
+            "claude-opus-5-5",
+            "claude-haiku-5-5",
+            "mistral-large-2512",
+            "gpt-6-luna",
+            "gpt-5.4-mini",
+            "gpt-5.4-mini-transcribe",
+            "openai/gpt-oss-120b",
         ]
         .map(str::to_owned)
         .to_vec();
         let near = |gone: &str, usual: Option<&str>| nearest_model(gone, &list, usual);
-        assert_eq!(near("gemini-2.0-flash", None).as_deref(), Some("gemini-flash-latest"));
-        assert_eq!(near("gemini-2.0-flash-lite", None).as_deref(), Some("gemini-3.5-flash-lite"));
-        assert_eq!(near("claude-opus-4-1-20250805", None).as_deref(), Some("claude-opus-5-5"));
+        assert_eq!(
+            near("gemini-2.0-flash", None).as_deref(),
+            Some("gemini-flash-latest")
+        );
+        assert_eq!(
+            near("gemini-2.0-flash-lite", None).as_deref(),
+            Some("gemini-3.5-flash-lite")
+        );
+        assert_eq!(
+            near("claude-opus-4-1-20250805", None).as_deref(),
+            Some("claude-opus-5-5")
+        );
         assert_eq!(near("grok-3", None).as_deref(), Some("grok-4.7"));
-        assert_eq!(near("gpt-4o-mini", Some("gpt-6-luna")).as_deref(), Some("gpt-5.4-mini"));
+        assert_eq!(
+            near("gpt-4o-mini", Some("gpt-6-luna")).as_deref(),
+            Some("gpt-5.4-mini")
+        );
         // Nothing of its kind: the provider's usual model, if it is there.
-        assert_eq!(near("llama-3.3-70b-versatile", Some("openai/gpt-oss-120b")).as_deref(), Some("openai/gpt-oss-120b"));
+        assert_eq!(
+            near("llama-3.3-70b-versatile", Some("openai/gpt-oss-120b")).as_deref(),
+            Some("openai/gpt-oss-120b")
+        );
         assert_eq!(near("llama-3.3-70b-versatile", Some("not-there")), None);
-        assert_eq!(near("gemini-4-neon", Some("gemini-flash-latest")), None, "it is still there: the fault is another one");
+        assert_eq!(
+            near("gemini-4-neon", Some("gemini-flash-latest")),
+            None,
+            "it is still there: the fault is another one"
+        );
 
         let now = |m: &str| current_model("https://gone.example/v1", m);
         assert_eq!(now("a"), "a");
-        let seen = |from: &str, to: &str| stand_ins().lock().unwrap().insert(at_service("https://gone.example/v1/", from), to.into());
+        let seen = |from: &str, to: &str| {
+            stand_ins()
+                .lock()
+                .unwrap()
+                .insert(at_service("https://gone.example/v1/", from), to.into())
+        };
         seen("a", "b");
         seen("b", "c");
-        assert_eq!((now("a").as_str(), now("b").as_str(), now("c").as_str()), ("c", "c", "c"));
-        assert_eq!(current_model("https://other.example/v1", "a"), "a", "another service may well have it");
+        assert_eq!(
+            (now("a").as_str(), now("b").as_str(), now("c").as_str()),
+            ("c", "c", "c")
+        );
+        assert_eq!(
+            current_model("https://other.example/v1", "a"),
+            "a",
+            "another service may well have it"
+        );
     }
 
     #[test]
     fn brain_and_routes_validate_and_persist() {
         let dir = std::env::temp_dir().join(format!("ghost-gw-brain-{}", uuid::Uuid::new_v4()));
         let mut gw = Gateway::load(&dir).unwrap();
-        let usual = presets().into_iter().find(|p| p.id == "gemini").unwrap().model;
+        let usual = presets()
+            .into_iter()
+            .find(|p| p.id == "gemini")
+            .unwrap()
+            .model;
         // Default brain is Gemini, even in a fresh gateway.
         assert_eq!(gw.brain_provider().unwrap().id, "gemini");
         assert_eq!(gw.brain_model(), usual);
@@ -1825,31 +2211,79 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("ghost-gw-fit-{}", uuid::Uuid::new_v4()));
         let gw = own_server(&dir, &["qwen3-0.6b", "qwen2.5:14b", "qwen2.5-vl:7b"]);
         let pick = |cap: &str, tools: bool| {
-            gw.route_best_model_with_context(&dir, cap, true, tools, 0, false, &[], &Default::default()).unwrap().1
+            gw.route_best_model_with_context(
+                &dir,
+                cap,
+                true,
+                tools,
+                0,
+                false,
+                &[],
+                &Default::default(),
+            )
+            .unwrap()
+            .1
         };
-        assert_eq!(pick("general", false), "qwen3-0.6b", "the user's choice, for work it can do");
-        assert_ne!(pick("general", true), "qwen3-0.6b", "not for work that needs tools");
+        assert_eq!(
+            pick("general", false),
+            "qwen3-0.6b",
+            "the user's choice, for work it can do"
+        );
+        assert_ne!(
+            pick("general", true),
+            "qwen3-0.6b",
+            "not for work that needs tools"
+        );
         assert_eq!(pick("vision", true), "qwen2.5-vl:7b");
-        assert_eq!((Gateway::billions("qwen3-0.6b"), Gateway::billions("llama-405b-instruct"), Gateway::billions("gpt-4o")), (Some(0.6), Some(405.0), None));
+        assert_eq!(
+            (
+                Gateway::billions("qwen3-0.6b"),
+                Gateway::billions("llama-405b-instruct"),
+                Gateway::billions("gpt-4o")
+            ),
+            (Some(0.6), Some(405.0), None)
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn model_names_are_read_word_by_word() {
-        assert!(Gateway::named("openai/gpt-5.4-mini", &["mini"]) && Gateway::named("gemini-3.5-flash-lite", &["lite"]));
-        for big in ["gemini-4-neon", "minimaxai/minimax-m4", "nvidia/nemotron-3.5-lightning-30b-a3b"] {
+        assert!(
+            Gateway::named("openai/gpt-5.4-mini", &["mini"])
+                && Gateway::named("gemini-3.5-flash-lite", &["lite"])
+        );
+        for big in [
+            "gemini-4-neon",
+            "minimaxai/minimax-m4",
+            "nvidia/nemotron-3.5-lightning-30b-a3b",
+        ] {
             assert!(!Gateway::named(big, &["mini", "nano", "3b"]), "{big}");
         }
     }
 
     #[test]
     fn only_a_server_of_the_users_own_counts_as_local() {
-        let at = |base: &str| Gateway::is_local_provider(&p("x", "x", Kind::Openai, base, "", "m", &[]));
-        for local in ["http://localhost:11434/v1", "http://127.0.0.1:1234/v1", "http://[::1]:8000/v1", "http://192.168.1.5:8000/v1", "http://nas.local/v1"] {
+        let at =
+            |base: &str| Gateway::is_local_provider(&p("x", "x", Kind::Openai, base, "", "m", &[]));
+        for local in [
+            "http://localhost:11434/v1",
+            "http://127.0.0.1:1234/v1",
+            "http://[::1]:8000/v1",
+            "http://192.168.1.5:8000/v1",
+            "http://nas.local/v1",
+        ] {
             assert!(at(local), "{local}");
         }
-        for out in ["https://api.example.com/v1", "https://localhost.example.com/v1", "http://8.8.8.8/v1", "not a url"] {
-            assert!(!at(out), "{out} needs no key, but it is not on this computer");
+        for out in [
+            "https://api.example.com/v1",
+            "https://localhost.example.com/v1",
+            "http://8.8.8.8/v1",
+            "not a url",
+        ] {
+            assert!(
+                !at(out),
+                "{out} needs no key, but it is not on this computer"
+            );
         }
     }
 
@@ -1865,12 +2299,24 @@ mod tests {
             }
         }
         let priors = std::collections::HashMap::new();
-        let (p_res, m_res, _) = gw.route_best_model(&dir, "research", false, &priors).unwrap();
-        assert_eq!(p_res.id, "gemini", "research should route to Gemini model (got {}: {})", p_res.id, m_res);
+        let (p_res, m_res, _) = gw
+            .route_best_model(&dir, "research", false, &priors)
+            .unwrap();
+        assert_eq!(
+            p_res.id, "gemini",
+            "research should route to Gemini model (got {}: {})",
+            p_res.id, m_res
+        );
 
-        assert!(gw.route_best_model(&dir, "security_local", true, &priors).is_none(), "no local server, so no model at all");
+        assert!(
+            gw.route_best_model(&dir, "security_local", true, &priors)
+                .is_none(),
+            "no local server, so no model at all"
+        );
         gw.upsert_openai("home", "Home", "http://127.0.0.1:9/v1", "some-model", "");
-        let (p_off, ..) = gw.route_best_model(&dir, "security_local", true, &priors).unwrap();
+        let (p_off, ..) = gw
+            .route_best_model(&dir, "security_local", true, &priors)
+            .unwrap();
         assert_eq!(p_off.id, "home");
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1881,8 +2327,16 @@ mod tests {
         let cut = || Some("nvapi-abcd".to_owned());
         assert_eq!(better_key("nvidia", cut(), good()), good());
         assert_eq!(better_key("nvidia", good(), cut()), good());
-        assert_eq!(better_key("nvidia", cut(), None), cut(), "kept, so that the message can say what is wrong with it");
-        assert_eq!(better_key("openai", Some("a".into()), Some("b".into())), Some("a".into()), "the environment comes first");
+        assert_eq!(
+            better_key("nvidia", cut(), None),
+            cut(),
+            "kept, so that the message can say what is wrong with it"
+        );
+        assert_eq!(
+            better_key("openai", Some("a".into()), Some("b".into())),
+            Some("a".into()),
+            "the environment comes first"
+        );
         assert_eq!(better_key("openai", None, None), None);
     }
     #[test]
@@ -1917,7 +2371,10 @@ mod tests {
         assert_eq!(status["slots"].as_array().unwrap().len(), 5);
         assert_eq!(status["slots"][0]["required"], true);
         assert_eq!(status["slots"][1]["required"], false);
-        assert!(!status.to_string().contains("AIzaKeySlot"), "raw keys must never appear in UI status");
+        assert!(
+            !status.to_string().contains("AIzaKeySlot"),
+            "raw keys must never appear in UI status"
+        );
 
         let _ = std::fs::remove_dir_all(&dir);
     }

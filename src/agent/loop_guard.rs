@@ -52,7 +52,13 @@ pub fn canonical_json(v: &Value) -> String {
             keys.sort();
             let parts: Vec<String> = keys
                 .into_iter()
-                .map(|k| format!("{}:{}", serde_json::to_string(k).unwrap_or_default(), canonical_json(&map[k])))
+                .map(|k| {
+                    format!(
+                        "{}:{}",
+                        serde_json::to_string(k).unwrap_or_default(),
+                        canonical_json(&map[k])
+                    )
+                })
                 .collect();
             format!("{{{}}}", parts.join(","))
         }
@@ -69,10 +75,27 @@ pub fn canonical_json(v: &Value) -> String {
 fn moves_things(name: &str) -> bool {
     matches!(
         name,
-        "browser_navigate" | "browser_action" | "browser_new_tab" | "browser_activate_tab" | "browser_close_tab" | "browser_eval"
-            | "desktop" | "app_launch"
-            | "app_close" | "focus_window" | "window_control" | "place_window" | "open" | "pty_terminal" | "write_file"
-            | "edit_lines" | "replace_text" | "make_folder" | "move_path" | "copy_path" | "recycle_path"
+        "browser_navigate"
+            | "browser_action"
+            | "browser_new_tab"
+            | "browser_activate_tab"
+            | "browser_close_tab"
+            | "browser_eval"
+            | "desktop"
+            | "app_launch"
+            | "app_close"
+            | "focus_window"
+            | "window_control"
+            | "place_window"
+            | "open"
+            | "pty_terminal"
+            | "write_file"
+            | "edit_lines"
+            | "replace_text"
+            | "make_folder"
+            | "move_path"
+            | "copy_path"
+            | "recycle_path"
     ) || name.starts_with("ghost_driver_element_")
 }
 
@@ -104,7 +127,10 @@ impl LoopGuard {
     #[cfg(test)]
     pub fn record_and_check(&mut self, name: &str, input_preview: &str) -> bool {
         let head: String = input_preview.chars().take(120).collect();
-        let count = self.call_counts.entry(format!("{name}:{head}")).or_insert(0);
+        let count = self
+            .call_counts
+            .entry(format!("{name}:{head}"))
+            .or_insert(0);
         *count += 1;
         *count > self.threshold
     }
@@ -188,7 +214,10 @@ impl LoopGuard {
             self.recent.drain(..excess);
         }
         let epoch = self.epoch;
-        let last = self.repeats.entry(sig.clone()).or_insert_with(|| (String::new(), 0, epoch, Instant::now()));
+        let last = self
+            .repeats
+            .entry(sig.clone())
+            .or_insert_with(|| (String::new(), 0, epoch, Instant::now()));
         let new_result = last.0 != out_hash;
         if new_result || last.2 != epoch {
             *last = (out_hash.clone(), 1, epoch, Instant::now());
@@ -271,18 +300,41 @@ mod tests {
         // Going round between the same two calls with the same replies is blocked.
         for i in 0..6 {
             let tool = if i % 2 == 0 { "read_file" } else { "list_dir" };
-            assert!(!matches!(g.check_call(tool, &json!({"path": "E:\\"})), LoopVerdict::Block(_)), "step {i}");
+            assert!(
+                !matches!(
+                    g.check_call(tool, &json!({"path": "E:\\"})),
+                    LoopVerdict::Block(_)
+                ),
+                "step {i}"
+            );
             g.record_outcome(tool, &json!({"path": "E:\\"}), true, tool);
         }
-        assert!(matches!(g.check_call("read_file", &json!({"path": "E:\\"})), LoopVerdict::Block(_)));
+        assert!(matches!(
+            g.check_call("read_file", &json!({"path": "E:\\"})),
+            LoopVerdict::Block(_)
+        ));
         g.reset();
         let big = "x".repeat(900);
-        assert!(g.record_outcome("read_file", &json!({"path": "a"}), true, &big).is_none());
+        assert!(g
+            .record_outcome("read_file", &json!({"path": "a"}), true, &big)
+            .is_none());
         let stub = g.record_outcome("read_file", &json!({"path": "a"}), true, &big);
-        assert!(stub.is_some(), "repeat identical large read should be stubbed");
+        assert!(
+            stub.is_some(),
+            "repeat identical large read should be stubbed"
+        );
         // Mutating tool clears cached read hashes
-        assert!(g.record_outcome("write_file", &json!({"path": "a", "content": "y"}), true, "ok").is_none());
-        assert!(g.record_outcome("read_file", &json!({"path": "a"}), true, &big).is_none());
+        assert!(g
+            .record_outcome(
+                "write_file",
+                &json!({"path": "a", "content": "y"}),
+                true,
+                "ok"
+            )
+            .is_none());
+        assert!(g
+            .record_outcome("read_file", &json!({"path": "a"}), true, &big)
+            .is_none());
     }
 
     #[test]
@@ -294,7 +346,11 @@ mod tests {
             let click = json!({"kind": "click", "ref": format!("e{i}")});
             assert_eq!(g.check_call("browser_action", &click), LoopVerdict::Allow);
             g.record_outcome("browser_action", &click, true, "clicked");
-            assert_eq!(g.check_call("browser_snapshot", &none), LoopVerdict::Allow, "look {i}");
+            assert_eq!(
+                g.check_call("browser_snapshot", &none),
+                LoopVerdict::Allow,
+                "look {i}"
+            );
             g.record_outcome("browser_snapshot", &none, true, &format!("page {}", i / 2));
         }
         // Scrolling down eight times with the same words back.
@@ -305,12 +361,27 @@ mod tests {
         }
         // The same look, over and over, with nothing done.
         for i in 0..3 {
-            assert!(!matches!(g.check_call("see_screen", &none), LoopVerdict::Block(_)), "{i}");
+            assert!(
+                !matches!(g.check_call("see_screen", &none), LoopVerdict::Block(_)),
+                "{i}"
+            );
             g.record_outcome("see_screen", &none, true, "a desktop");
         }
-        assert!(matches!(g.check_call("see_screen", &none), LoopVerdict::Block(_)));
-        g.record_outcome("desktop", &json!({"action": "act", "steps": [{"do": "key", "keys": "enter"}]}), true, "pressed");
-        assert_eq!(g.check_call("see_screen", &none), LoopVerdict::Allow, "something was done, so looking again is fine");
+        assert!(matches!(
+            g.check_call("see_screen", &none),
+            LoopVerdict::Block(_)
+        ));
+        g.record_outcome(
+            "desktop",
+            &json!({"action": "act", "steps": [{"do": "key", "keys": "enter"}]}),
+            true,
+            "pressed",
+        );
+        assert_eq!(
+            g.check_call("see_screen", &none),
+            LoopVerdict::Allow,
+            "something was done, so looking again is fine"
+        );
     }
 
     #[test]
@@ -321,14 +392,27 @@ mod tests {
             g.check_call("run_shell", &same);
             g.record_outcome("run_shell", &same, false, "error");
         }
-        assert!(matches!(g.check_call("run_shell", &same), LoopVerdict::Block(_)), "the same failing call");
+        assert!(
+            matches!(g.check_call("run_shell", &same), LoopVerdict::Block(_)),
+            "the same failing call"
+        );
         for i in 0..3 {
             let other = json!({"command": format!("try {i}")});
             assert_eq!(g.check_call("run_shell", &other), LoopVerdict::Allow);
             g.record_outcome("run_shell", &other, false, &format!("error {i}"));
         }
-        assert!(matches!(g.check_call("run_shell", &json!({"command": "try 9"})), LoopVerdict::Block(_)), "six failures in a row");
-        assert_eq!(g.check_call("run_shell", &json!({"command": "try 9"})), LoopVerdict::Allow, "then it may be tried again");
+        assert!(
+            matches!(
+                g.check_call("run_shell", &json!({"command": "try 9"})),
+                LoopVerdict::Block(_)
+            ),
+            "six failures in a row"
+        );
+        assert_eq!(
+            g.check_call("run_shell", &json!({"command": "try 9"})),
+            LoopVerdict::Allow,
+            "then it may be tried again"
+        );
     }
     #[test]
     fn reset_clears_counts() {

@@ -8,8 +8,8 @@
 //! Legacy unverified patterns remain in storage but are excluded from retrieval.
 
 use anyhow::{bail, Context, Result};
-use serde::{Deserialize, Serialize};
 use rusqlite::params;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashSet;
 
@@ -35,7 +35,12 @@ pub struct Step {
 
 /// The start of a tool's error, without secrets, for the list of steps the user can look at.
 pub fn why(error: &str) -> String {
-    let lines: Vec<&str> = error.lines().map(str::trim).filter(|l| !l.is_empty()).take(2).collect();
+    let lines: Vec<&str> = error
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .take(2)
+        .collect();
     preview(&super::shield::redact(&lines.join(" · ")), 200)
 }
 
@@ -66,9 +71,25 @@ pub fn hint(tool: &str, input: &Value) -> String {
         "browser_action" => input["kind"].as_str().unwrap_or("").to_owned(),
         "desktop" => {
             let action = input["action"].as_str().unwrap_or("read");
-            let on = input["window"].as_str().filter(|w| !w.is_empty() && *w != "front").map(|w| format!(" {}", preview(w, 30))).unwrap_or_default();
-            let did: Vec<&str> = input["steps"].as_array().map(|s| s.iter().filter_map(|st| st["do"].as_str()).take(4).collect()).unwrap_or_default();
-            if did.is_empty() { format!("{action}{on}") } else { format!("{action}{on}: {}", did.join(",")) }
+            let on = input["window"]
+                .as_str()
+                .filter(|w| !w.is_empty() && *w != "front")
+                .map(|w| format!(" {}", preview(w, 30)))
+                .unwrap_or_default();
+            let did: Vec<&str> = input["steps"]
+                .as_array()
+                .map(|s| {
+                    s.iter()
+                        .filter_map(|st| st["do"].as_str())
+                        .take(4)
+                        .collect()
+                })
+                .unwrap_or_default();
+            if did.is_empty() {
+                format!("{action}{on}")
+            } else {
+                format!("{action}{on}: {}", did.join(","))
+            }
         }
         "app_launch" | "focus_window" | "app_close" => input["name"]
             .as_str()
@@ -83,7 +104,11 @@ pub fn hint(tool: &str, input: &Value) -> String {
                 .or(input["query"].as_str())
                 .or(input["cli_name"].as_str())
                 .unwrap_or("");
-            if on.is_empty() { action.to_owned() } else { format!("{action} {}", preview(on, 30)) }
+            if on.is_empty() {
+                action.to_owned()
+            } else {
+                format!("{action} {}", preview(on, 30))
+            }
         }
         "run_shell" => input["command"]
             .as_str()
@@ -159,9 +184,16 @@ fn learn(tx: &rusqlite::Transaction, request: &str, trail: &[Step], confirmed: b
     {
         let same: Option<i64> = {
             let mut st = tx.prepare("SELECT id, terms FROM verified_patterns WHERE chain = ?1")?;
-            let rows = st.query_map([&chain], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
+            let rows = st.query_map([&chain], |r| {
+                Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+            })?;
             rows.filter_map(|r| r.ok())
-                .map(|(id, t)| (id, jaccard(&terms, &t.split(' ').map(str::to_owned).collect())))
+                .map(|(id, t)| {
+                    (
+                        id,
+                        jaccard(&terms, &t.split(' ').map(str::to_owned).collect()),
+                    )
+                })
                 .filter(|(_, j)| *j >= SAME_TASK)
                 .max_by(|a, b| a.1.total_cmp(&b.1))
                 .map(|(id, _)| id)
@@ -194,11 +226,20 @@ fn learn(tx: &rusqlite::Transaction, request: &str, trail: &[Step], confirmed: b
 
 /// Observations carry no reward until a user confirms the outcome.
 pub fn observe(db: &Db, request: &str, trail: &[Step], completed: bool) -> Result<Option<String>> {
-    if trail.is_empty() { return Ok(None); }
+    if trail.is_empty() {
+        return Ok(None);
+    }
     let id = uuid::Uuid::new_v4().to_string();
-    let clean: Vec<Step> = trail.iter().map(|s| Step {
-        tool: s.tool.clone(), hint: super::shield::redact(&s.hint), ok: s.ok, ms: s.ms, why: String::new(),
-    }).collect();
+    let clean: Vec<Step> = trail
+        .iter()
+        .map(|s| Step {
+            tool: s.tool.clone(),
+            hint: super::shield::redact(&s.hint),
+            ok: s.ok,
+            ms: s.ms,
+            why: String::new(),
+        })
+        .collect();
     let eligible = judge(trail, completed)
         && assess_verification(trail, completed, false) == VerificationLevel::Verified;
     db.with(|c| {
@@ -214,28 +255,47 @@ pub fn observe(db: &Db, request: &str, trail: &[Step], completed: bool) -> Resul
 pub fn feedback(db: &Db, id: &str, success: bool) -> Result<String> {
     db.with(|c| {
         let tx = c.transaction()?;
-        let (request, trail, eligible, reviewed): (String, String, bool, Option<bool>) = tx.query_row(
-            "SELECT request, trail, eligible, reward FROM learning_observations WHERE id = ?1", [id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+        let (request, trail, eligible, reviewed): (String, String, bool, Option<bool>) = tx
+            .query_row(
+                "SELECT request, trail, eligible, reward FROM learning_observations WHERE id = ?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
             .context("No retained learning observation with this ID")?;
         if let Some(previous) = reviewed {
-            if previous != success { bail!("This observation already has different feedback"); }
+            if previous != success {
+                bail!("This observation already has different feedback");
+            }
             return Ok("Feedback already recorded; reward was not counted twice.".into());
         }
-        if success && !eligible { bail!("Cannot learn success from an incomplete run or a trail containing tool errors"); }
+        if success && !eligible {
+            bail!("Cannot learn success from an incomplete run or a trail containing tool errors");
+        }
         let trail: Vec<Step> = serde_json::from_str(&trail)?;
         learn(&tx, &request, &trail, success)?;
-        tx.execute("UPDATE learning_observations SET reward = ?2 WHERE id = ?1", params![id, success])?;
+        tx.execute(
+            "UPDATE learning_observations SET reward = ?2 WHERE id = ?1",
+            params![id, success],
+        )?;
         tx.commit()?;
-        Ok(if success { "Confirmed approach learned." } else { "Failure feedback recorded; this approach will be ranked lower." }.into())
+        Ok(if success {
+            "Confirmed approach learned."
+        } else {
+            "Failure feedback recorded; this approach will be ranked lower."
+        }
+        .into())
     })
 }
 
 /// Handle feedback without an LLM or credentials. Background prompts never use this path.
 pub fn command(db: &Db, request: &str) -> Option<Result<String>> {
-    if let Some(result)=super::learning::command(db,request) { return Some(result); }
+    if let Some(result) = super::learning::command(db, request) {
+        return Some(result);
+    }
     let words: Vec<_> = request.split_whitespace().collect();
-    if words.first().copied() != Some("/feedback") { return None; }
+    if words.first().copied() != Some("/feedback") {
+        return None;
+    }
     Some(match words.as_slice() {
         [_, "list"] => db.with(|c| {
             let mut stmt = c.prepare("SELECT id,request,trail,eligible FROM learning_observations WHERE reward IS NULL ORDER BY ts DESC LIMIT 20")?;
@@ -270,7 +330,8 @@ pub fn retrieve(db: &Db, request: &str, limit: usize) -> Result<Vec<Learned>> {
         return Ok(vec![]);
     }
     let rows: Vec<(String, String, String, i64, i64)> = db.with(|c| {
-        let mut st = c.prepare("SELECT request, terms, chain, success, failure FROM verified_patterns")?;
+        let mut st =
+            c.prepare("SELECT request, terms, chain, success, failure FROM verified_patterns")?;
         let rows = st.query_map([], |r| {
             Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
         })?;
@@ -383,7 +444,10 @@ pub fn list(db: &Db, query: &str) -> Result<String> {
     }
 
     if lines.is_empty() {
-        return Ok("Nothing learned yet (patterns and RL policy are learned from verified tool tasks).".into());
+        return Ok(
+            "Nothing learned yet (patterns and RL policy are learned from verified tool tasks)."
+                .into(),
+        );
     }
     Ok(lines.join("\n"))
 }
@@ -453,27 +517,51 @@ pub fn assess_verification(trail: &[Step], completed: bool, tainted: bool) -> Ve
 
 pub fn classify_intent(request: &str) -> &'static str {
     let q = request.to_lowercase();
-    if ["browser", "website", "url", "page", "http", "wikipedia", "click", "tab"]
-        .iter()
-        .any(|k| q.contains(k))
+    if [
+        "browser",
+        "website",
+        "url",
+        "page",
+        "http",
+        "wikipedia",
+        "click",
+        "tab",
+    ]
+    .iter()
+    .any(|k| q.contains(k))
     {
         return "browser";
     }
-    if ["window", "app", "open ", "close ", "launch", "notepad", "calc", "desktop", "uia", "mouse", "key"]
-        .iter()
-        .any(|k| q.contains(k))
+    if [
+        "window", "app", "open ", "close ", "launch", "notepad", "calc", "desktop", "uia", "mouse",
+        "key",
+    ]
+    .iter()
+    .any(|k| q.contains(k))
     {
         return "desktop";
     }
-    if ["file", "folder", "dir", "read", "edit", "write", "search", "code", "rust", "python", "cargo"]
-        .iter()
-        .any(|k| q.contains(k))
+    if [
+        "file", "folder", "dir", "read", "edit", "write", "search", "code", "rust", "python",
+        "cargo",
+    ]
+    .iter()
+    .any(|k| q.contains(k))
     {
         return "files";
     }
-    if ["shell", "powershell", "terminal", "pty", "cmd", "process", "cpu", "memory usage"]
-        .iter()
-        .any(|k| q.contains(k))
+    if [
+        "shell",
+        "powershell",
+        "terminal",
+        "pty",
+        "cmd",
+        "process",
+        "cpu",
+        "memory usage",
+    ]
+    .iter()
+    .any(|k| q.contains(k))
     {
         return "shell";
     }
@@ -483,18 +571,27 @@ pub fn classify_intent(request: &str) -> &'static str {
     {
         return "memory";
     }
-    if ["schedule", "task", "cron", "watch", "autopilot", "background"]
-        .iter()
-        .any(|k| q.contains(k))
+    if [
+        "schedule",
+        "task",
+        "cron",
+        "watch",
+        "autopilot",
+        "background",
+    ]
+    .iter()
+    .any(|k| q.contains(k))
     {
         return "tasks";
     }
     if q.contains("mcp") {
         return "mcp";
     }
-    if ["post", "social", "bluesky", "mastodon", "discord", "telegram", "feed"]
-        .iter()
-        .any(|k| q.contains(k))
+    if [
+        "post", "social", "bluesky", "mastodon", "discord", "telegram", "feed",
+    ]
+    .iter()
+    .any(|k| q.contains(k))
     {
         return "social";
     }
@@ -512,7 +609,12 @@ pub fn rl_record_turn(
     _total_ms: u64,
 ) -> Result<VerificationLevel> {
     let verdict = assess_verification(trail, completed, tainted);
-    if trail.is_empty() || matches!(verdict, VerificationLevel::Unverified | VerificationLevel::Tainted) {
+    if trail.is_empty()
+        || matches!(
+            verdict,
+            VerificationLevel::Unverified | VerificationLevel::Tainted
+        )
+    {
         return Ok(verdict);
     }
 
@@ -616,9 +718,16 @@ fn record_pitfall(
     let chain = distill(trail);
     let existing: Option<i64> = {
         let mut st = tx.prepare("SELECT id, terms FROM rl_pitfalls WHERE chain = ?1")?;
-        let rows = st.query_map([&chain], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
+        let rows = st.query_map([&chain], |r| {
+            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+        })?;
         rows.filter_map(|r| r.ok())
-            .map(|(id, t)| (id, jaccard(&terms, &t.split(' ').map(str::to_owned).collect())))
+            .map(|(id, t)| {
+                (
+                    id,
+                    jaccard(&terms, &t.split(' ').map(str::to_owned).collect()),
+                )
+            })
             .filter(|(_, j)| *j >= SAME_TASK)
             .max_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(id, _)| id)
@@ -681,7 +790,11 @@ pub fn rl_tool_priors(db: &Db, request: &str) -> std::collections::HashMap<Strin
         let decay = 0.5f64.powf(age_days / 30.0);
         let conf = confidence(succ, fail) - 0.5;
         let combined = ((q_val * decay) * 0.7 + conf * 0.6).clamp(-0.6, 0.9);
-        let weight = if scope == intent { combined } else { combined * 0.45 };
+        let weight = if scope == intent {
+            combined
+        } else {
+            combined * 0.45
+        };
         out.entry(tool)
             .and_modify(|v: &mut f64| *v = (*v + weight).clamp(-0.6, 0.9))
             .or_insert(weight);
@@ -751,10 +864,41 @@ pub fn feedback_signal(text: &str) -> Option<bool> {
     }
     let w = super::workmethod::words(&q);
     const ASKS: &[&str] = &[
-        "has", "have", "did", "does", "do", "is", "are", "was", "were", "can", "could", "what", "why", "how", "when", "where", "which", "who",
-        "kya", "kyun", "kyu", "kaise", "kab", "kaun", "क्या", "क्यों", "कैसे", "कब", "कौन",
+        "has",
+        "have",
+        "did",
+        "does",
+        "do",
+        "is",
+        "are",
+        "was",
+        "were",
+        "can",
+        "could",
+        "what",
+        "why",
+        "how",
+        "when",
+        "where",
+        "which",
+        "who",
+        "kya",
+        "kyun",
+        "kyu",
+        "kaise",
+        "kab",
+        "kaun",
+        "क्या",
+        "क्यों",
+        "कैसे",
+        "कब",
+        "कौन",
     ];
-    if w.is_empty() || w.len() > 12 || ASKS.contains(&w[0].as_str()) || matches!(w[w.len() - 1].as_str(), "kya" | "क्या" | "na" | "ना") {
+    if w.is_empty()
+        || w.len() > 12
+        || ASKS.contains(&w[0].as_str())
+        || matches!(w[w.len() - 1].as_str(), "kya" | "क्या" | "na" | "ना")
+    {
         return None;
     }
     let padded = format!(" {} ", w.join(" "));
@@ -765,20 +909,87 @@ pub fn feedback_signal(text: &str) -> Option<bool> {
             x == word
                 && (w.len() <= 2
                     || i.checked_sub(1).is_some_and(|p| {
-                        matches!(w[p].as_str(), "it" | "that" | "that's" | "this" | "it's" | "is" | "was" | "went" | "has" | "ye" | "yeh" | "ये" | "यह" | "वो")
+                        matches!(
+                            w[p].as_str(),
+                            "it" | "that"
+                                | "that's"
+                                | "this"
+                                | "it's"
+                                | "is"
+                                | "was"
+                                | "went"
+                                | "has"
+                                | "ye"
+                                | "yeh"
+                                | "ये"
+                                | "यह"
+                                | "वो"
+                        )
                     }))
         })
     };
-    let negative = ["didn't work", "did not work", "doesn't work", "not working", "not worked", "still broken", "didn't open", "nahi hua", "nahin hua",
-        "kaam nahi kiya", "nahi chala", "नहीं हुआ", "नहीं चला", "काम नहीं किया", "सही नहीं", "sahi nahi"].iter().any(|p| says(p))
-        || ["wrong", "failed", "galat", "गलत"].iter().any(|x| about_it(x));
+    let negative = [
+        "didn't work",
+        "did not work",
+        "doesn't work",
+        "not working",
+        "not worked",
+        "still broken",
+        "didn't open",
+        "nahi hua",
+        "nahin hua",
+        "kaam nahi kiya",
+        "nahi chala",
+        "नहीं हुआ",
+        "नहीं चला",
+        "काम नहीं किया",
+        "सही नहीं",
+        "sahi nahi",
+    ]
+    .iter()
+    .any(|p| says(p))
+        || ["wrong", "failed", "galat", "गलत"]
+            .iter()
+            .any(|x| about_it(x));
     if negative {
         return Some(false);
     }
     let first = w[0].as_str();
-    let positive = ["thanks", "thank you", "great job", "good job", "it worked", "that worked", "this worked", "works now", "sahi hai", "kaam ho gaya",
-        "ho gaya kaam", "shukriya", "धन्यवाद", "शुक्रिया", "थैंक्यू", "सही है", "काम हो गया", "हो गया काम"].iter().any(|p| says(p))
-        || ["perfect", "nice", "awesome", "mast", "badiya", "badhiya", "बढ़िया", "मस्त", "worked"].iter().any(|x| first == *x || about_it(x));
+    let positive = [
+        "thanks",
+        "thank you",
+        "great job",
+        "good job",
+        "it worked",
+        "that worked",
+        "this worked",
+        "works now",
+        "sahi hai",
+        "kaam ho gaya",
+        "ho gaya kaam",
+        "shukriya",
+        "धन्यवाद",
+        "शुक्रिया",
+        "थैंक्यू",
+        "सही है",
+        "काम हो गया",
+        "हो गया काम",
+    ]
+    .iter()
+    .any(|p| says(p))
+        || [
+            "perfect",
+            "nice",
+            "awesome",
+            "mast",
+            "badiya",
+            "badhiya",
+            "बढ़िया",
+            "मस्त",
+            "worked",
+        ]
+        .iter()
+        .any(|x| first == *x || about_it(x));
     positive.then_some(true)
 }
 
@@ -815,7 +1026,11 @@ pub fn last_replied_run(db: &Db, max_age_ms: i64) -> Option<String> {
 /// Learn from the user's reaction to the answer just before it in the same
 /// conversation. Work that ran elsewhere in the meantime is never credited or blamed.
 /// Returns which run it was and how the user took it.
-pub fn rl_apply_user_signal(db: &Db, channel: &str, request: &str) -> Result<Option<(String, bool)>> {
+pub fn rl_apply_user_signal(
+    db: &Db,
+    channel: &str,
+    request: &str,
+) -> Result<Option<(String, bool)>> {
     let Some(is_positive) = feedback_signal(request) else {
         return Ok(None);
     };
@@ -851,7 +1066,10 @@ pub fn rl_apply_user_signal(db: &Db, channel: &str, request: &str) -> Result<Opt
                     upsert_rl_step(&tx, scope, &s.tool, 0.85, true, s.ms, now, 0.25)?;
                 }
             }
-            tx.execute("UPDATE learning_observations SET reward = 1 WHERE id = ?1", [&id])?;
+            tx.execute(
+                "UPDATE learning_observations SET reward = 1 WHERE id = ?1",
+                [&id],
+            )?;
             tx.commit()?;
             Ok(Some((id, true)))
         } else {
@@ -869,7 +1087,10 @@ pub fn rl_apply_user_signal(db: &Db, channel: &str, request: &str) -> Result<Opt
                 "user reported failure on follow-up",
                 now,
             );
-            tx.execute("UPDATE learning_observations SET reward = 0 WHERE id = ?1", [&id])?;
+            tx.execute(
+                "UPDATE learning_observations SET reward = 0 WHERE id = ?1",
+                [&id],
+            )?;
             tx.commit()?;
             Ok(Some((id, false)))
         }
@@ -915,7 +1136,10 @@ pub fn rl_context_hints(db: &Db, request: &str) -> String {
     }
     let mut s = String::from("## From earlier runs\n");
     if !top_tools.is_empty() {
-        s.push_str(&format!("- Tools that worked for this kind of request: {}\n", top_tools.join(", ")));
+        s.push_str(&format!(
+            "- Tools that worked for this kind of request: {}\n",
+            top_tools.join(", ")
+        ));
     }
     for (req, chain, fails) in pitfalls {
         s.push_str(&format!(
@@ -934,17 +1158,23 @@ mod tests {
     fn feedback_requires_evidence_and_is_idempotent() {
         let db = Db::in_memory().unwrap();
         let trail = vec![step("read_lines", "", true)];
-        let id = observe(&db, "inspect report file", &trail, true).unwrap().unwrap();
+        let id = observe(&db, "inspect report file", &trail, true)
+            .unwrap()
+            .unwrap();
         assert!(context_block(&db, "inspect report file").is_empty());
         feedback(&db, &id, true).unwrap();
         feedback(&db, &id, true).unwrap();
         let learned = retrieve(&db, "inspect report file", 3).unwrap();
         assert_eq!(learned[0].success, 1);
         assert!(feedback(&db, &id, false).is_err());
-        let incomplete = observe(&db, "inspect report file", &trail, false).unwrap().unwrap();
+        let incomplete = observe(&db, "inspect report file", &trail, false)
+            .unwrap()
+            .unwrap();
         assert!(feedback(&db, &incomplete, true).is_err());
         let bad = vec![step("run_shell", "", false), step("read_lines", "", true)];
-        let failed = observe(&db, "inspect report file", &bad, true).unwrap().unwrap();
+        let failed = observe(&db, "inspect report file", &bad, true)
+            .unwrap()
+            .unwrap();
         assert!(feedback(&db, &failed, true).is_err());
         feedback(&db, &failed, false).unwrap();
         // Historical self-awarded success is deliberately not trusted.
@@ -964,12 +1194,16 @@ mod tests {
 
     #[test]
     fn a_failed_step_says_why_in_short() {
-        assert_eq!(why("\n  exit code 1\n\nAccess is denied.\nat line 3"), "exit code 1 · Access is denied.");
+        assert_eq!(
+            why("\n  exit code 1\n\nAccess is denied.\nat line 3"),
+            "exit code 1 · Access is denied."
+        );
         let key = format!("sk-ant-{}", "a1B2".repeat(12));
         assert!(!why(&format!("401 for {key}")).contains(&key));
         assert!(why(&"long ".repeat(200)).chars().count() <= 201);
         // Steps written down before there was a reason are still read.
-        let old: Step = serde_json::from_str(r#"{"tool":"open","hint":"","ok":true,"ms":3}"#).unwrap();
+        let old: Step =
+            serde_json::from_str(r#"{"tool":"open","hint":"","ok":true,"ms":3}"#).unwrap();
         assert_eq!(old.why, "");
     }
 
@@ -1034,11 +1268,11 @@ mod tests {
         assert!(block.contains("try another way"), "{block}");
         let stored: String = db
             .with(|c| {
-                Ok(
-                    c.query_row("SELECT group_concat(request) FROM verified_patterns", [], |r| {
-                        r.get(0)
-                    })?,
-                )
+                Ok(c.query_row(
+                    "SELECT group_concat(request) FROM verified_patterns",
+                    [],
+                    |r| r.get(0),
+                )?)
             })
             .unwrap();
         assert!(!stored.contains("ghp_"), "secrets never stored");
@@ -1112,26 +1346,11 @@ mod tests {
             "verified execution trains positive RL prior: {priors:?}"
         );
         let bad_trail = vec![step("app_close", "MissingApp", false)];
-        let lvl_f = rl_record_turn(
-            &db,
-            "write notes to foo.txt",
-            &bad_trail,
-            false,
-            false,
-            90,
-        )
-        .unwrap();
+        let lvl_f =
+            rl_record_turn(&db, "write notes to foo.txt", &bad_trail, false, false, 90).unwrap();
         assert_eq!(lvl_f, VerificationLevel::Failed);
         // Second failure surfaces AVOID pitfall warning.
-        rl_record_turn(
-            &db,
-            "write notes to foo.txt",
-            &bad_trail,
-            false,
-            false,
-            85,
-        )
-        .unwrap();
+        rl_record_turn(&db, "write notes to foo.txt", &bad_trail, false, false, 85).unwrap();
         let hints = rl_context_hints(&db, "write notes to foo.txt");
         assert!(
             hints.contains("## From earlier runs")
@@ -1150,7 +1369,15 @@ mod tests {
             step("desktop", "act WhatsApp: key", true),
             step("browser_action", "missing", false),
         ];
-        rl_record_turn(&db, "open whatsapp and click missing", &mixed_trail, false, false, 300).unwrap();
+        rl_record_turn(
+            &db,
+            "open whatsapp and click missing",
+            &mixed_trail,
+            false,
+            false,
+            300,
+        )
+        .unwrap();
         let last_chain: String = db
             .with(|c| {
                 Ok(c.query_row(
@@ -1167,15 +1394,42 @@ mod tests {
 
         // Delayed closed-loop user signal updates Q-values & pitfalls on preceding observation.
         let obs_trail = vec![step("open", "F:\\", true)];
-        let obs_id = observe(&db, "open f drive", &obs_trail, true).unwrap().unwrap();
+        let obs_id = observe(&db, "open f drive", &obs_trail, true)
+            .unwrap()
+            .unwrap();
         note_reply(&db, "chat", Some(&obs_id));
         // Something else finishes in between; the thanks are still for the answer given.
-        let other = observe(&db, "background sweep", &[step("run_shell", "x", true)], true).unwrap().unwrap();
-        assert_eq!(rl_apply_user_signal(&db, "voice", "thanks").unwrap(), None, "another conversation");
-        assert_eq!(rl_apply_user_signal(&db, "chat", "Has the upload worked?").unwrap(), None, "a question is not praise");
-        assert_eq!(rl_apply_user_signal(&db, "chat", "thanks, that worked!").unwrap(), Some((obs_id.clone(), true)));
+        let other = observe(
+            &db,
+            "background sweep",
+            &[step("run_shell", "x", true)],
+            true,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            rl_apply_user_signal(&db, "voice", "thanks").unwrap(),
+            None,
+            "another conversation"
+        );
+        assert_eq!(
+            rl_apply_user_signal(&db, "chat", "Has the upload worked?").unwrap(),
+            None,
+            "a question is not praise"
+        );
+        assert_eq!(
+            rl_apply_user_signal(&db, "chat", "thanks, that worked!").unwrap(),
+            Some((obs_id.clone(), true))
+        );
         let reward = |id: &str| -> Option<bool> {
-            db.with(|c| Ok(c.query_row("SELECT reward FROM learning_observations WHERE id = ?1", [id], |r| r.get(0))?)).unwrap()
+            db.with(|c| {
+                Ok(c.query_row(
+                    "SELECT reward FROM learning_observations WHERE id = ?1",
+                    [id],
+                    |r| r.get(0),
+                )?)
+            })
+            .unwrap()
         };
         assert_eq!((reward(&obs_id), reward(&other)), (Some(true), None));
         let updated_q: f64 = db
@@ -1187,23 +1441,65 @@ mod tests {
                 )?)
             })
             .unwrap();
-        assert!(updated_q > 0.0, "delayed positive feedback should raise Q: {updated_q}");
+        assert!(
+            updated_q > 0.0,
+            "delayed positive feedback should raise Q: {updated_q}"
+        );
         // Re-applying on already reviewed observation is idempotent (returns None).
-        assert_eq!(rl_apply_user_signal(&db, "chat", "thanks again").unwrap(), None);
+        assert_eq!(
+            rl_apply_user_signal(&db, "chat", "thanks again").unwrap(),
+            None
+        );
         note_reply(&db, "chat", None);
-        assert_eq!(rl_apply_user_signal(&db, "chat", "that's wrong").unwrap(), None, "an answer without tools teaches nothing");
+        assert_eq!(
+            rl_apply_user_signal(&db, "chat", "that's wrong").unwrap(),
+            None,
+            "an answer without tools teaches nothing"
+        );
     }
 
     #[test]
     fn only_a_statement_about_the_result_is_feedback() {
-        for t in ["thanks", "Thanks, that worked!", "perfect", "it worked", "ye sahi hai", "काम हो गया", "धन्यवाद भाई", "nice", "thank you so much"] {
+        for t in [
+            "thanks",
+            "Thanks, that worked!",
+            "perfect",
+            "it worked",
+            "ye sahi hai",
+            "काम हो गया",
+            "धन्यवाद भाई",
+            "nice",
+            "thank you so much",
+        ] {
             assert_eq!(feedback_signal(t), Some(true), "{t}");
         }
-        for t in ["it didn't work", "that's wrong", "wrong", "ye galat hai", "नहीं हुआ", "काम नहीं किया", "it failed", "still broken", "not working"] {
+        for t in [
+            "it didn't work",
+            "that's wrong",
+            "wrong",
+            "ye galat hai",
+            "नहीं हुआ",
+            "काम नहीं किया",
+            "it failed",
+            "still broken",
+            "not working",
+        ] {
             assert_eq!(feedback_signal(t), Some(false), "{t}");
         }
-        for t in ["Has the upload worked?", "has it worked", "did that work", "काम हो गया क्या", "kaam ho gaya kya", "क्या सही है", "what went wrong",
-            "delete the failed downloads", "find a nice restaurant near me", "open the wrong answers list", "", "fix the upload"] {
+        for t in [
+            "Has the upload worked?",
+            "has it worked",
+            "did that work",
+            "काम हो गया क्या",
+            "kaam ho gaya kya",
+            "क्या सही है",
+            "what went wrong",
+            "delete the failed downloads",
+            "find a nice restaurant near me",
+            "open the wrong answers list",
+            "",
+            "fix the upload",
+        ] {
             assert_eq!(feedback_signal(t), None, "{t}");
         }
     }

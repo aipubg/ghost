@@ -1,2 +1,0 @@
-# Ghost Cognitive Memory Vault
-

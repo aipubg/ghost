@@ -2,7 +2,9 @@
 //! "tomorrow 9am", "kal subah 9 baje", "आधे घंटे बाद", "साढ़े पाँच बजे शाम", "2026-12-05 18:30".
 
 use anyhow::{bail, Result};
-use chrono::{DateTime, Datelike, Duration, Local, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Weekday};
+use chrono::{
+    DateTime, Datelike, Duration, Local, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Weekday,
+};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Part {
@@ -15,19 +17,59 @@ enum Part {
 fn weekday(w: &str) -> Option<Weekday> {
     Some(match w {
         "monday" | "mon" | "somvar" | "somwar" | "सोमवार" => Weekday::Mon,
-        "tuesday" | "tue" | "tues" | "mangalvar" | "mangalwar" | "मंगलवार" | "मंगल" => Weekday::Tue,
-        "wednesday" | "wed" | "budhvar" | "budhwar" | "बुधवार" | "बुध" => Weekday::Wed,
-        "thursday" | "thu" | "thurs" | "guruvar" | "guruwar" | "brihaspativar" | "गुरुवार" | "गुरूवार" | "बृहस्पतिवार" => Weekday::Thu,
+        "tuesday" | "tue" | "tues" | "mangalvar" | "mangalwar" | "मंगलवार" | "मंगल" => {
+            Weekday::Tue
+        }
+        "wednesday" | "wed" | "budhvar" | "budhwar" | "बुधवार" | "बुध" => {
+            Weekday::Wed
+        }
+        "thursday"
+        | "thu"
+        | "thurs"
+        | "guruvar"
+        | "guruwar"
+        | "brihaspativar"
+        | "गुरुवार"
+        | "गुरूवार"
+        | "बृहस्पतिवार" => Weekday::Thu,
         "friday" | "fri" | "shukravar" | "shukrawar" | "शुक्रवार" => Weekday::Fri,
         "saturday" | "sat" | "shanivar" | "shaniwar" | "शनिवार" => Weekday::Sat,
-        "sunday" | "sun" | "ravivar" | "raviwar" | "itvar" | "itwar" | "रविवार" | "इतवार" => Weekday::Sun,
+        "sunday" | "sun" | "ravivar" | "raviwar" | "itvar" | "itwar" | "रविवार" | "इतवार" => {
+            Weekday::Sun
+        }
         _ => return None,
     })
 }
 
 fn month(w: &str) -> Option<u32> {
-    const EN: [&str; 12] = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
-    const HI: [&str; 12] = ["जनवरी", "फरवरी", "मार्च", "अप्रैल", "मई", "जून", "जुलाई", "अगस्त", "सितंबर", "अक्टूबर", "नवंबर", "दिसंबर"];
+    const EN: [&str; 12] = [
+        "january",
+        "february",
+        "march",
+        "april",
+        "may",
+        "june",
+        "july",
+        "august",
+        "september",
+        "october",
+        "november",
+        "december",
+    ];
+    const HI: [&str; 12] = [
+        "जनवरी",
+        "फरवरी",
+        "मार्च",
+        "अप्रैल",
+        "मई",
+        "जून",
+        "जुलाई",
+        "अगस्त",
+        "सितंबर",
+        "अक्टूबर",
+        "नवंबर",
+        "दिसंबर",
+    ];
     EN.iter()
         .position(|m| *m == w || w.len() >= 3 && m.starts_with(w))
         .or_else(|| HI.iter().position(|m| *m == w))
@@ -36,7 +78,9 @@ fn month(w: &str) -> Option<u32> {
 
 fn part_of_day(w: &str) -> Option<Part> {
     Some(match w {
-        "morning" | "subah" | "subha" | "sawere" | "savere" | "सुबह" | "सवेरे" => Part::Morning,
+        "morning" | "subah" | "subha" | "sawere" | "savere" | "सुबह" | "सवेरे" => {
+            Part::Morning
+        }
         "noon" | "afternoon" | "dopahar" | "dopaher" | "दोपहर" => Part::Noon,
         "evening" | "shaam" | "sham" | "शाम" => Part::Evening,
         "night" | "tonight" | "raat" | "rat" | "रात" => Part::Night,
@@ -78,9 +122,12 @@ fn unit(w: &str) -> Option<i64> {
     Some(match w {
         "second" | "seconds" | "sec" | "secs" | "सेकंड" | "सेकेंड" => 1,
         "minute" | "minutes" | "min" | "mins" | "m" | "मिनट" | "मिनटों" => 60,
-        "hour" | "hours" | "hr" | "hrs" | "h" | "ghanta" | "ghante" | "ghanton" | "घंटा" | "घंटे" | "घंटों" | "घण्टे" => 3_600,
+        "hour" | "hours" | "hr" | "hrs" | "h" | "ghanta" | "ghante" | "ghanton" | "घंटा" | "घंटे"
+        | "घंटों" | "घण्टे" => 3_600,
         "day" | "days" | "din" | "दिन" | "दिनों" => 86_400,
-        "week" | "weeks" | "hafta" | "hafte" | "हफ्ता" | "हफ्ते" | "हफ़्ते" => 7 * 86_400,
+        "week" | "weeks" | "hafta" | "hafte" | "हफ्ता" | "हफ्ते" | "हफ़्ते" => {
+            7 * 86_400
+        }
         _ => return None,
     })
 }
@@ -102,11 +149,18 @@ fn words(s: &str) -> Vec<String> {
         .replace("a.m.", "am")
         .replace("p.m.", "pm");
     let mut out: Vec<String> = Vec::new();
-    for raw in plain.split(|c: char| c.is_whitespace() || matches!(c, ',' | '|' | '।' | '(' | ')')) {
+    for raw in plain.split(|c: char| c.is_whitespace() || matches!(c, ',' | '|' | '।' | '(' | ')'))
+    {
         let raw = raw.trim_matches(['.', ';', '!', '?', '"', '\'']);
         // "9am", "20min", "5th": the number apart from what is stuck to it.
-        let digits = raw.find(|c: char| !c.is_ascii_digit() && !matches!(c, ':' | '.' | '-' | '/')).unwrap_or(raw.len());
-        if digits > 0 && digits < raw.len() && raw[..1].chars().all(|c| c.is_ascii_digit()) && !(raw.contains('-') && raw[digits..].starts_with('t')) {
+        let digits = raw
+            .find(|c: char| !c.is_ascii_digit() && !matches!(c, ':' | '.' | '-' | '/'))
+            .unwrap_or(raw.len());
+        if digits > 0
+            && digits < raw.len()
+            && raw[..1].chars().all(|c| c.is_ascii_digit())
+            && !(raw.contains('-') && raw[digits..].starts_with('t'))
+        {
             out.push(raw[..digits].to_owned());
             out.push(raw[digits..].to_owned());
         } else if !raw.is_empty() {
@@ -129,7 +183,16 @@ pub fn parse(said: &str, now: DateTime<Local>) -> Result<DateTime<Local>> {
     if let Ok(t) = DateTime::parse_from_rfc3339(text) {
         return future(t.with_timezone(&Local), now, said);
     }
-    for f in ["%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%dT%H:%M", "%d/%m/%Y %H:%M", "%d-%m-%Y %H:%M", "%Y-%m-%d %I:%M %p", "%d/%m/%Y %I:%M %p"] {
+    for f in [
+        "%Y-%m-%d %H:%M:%S",
+        "%Y-%m-%dT%H:%M:%S",
+        "%Y-%m-%d %H:%M",
+        "%Y-%m-%dT%H:%M",
+        "%d/%m/%Y %H:%M",
+        "%d-%m-%Y %H:%M",
+        "%Y-%m-%d %I:%M %p",
+        "%d/%m/%Y %I:%M %p",
+    ] {
         if let Ok(t) = NaiveDateTime::parse_from_str(text, f) {
             return future(local(t.date(), t.time())?, now, said);
         }
@@ -155,7 +218,15 @@ pub fn parse(said: &str, now: DateTime<Local>) -> Result<DateTime<Local>> {
         let next = w.get(i + 1).map(String::as_str);
         if let (Some(n), Some(u)) = (number(x), next.and_then(unit)) {
             // "5 din": five days; "half an hour": the number before counts.
-            let mut n = n + if quarter == 30 { 0.5 } else if quarter == 15 { 0.25 } else if quarter == -15 { -0.25 } else { 0.0 };
+            let mut n = n + if quarter == 30 {
+                0.5
+            } else if quarter == 15 {
+                0.25
+            } else if quarter == -15 {
+                -0.25
+            } else {
+                0.0
+            };
             quarter = 0;
             if x == "an" || x == "a" {
                 if let Some((_, h)) = bare.pop().filter(|(at, h)| *at + 1 == i && *h == 0.5) {
@@ -168,8 +239,11 @@ pub fn parse(said: &str, now: DateTime<Local>) -> Result<DateTime<Local>> {
             continue;
         }
         if let Some(d) = weekday(x) {
-            let mut ahead = (i64::from(d.num_days_from_monday()) - i64::from(today.weekday().num_days_from_monday())).rem_euclid(7);
-            if ahead == 0 && i > 0 && matches!(w[i - 1].as_str(), "next" | "agle" | "अगले") {
+            let mut ahead = (i64::from(d.num_days_from_monday())
+                - i64::from(today.weekday().num_days_from_monday()))
+            .rem_euclid(7);
+            if ahead == 0 && i > 0 && matches!(w[i - 1].as_str(), "next" | "agle" | "अगले")
+            {
                 ahead = 7;
             }
             date = Some(today + Duration::days(ahead));
@@ -190,21 +264,38 @@ pub fn parse(said: &str, now: DateTime<Local>) -> Result<DateTime<Local>> {
                 }
                 n
             });
-            let Some(day) = day else { bail!("which day of {x}? (in {said:?})") };
+            let Some(day) = day else {
+                bail!("which day of {x}? (in {said:?})")
+            };
             let make = |y: i32| NaiveDate::from_ymd_opt(y, m, day as u32);
-            date = make(today.year()).filter(|d| *d >= today).or_else(|| make(today.year() + 1));
+            date = make(today.year())
+                .filter(|d| *d >= today)
+                .or_else(|| make(today.year() + 1));
             if date.is_none() {
                 bail!("{said:?} is not a day that exists");
             }
-        } else if let Ok(d) = NaiveDate::parse_from_str(x, "%Y-%m-%d").or_else(|_| NaiveDate::parse_from_str(x, "%d/%m/%Y")).or_else(|_| NaiveDate::parse_from_str(x, "%d-%m-%Y")) {
+        } else if let Ok(d) = NaiveDate::parse_from_str(x, "%Y-%m-%d")
+            .or_else(|_| NaiveDate::parse_from_str(x, "%d/%m/%Y"))
+            .or_else(|_| NaiveDate::parse_from_str(x, "%d-%m-%Y"))
+        {
             date = Some(d);
-        } else if let Some((h, m)) = x.split_once([':', '.']).and_then(|(h, m)| Some((h.parse::<u32>().ok()?, m.parse::<u32>().ok().filter(|_| m.len() == 2)?))) {
+        } else if let Some((h, m)) = x.split_once([':', '.']).and_then(|(h, m)| {
+            Some((
+                h.parse::<u32>().ok()?,
+                m.parse::<u32>().ok().filter(|_| m.len() == 2)?,
+            ))
+        }) {
             if h > 24 || m > 59 {
                 bail!("{x} is not a time");
             }
             clock = Some((h % 24, m));
         } else if let Some(n) = number(x).filter(|_| !matches!(x, "a" | "an")) {
-            if matches!(next, Some("baje" | "bje" | "बजे" | "o'clock" | "oclock" | "am" | "pm")) && n.fract() == 0.0 && n <= 24.0 {
+            if matches!(
+                next,
+                Some("baje" | "bje" | "बजे" | "o'clock" | "oclock" | "am" | "pm")
+            ) && n.fract() == 0.0
+                && n <= 24.0
+            {
                 clock = Some((n as u32 % 24, 0));
             } else if matches!(next, Some("baje" | "बजे")) && (n == 1.5 || n == 2.5) {
                 clock = Some((n as u32, 30));
@@ -215,7 +306,9 @@ pub fn parse(said: &str, now: DateTime<Local>) -> Result<DateTime<Local>> {
             match x {
                 "today" | "aaj" | "आज" => date = Some(today),
                 "tomorrow" | "tmrw" | "kal" | "कल" => date = Some(today + Duration::days(1)),
-                "parso" | "parson" | "परसों" | "परसो" => date = Some(today + Duration::days(2)),
+                "parso" | "parson" | "परसों" | "परसो" => {
+                    date = Some(today + Duration::days(2))
+                }
                 "after" if next == Some("tomorrow") => {
                     date = Some(today + Duration::days(2));
                     i += 1;
@@ -230,8 +323,11 @@ pub fn parse(said: &str, now: DateTime<Local>) -> Result<DateTime<Local>> {
                 "sadhe" | "saadhe" | "साढ़े" => quarter = 30,
                 "sava" | "sawa" | "सवा" => quarter = 15,
                 "paune" | "पौने" => quarter = -15,
-                "in" | "at" | "on" | "by" | "the" | "of" | "after" | "from" | "this" | "next" | "day" | "and" | "ko" | "ke" | "me" | "mein" | "par" | "pe" | "baad" | "bad" | "baje" | "bje" | "o'clock" | "oclock" | "se"
-                | "agle" | "अगले" | "इस" | "को" | "के" | "में" | "पर" | "बाद" | "बजे" | "तक" | "st" | "nd" | "rd" | "th" | "तारीख" | "tarikh" | "hi" | "ही" | "thik" | "ठीक" | "exactly" | "sharp" => {}
+                "in" | "at" | "on" | "by" | "the" | "of" | "after" | "from" | "this" | "next"
+                | "day" | "and" | "ko" | "ke" | "me" | "mein" | "par" | "pe" | "baad" | "bad"
+                | "baje" | "bje" | "o'clock" | "oclock" | "se" | "agle" | "अगले" | "इस" | "को"
+                | "के" | "में" | "पर" | "बाद" | "बजे" | "तक" | "st" | "nd" | "rd" | "th" | "तारीख"
+                | "tarikh" | "hi" | "ही" | "thik" | "ठीक" | "exactly" | "sharp" => {}
                 _ => unknown.push(x),
             }
         }
@@ -265,7 +361,10 @@ pub fn parse(said: &str, now: DateTime<Local>) -> Result<DateTime<Local>> {
         _ => (9, 0),
     });
     let minutes = i64::from(h) * 60 + i64::from(m) + quarter;
-    let (h, m) = ((minutes.rem_euclid(24 * 60) / 60) as u32, (minutes.rem_euclid(60)) as u32);
+    let (h, m) = (
+        (minutes.rem_euclid(24 * 60) / 60) as u32,
+        (minutes.rem_euclid(60)) as u32,
+    );
     let mut next_day = false;
     // 9 in the morning or in the evening?
     let sure = half.is_some() || part.is_some() || h > 12 || h == 0 || !told;
@@ -282,7 +381,9 @@ pub fn parse(said: &str, now: DateTime<Local>) -> Result<DateTime<Local>> {
         }
         _ => h,
     };
-    let at = |d: NaiveDate, hour: u32| -> Result<DateTime<Local>> { local(d, NaiveTime::from_hms_opt(hour, m, 0).unwrap_or_default()) };
+    let at = |d: NaiveDate, hour: u32| -> Result<DateTime<Local>> {
+        local(d, NaiveTime::from_hms_opt(hour, m, 0).unwrap_or_default())
+    };
     match date {
         Some(d) => {
             let d = if next_day { d + Duration::days(1) } else { d };
@@ -295,7 +396,11 @@ pub fn parse(said: &str, now: DateTime<Local>) -> Result<DateTime<Local>> {
                 return future(t, now, said);
             }
             // Nobody means 3 at night when they say "tomorrow at 3".
-            let guess = if (1..=6).contains(&hour) { hour + 12 } else { hour };
+            let guess = if (1..=6).contains(&hour) {
+                hour + 12
+            } else {
+                hour
+            };
             let t = at(d, guess)?;
             if t <= now && guess < 12 {
                 return future(at(d, guess + 12)?, now, said);
@@ -304,8 +409,19 @@ pub fn parse(said: &str, now: DateTime<Local>) -> Result<DateTime<Local>> {
         }
         None => {
             if sure {
-                let t = at(if next_day { today + Duration::days(1) } else { today }, hour)?;
-                return Ok(if t > now { t } else { at(t.date_naive() + Duration::days(1), hour)? });
+                let t = at(
+                    if next_day {
+                        today + Duration::days(1)
+                    } else {
+                        today
+                    },
+                    hour,
+                )?;
+                return Ok(if t > now {
+                    t
+                } else {
+                    at(t.date_naive() + Duration::days(1), hour)?
+                });
             }
             // The next time the clock shows that, but not at night.
             let mut options: Vec<DateTime<Local>> = Vec::new();
@@ -327,7 +443,11 @@ pub fn parse(said: &str, now: DateTime<Local>) -> Result<DateTime<Local>> {
 
 fn future(t: DateTime<Local>, now: DateTime<Local>, said: &str) -> Result<DateTime<Local>> {
     if t <= now {
-        bail!("{said:?} is {}, which is already over (it is {} now)", t.format("%a %d %b %Y %H:%M"), now.format("%a %d %b %Y %H:%M"));
+        bail!(
+            "{said:?} is {}, which is already over (it is {} now)",
+            t.format("%a %d %b %Y %H:%M"),
+            now.format("%a %d %b %Y %H:%M")
+        );
     }
     Ok(t)
 }
@@ -369,7 +489,13 @@ mod tests {
     fn times_as_people_say_them() {
         // Tuesday, 1 December 2026, half past two in the afternoon.
         let now = at(2026, 12, 1, 14, 30);
-        let is = |said: &str, y, mo, d, h, mi| assert_eq!(parse(said, now).unwrap_or_else(|e| panic!("{said}: {e}")), at(y, mo, d, h, mi), "{said}");
+        let is = |said: &str, y, mo, d, h, mi| {
+            assert_eq!(
+                parse(said, now).unwrap_or_else(|e| panic!("{said}: {e}")),
+                at(y, mo, d, h, mi),
+                "{said}"
+            )
+        };
         is("tomorrow 9am", 2026, 12, 2, 9, 0);
         is("kal subah 9 baje", 2026, 12, 2, 9, 0);
         is("कल सुबह ९ बजे", 2026, 12, 2, 9, 0);
@@ -409,11 +535,34 @@ mod tests {
         is("tomorrow evening", 2026, 12, 2, 18, 0);
         is("tonight", 2026, 12, 1, 21, 0);
         is("noon", 2026, 12, 2, 12, 0);
-        for wrong in ["", "soon", "25:00", "today 9am", "2020-01-01 10:00", "32 december 9am", "kabhi bhi", "in some time", "tomorrow in 5 minutes"] {
-            assert!(parse(wrong, now).is_err(), "{wrong:?} -> {:?}", parse(wrong, now));
+        for wrong in [
+            "",
+            "soon",
+            "25:00",
+            "today 9am",
+            "2020-01-01 10:00",
+            "32 december 9am",
+            "kabhi bhi",
+            "in some time",
+            "tomorrow in 5 minutes",
+        ] {
+            assert!(
+                parse(wrong, now).is_err(),
+                "{wrong:?} -> {:?}",
+                parse(wrong, now)
+            );
         }
-        assert_eq!(show(at(2026, 12, 2, 9, 0), now), "Wed 02 Dec 2026 09:00 (in 18 h 30 min)");
-        assert_eq!(cron("weekly", at(2026, 12, 6, 7, 5)).as_deref(), Some("5 7 * * 0"));
-        assert_eq!((cron("daily", now).as_deref(), cron("sometimes", now)), (Some("30 14 * * *"), None));
+        assert_eq!(
+            show(at(2026, 12, 2, 9, 0), now),
+            "Wed 02 Dec 2026 09:00 (in 18 h 30 min)"
+        );
+        assert_eq!(
+            cron("weekly", at(2026, 12, 6, 7, 5)).as_deref(),
+            Some("5 7 * * 0")
+        );
+        assert_eq!(
+            (cron("daily", now).as_deref(), cron("sometimes", now)),
+            (Some("30 14 * * *"), None)
+        );
     }
 }

@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [main, engineering/reliability-audit]
+  pull_request:
+    branches: [main]
+
+jobs:
+  ci:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install MinGW (MSYS2)
+        id: msys2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          location: C:\msys64
+          install: mingw-w64-x86_64-toolchain
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.0-x86_64-pc-windows-gnu
+          targets: x86_64-pc-windows-gnu
+          components: rustfmt, clippy
+
+      - name: Add MinGW to PATH
+        run: echo "C:\msys64\mingw64\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+
+      - name: cargo fmt --check
+        run: cargo fmt --check
+
+      - name: cargo clippy
+        run: cargo clippy -- -D warnings -A dead-code
+
+      - name: cargo test
+        run: cargo test
+
+      - name: Install Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install psutil
+        run: pip install psutil
+
+      - name: py_compile ghost.py
+        run: python -m py_compile ghost.py
+
+      - name: Python unit tests (stt)
+        run: python -m unittest discover -s stt -p "test_*.py"
+
+      - name: Secret scan on source
+        run: |
+          $pattern = 'AIza|sk-|ghp_|AKIA'
+          $files = Get-ChildItem -Path src -Recurse -Filter *.rs
+          $matches = Select-String -Path $files -Pattern $pattern -CaseSensitive -ErrorAction SilentlyContinue
+          if ($matches) {
+            Write-Error "Potential secrets found in source: $($matches | Format-List | Out-String)"
+            exit 1
+          }
+          "No secrets found in source code."

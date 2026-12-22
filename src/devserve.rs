@@ -38,7 +38,10 @@ static HUB: OnceLock<Hub> = OnceLock::new();
 /// Mirror a script Ghost runs in one of its windows to the browser pages of that kind.
 pub fn push(target: Target, js: &str) {
     let Some(hub) = HUB.get() else { return };
-    hub.clients.lock().unwrap().retain(|(t, tx)| *t != target || tx.send(js.to_owned()).is_ok());
+    hub.clients
+        .lock()
+        .unwrap()
+        .retain(|(t, tx)| *t != target || tx.send(js.to_owned()).is_ok());
 }
 
 /// The browser side: `window.ipc` over fetch, scripts from Ghost over SSE.
@@ -66,29 +69,47 @@ fn inject(html: &str, token: &str, which: &str, init_script: &str) -> String {
 }
 
 /// Start serving. Returns the URL of the main page (token included).
-pub fn start(port: u16, proxy: EventLoopProxy<AppEvent>, app_html: String, float_html: String, init_script: &'static str) -> Result<String> {
-    let listener = TcpListener::bind(("127.0.0.1", port)).with_context(|| format!("port {port} is busy; try --serve {}", port + 1))?;
+pub fn start(
+    port: u16,
+    proxy: EventLoopProxy<AppEvent>,
+    app_html: String,
+    float_html: String,
+    init_script: &'static str,
+) -> Result<String> {
+    let listener = TcpListener::bind(("127.0.0.1", port))
+        .with_context(|| format!("port {port} is busy; try --serve {}", port + 1))?;
     let token = uuid::Uuid::new_v4().simple().to_string();
-    HUB.set(Hub { token: token.clone(), port, clients: Mutex::new(Vec::new()) }).ok().context("dev server already started")?;
+    HUB.set(Hub {
+        token: token.clone(),
+        port,
+        clients: Mutex::new(Vec::new()),
+    })
+    .ok()
+    .context("dev server already started")?;
     let pages = std::sync::Arc::new((
         inject(&app_html, &token, "app", init_script),
         inject(&float_html, &token, "float", init_script),
     ));
-    std::thread::Builder::new().name("ghost-dev".into()).spawn(move || {
-        for conn in listener.incoming().flatten() {
-            let proxy = proxy.clone();
-            let pages = pages.clone();
-            std::thread::spawn(move || {
-                if let Err(e) = handle(conn, &proxy, &pages) {
-                    tracing::debug!("dev server: {e:#}");
-                }
-            });
-        }
-    })?;
+    std::thread::Builder::new()
+        .name("ghost-dev".into())
+        .spawn(move || {
+            for conn in listener.incoming().flatten() {
+                let proxy = proxy.clone();
+                let pages = pages.clone();
+                std::thread::spawn(move || {
+                    if let Err(e) = handle(conn, &proxy, &pages) {
+                        tracing::debug!("dev server: {e:#}");
+                    }
+                });
+            }
+        })?;
     let url = format!("http://127.0.0.1:{port}/?t={token}");
     // ghost.exe is a window app, so printed text is often lost: keep the link in a file too
     // (readable only by this Windows user, like the rest of %APPDATA%\Ghost).
-    let _ = std::fs::write(crate::config::Config::dir().join("dev-url.txt"), format!("{url}\n{}\n", url.replace("/?t=", "/float?t=")));
+    let _ = std::fs::write(
+        crate::config::Config::dir().join("dev-url.txt"),
+        format!("{url}\n{}\n", url.replace("/?t=", "/float?t=")),
+    );
     Ok(url)
 }
 
@@ -111,7 +132,9 @@ fn read_req(stream: &TcpStream) -> Result<Req> {
     let (mut host, mut origin, mut len) = (String::new(), None, 0usize);
     loop {
         let mut h = String::new();
-        if r.read_line(&mut h)? == 0 || h == "\r\n" || h == "\n" { break; }
+        if r.read_line(&mut h)? == 0 || h == "\r\n" || h == "\n" {
+            break;
+        }
         if let Some((k, v)) = h.split_once(':') {
             let v = v.trim().to_owned();
             match k.trim().to_ascii_lowercase().as_str() {
@@ -125,8 +148,26 @@ fn read_req(stream: &TcpStream) -> Result<Req> {
     let mut body = vec![0u8; len.min(8 * 1024 * 1024)];
     r.read_exact(&mut body)?;
     let (path, q) = target.split_once('?').unwrap_or((target.as_str(), ""));
-    let query = q.split('&').filter_map(|kv| kv.split_once('=')).map(|(k, v)| (k.to_owned(), urlencoding::decode(v).map(|s| s.into_owned()).unwrap_or_default())).collect();
-    Ok(Req { method, path: path.to_owned(), query, host, origin, body: String::from_utf8_lossy(&body).into_owned() })
+    let query = q
+        .split('&')
+        .filter_map(|kv| kv.split_once('='))
+        .map(|(k, v)| {
+            (
+                k.to_owned(),
+                urlencoding::decode(v)
+                    .map(|s| s.into_owned())
+                    .unwrap_or_default(),
+            )
+        })
+        .collect();
+    Ok(Req {
+        method,
+        path: path.to_owned(),
+        query,
+        host,
+        origin,
+        body: String::from_utf8_lossy(&body).into_owned(),
+    })
 }
 
 fn respond(mut s: &TcpStream, status: &str, ctype: &str, body: &[u8]) -> Result<()> {
@@ -137,27 +178,65 @@ fn respond(mut s: &TcpStream, status: &str, ctype: &str, body: &[u8]) -> Result<
 
 /// Constant-time-ish token compare.
 fn same(a: &str, b: &str) -> bool {
-    a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+    a.len() == b.len()
+        && a.bytes()
+            .zip(b.bytes())
+            .fold(0u8, |acc, (x, y)| acc | (x ^ y))
+            == 0
 }
 
-fn handle(stream: TcpStream, proxy: &EventLoopProxy<AppEvent>, pages: &(String, String)) -> Result<()> {
+fn handle(
+    stream: TcpStream,
+    proxy: &EventLoopProxy<AppEvent>,
+    pages: &(String, String),
+) -> Result<()> {
     stream.set_read_timeout(Some(Duration::from_secs(10)))?;
     let req = read_req(&stream)?;
     let hub = HUB.get().context("no hub")?;
-    let q = |k: &str| req.query.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str()).unwrap_or("");
-    let loopback = [format!("127.0.0.1:{}", hub.port), format!("localhost:{}", hub.port)];
+    let q = |k: &str| {
+        req.query
+            .iter()
+            .find(|(n, _)| n == k)
+            .map(|(_, v)| v.as_str())
+            .unwrap_or("")
+    };
+    let loopback = [
+        format!("127.0.0.1:{}", hub.port),
+        format!("localhost:{}", hub.port),
+    ];
     if !loopback.contains(&req.host) {
         return respond(&stream, "403 Forbidden", "text/plain", b"wrong host");
     }
     if !same(q("t"), &hub.token) {
-        return respond(&stream, "403 Forbidden", "text/plain; charset=utf-8", "Open the link Ghost printed when it started (it carries a key).".as_bytes());
+        return respond(
+            &stream,
+            "403 Forbidden",
+            "text/plain; charset=utf-8",
+            "Open the link Ghost printed when it started (it carries a key).".as_bytes(),
+        );
     }
-    let which = if q("w") == "float" { Target::Float } else { Target::App };
+    let which = if q("w") == "float" {
+        Target::Float
+    } else {
+        Target::App
+    };
     match (req.method.as_str(), req.path.as_str()) {
-        ("GET", "/") | ("GET", "/app") => respond(&stream, "200 OK", "text/html; charset=utf-8", pages.0.as_bytes()),
-        ("GET", "/float") => respond(&stream, "200 OK", "text/html; charset=utf-8", pages.1.as_bytes()),
+        ("GET", "/") | ("GET", "/app") => respond(
+            &stream,
+            "200 OK",
+            "text/html; charset=utf-8",
+            pages.0.as_bytes(),
+        ),
+        ("GET", "/float") => respond(
+            &stream,
+            "200 OK",
+            "text/html; charset=utf-8",
+            pages.1.as_bytes(),
+        ),
         ("POST", "/ipc") => {
-            let ok_origin = req.origin.as_deref().map_or(false, |o| loopback.iter().any(|h| o == format!("http://{h}")));
+            let ok_origin = req.origin.as_deref().map_or(false, |o| {
+                loopback.iter().any(|h| o == format!("http://{h}"))
+            });
             if !ok_origin {
                 return respond(&stream, "403 Forbidden", "text/plain", b"wrong origin");
             }
@@ -174,7 +253,11 @@ fn handle(stream: TcpStream, proxy: &EventLoopProxy<AppEvent>, pages: &(String, 
                 match rx.recv_timeout(Duration::from_secs(15)) {
                     Ok(js) => {
                         let mut msg = String::new();
-                        for l in js.split('\n') { msg.push_str("data: "); msg.push_str(l); msg.push('\n'); }
+                        for l in js.split('\n') {
+                            msg.push_str("data: ");
+                            msg.push_str(l);
+                            msg.push('\n');
+                        }
                         msg.push('\n');
                         s.write_all(msg.as_bytes())?;
                     }
@@ -194,7 +277,12 @@ mod tests {
 
     #[test]
     fn shim_goes_first_in_head() {
-        let out = inject("<!doctype html><html><head><title>x</title></head></html>", "abc", "app", "window.ghostX=1;");
+        let out = inject(
+            "<!doctype html><html><head><title>x</title></head></html>",
+            "abc",
+            "app",
+            "window.ghostX=1;",
+        );
         let i_shim = out.find("window.ipc=").unwrap();
         let i_init = out.find("window.ghostX=1;").unwrap();
         let i_title = out.find("<title>").unwrap();

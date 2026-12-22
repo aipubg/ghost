@@ -46,7 +46,10 @@ impl ScreenController {
                 return;
             }
             let cmd = serde_json::json!({ "op": "screen_share", "enabled": enabled });
-            if writeln!(stdin, "{cmd}").and_then(|_| stdin.flush()).is_err() {
+            if writeln!(stdin, "{cmd}")
+                .and_then(|_| stdin.flush())
+                .is_err()
+            {
                 return;
             }
             self.share_generation.fetch_add(1, Ordering::SeqCst) + 1
@@ -66,7 +69,10 @@ impl ScreenController {
                 let mut last_sent = std::time::Instant::now()
                     .checked_sub(std::time::Duration::from_secs(30))
                     .unwrap_or_else(std::time::Instant::now);
-                let current = || active.load(Ordering::SeqCst) && share_generation.load(Ordering::SeqCst) == generation;
+                let current = || {
+                    active.load(Ordering::SeqCst)
+                        && share_generation.load(Ordering::SeqCst) == generation
+                };
                 while current() {
                     if let Ok((w, h, rgb, view)) = crate::screen::capture_live_frame_rgb(1024) {
                         let changed = rgb != previous_frame || previous_view != Some((w, h, view));
@@ -80,9 +86,14 @@ impl ScreenController {
                             })
                             .to_string();
                             let mut guard = stdin_arc.lock().unwrap_or_else(|e| e.into_inner());
-                            if !current() { break; }
+                            if !current() {
+                                break;
+                            }
                             let Some(stdin) = guard.as_mut() else { break };
-                            if writeln!(stdin, "{line}").and_then(|_| stdin.flush()).is_err() {
+                            if writeln!(stdin, "{line}")
+                                .and_then(|_| stdin.flush())
+                                .is_err()
+                            {
                                 break;
                             }
                             // Points the model reads off this frame map back to the screen.
@@ -105,7 +116,16 @@ impl ScreenController {
         if let Err(error) = worker {
             tracing::warn!("Could not start screen capture: {error}");
             let mut guard = self.stdin.lock().unwrap_or_else(|e| e.into_inner());
-            if self.share_generation.compare_exchange(generation, generation + 1, Ordering::SeqCst, Ordering::SeqCst).is_ok() {
+            if self
+                .share_generation
+                .compare_exchange(
+                    generation,
+                    generation + 1,
+                    Ordering::SeqCst,
+                    Ordering::SeqCst,
+                )
+                .is_ok()
+            {
                 if let Some(stdin) = guard.as_mut() {
                     let _ = writeln!(stdin, "{{\"op\":\"screen_share\",\"enabled\":false}}");
                     let _ = stdin.flush();
@@ -141,17 +161,36 @@ pub fn voice_on() -> bool {
 #[cfg(windows)]
 fn end_orphaned_voices(py: &std::path::Path) {
     use windows::Win32::Foundation::{CloseHandle, HANDLE};
-    use windows::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
-    use windows::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, TerminateProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE};
+    use windows::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+        TH32CS_SNAPPROCESS,
+    };
+    use windows::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, TerminateProcess, PROCESS_NAME_WIN32,
+        PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
+    };
     let want = py.to_string_lossy().to_lowercase();
     let mut all: Vec<(u32, u32, String)> = Vec::new();
     unsafe {
-        let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return };
-        let mut e = PROCESSENTRY32W { dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
+            return;
+        };
+        let mut e = PROCESSENTRY32W {
+            dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+            ..Default::default()
+        };
         if Process32FirstW(snap, &mut e).is_ok() {
             loop {
-                let n = e.szExeFile.iter().position(|c| *c == 0).unwrap_or(e.szExeFile.len());
-                all.push((e.th32ProcessID, e.th32ParentProcessID, String::from_utf16_lossy(&e.szExeFile[..n]).to_lowercase()));
+                let n = e
+                    .szExeFile
+                    .iter()
+                    .position(|c| *c == 0)
+                    .unwrap_or(e.szExeFile.len());
+                all.push((
+                    e.th32ProcessID,
+                    e.th32ParentProcessID,
+                    String::from_utf16_lossy(&e.szExeFile[..n]).to_lowercase(),
+                ));
                 if Process32NextW(snap, &mut e).is_err() {
                     break;
                 }
@@ -163,10 +202,22 @@ fn end_orphaned_voices(py: &std::path::Path) {
             if exe != "python.exe" || alive.contains(parent) {
                 continue;
             }
-            let Ok(h): windows::core::Result<HANDLE> = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE, false, *pid) else { continue };
+            let Ok(h): windows::core::Result<HANDLE> = OpenProcess(
+                PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE,
+                false,
+                *pid,
+            ) else {
+                continue;
+            };
             let mut buf = [0u16; 1024];
             let mut len = buf.len() as u32;
-            if QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, windows::core::PWSTR(buf.as_mut_ptr()), &mut len).is_ok()
+            if QueryFullProcessImageNameW(
+                h,
+                PROCESS_NAME_WIN32,
+                windows::core::PWSTR(buf.as_mut_ptr()),
+                &mut len,
+            )
+            .is_ok()
                 && String::from_utf16_lossy(&buf[..len as usize]).to_lowercase() == want
             {
                 tracing::warn!("ending a voice left behind by an earlier Ghost (pid {pid})");
@@ -185,7 +236,11 @@ pub(crate) fn find_beside_ghost(rel: &[&str]) -> Option<PathBuf> {
     let near_exe: Vec<PathBuf> = exe
         .as_deref()
         .and_then(std::path::Path::parent)
-        .map(|d| d.ancestors().map(std::path::Path::to_path_buf).collect::<Vec<_>>())
+        .map(|d| {
+            d.ancestors()
+                .map(std::path::Path::to_path_buf)
+                .collect::<Vec<_>>()
+        })
         .unwrap_or_default();
     near_exe
         .into_iter()
@@ -222,10 +277,7 @@ fn resolve_gemini_keys_pool(dir: &std::path::Path) -> (String, String, usize) {
     let primary = ordered
         .first()
         .map(|(_, k)| k.clone())
-        .or_else(|| {
-            gw.find("gemini")
-                .and_then(|p| super::gateway::key(dir, p))
-        })
+        .or_else(|| gw.find("gemini").and_then(|p| super::gateway::key(dir, p)))
         .unwrap_or_else(|| std::env::var("GEMINI_API_KEY").unwrap_or_default());
     let pool: Vec<serde_json::Value> = ordered
         .into_iter()
@@ -301,7 +353,12 @@ pub fn build_model_roster(dir: &std::path::Path) -> String {
                     models_preview.push(m.trim().to_owned());
                 }
             }
-            format!("{} ({}, models: {})", p.id, locality, models_preview.join(", "))
+            format!(
+                "{} ({}, models: {})",
+                p.id,
+                locality,
+                models_preview.join(", ")
+            )
         })
         .collect();
     if !ready_providers.is_empty() {
@@ -343,7 +400,10 @@ impl LiveSession {
     ) -> Self
     where
         F: Fn(LiveEvent) + Send + Sync + 'static,
-        R: Fn(String, serde_json::Value)
+        R: Fn(
+                String,
+                serde_json::Value,
+            )
                 -> std::pin::Pin<Box<dyn std::future::Future<Output = (String, bool)> + Send>>
             + Send
             + Sync
@@ -356,14 +416,30 @@ impl LiveSession {
         let child_arc: Arc<Mutex<Option<Child>>> = Arc::new(Mutex::new(None));
 
         let Some(py) = resolve_python() else {
-            on_event(LiveEvent::Error("Python 3.11 not found for Pipecat voice pipeline".into()));
+            on_event(LiveEvent::Error(
+                "Python 3.11 not found for Pipecat voice pipeline".into(),
+            ));
             active.store(false, Ordering::SeqCst);
-            return Self { active, share_generation, stdin: stdin_arc, child: child_arc, #[cfg(windows)] _job: None };
+            return Self {
+                active,
+                share_generation,
+                stdin: stdin_arc,
+                child: child_arc,
+                #[cfg(windows)]
+                _job: None,
+            };
         };
         let Some(script) = resolve_pipecat_script() else {
             on_event(LiveEvent::Error("stt/pipecat_voice.py not found".into()));
             active.store(false, Ordering::SeqCst);
-            return Self { active, share_generation, stdin: stdin_arc, child: child_arc, #[cfg(windows)] _job: None };
+            return Self {
+                active,
+                share_generation,
+                stdin: stdin_arc,
+                child: child_arc,
+                #[cfg(windows)]
+                _job: None,
+            };
         };
 
         let (gemini_key, gemini_keys_json, gemini_active_slot) = resolve_gemini_keys_pool(&dir);
@@ -394,13 +470,19 @@ impl LiveSession {
         .collect();
         let all_tool_names: Vec<String> = specs.iter().map(|s| s.name.clone()).collect();
         let all_tools_csv = all_tool_names.join(",");
-        let mut live_direct: Vec<String> = LIVE_DIRECT_TOOLS.iter().map(|s| (*s).to_owned()).collect();
+        let mut live_direct: Vec<String> =
+            LIVE_DIRECT_TOOLS.iter().map(|s| (*s).to_owned()).collect();
         // The user's own services, for a quick look. Every other plugin tool is reached through
         // ghost_fast_tool: dozens of them here only make the right one harder to pick.
-        const OWN_SERVICES: &[&str] = &["gmail", "calendar", "contacts", "drive", "whatsapp", "slack", "telegram", "outlook", "notion", "todo"];
+        const OWN_SERVICES: &[&str] = &[
+            "gmail", "calendar", "contacts", "drive", "whatsapp", "slack", "telegram", "outlook",
+            "notion", "todo",
+        ];
         for s in &specs {
             if s.name.starts_with("mcp_")
-                && OWN_SERVICES.iter().any(|k| s.name.to_ascii_lowercase().contains(k))
+                && OWN_SERVICES
+                    .iter()
+                    .any(|k| s.name.to_ascii_lowercase().contains(k))
                 && !live_direct.iter().any(|x| x == &s.name)
                 && live_direct.len() < LIVE_DIRECT_TOOLS.len() + 12
             {
@@ -413,7 +495,11 @@ impl LiveSession {
         for t in &cfg.quick_tools {
             let lt = t.trim().to_ascii_lowercase();
             // A pick saved before a tool was retired (the old mouse and key tools) is skipped.
-            if lt.is_empty() || live_direct.contains(&lt) || overflow.contains(&lt) || !specs.iter().any(|s| s.name == lt) {
+            if lt.is_empty()
+                || live_direct.contains(&lt)
+                || overflow.contains(&lt)
+                || !specs.iter().any(|s| s.name == lt)
+            {
                 continue;
             }
             // GhostTab drives the browser already; a declaration per browser_* tool only crowds the list.
@@ -426,8 +512,7 @@ impl LiveSession {
                 overflow.push(lt);
             }
         }
-        let quick_tools_json =
-            serde_json::to_string(&live_direct).unwrap_or_else(|_| "[]".into());
+        let quick_tools_json = serde_json::to_string(&live_direct).unwrap_or_else(|_| "[]".into());
         let model_roster = build_model_roster(&dir);
         let skills_summary = {
             let list = super::skills::discover_all(&dir);
@@ -475,8 +560,7 @@ impl LiveSession {
                 })
             })
             .collect();
-        let tool_specs_json =
-            serde_json::to_string(&compact_specs).unwrap_or_else(|_| "[]".into());
+        let tool_specs_json = serde_json::to_string(&compact_specs).unwrap_or_else(|_| "[]".into());
         let specs_file = dir.join(".pipecat_tool_specs.json");
         let specs_file_env = if tool_specs_json.len() > 20_000 {
             let _ = std::fs::write(&specs_file, &tool_specs_json);
@@ -542,7 +626,14 @@ impl LiveSession {
             Err(e) => {
                 on_event(LiveEvent::Error(format!("Failed to start Pipecat: {e}")));
                 active.store(false, Ordering::SeqCst);
-                return Self { active, share_generation, stdin: stdin_arc, child: child_arc, #[cfg(windows)] _job: None };
+                return Self {
+                    active,
+                    share_generation,
+                    stdin: stdin_arc,
+                    child: child_arc,
+                    #[cfg(windows)]
+                    _job: None,
+                };
             }
         };
 
@@ -553,7 +644,9 @@ impl LiveSession {
         let job = {
             use std::os::windows::io::AsRawHandle;
             super::mcp::JobHandle::assign(child.as_raw_handle())
-                .map_err(|e| tracing::warn!("the live voice could not be tied to Ghost's life: {e:#}"))
+                .map_err(|e| {
+                    tracing::warn!("the live voice could not be tied to Ghost's life: {e:#}")
+                })
                 .ok()
         };
         *child_arc.lock().unwrap() = Some(child);
@@ -569,8 +662,12 @@ impl LiveSession {
                     for line in BufReader::new(err_stream).lines().map_while(Result::ok) {
                         let t = line.trim();
                         if !t.is_empty() {
-                            *last_err_writer.lock().unwrap_or_else(|e| e.into_inner()) = t.to_owned();
-                            if t.contains("ERROR") || t.contains("WARNING") || t.contains("Traceback") {
+                            *last_err_writer.lock().unwrap_or_else(|e| e.into_inner()) =
+                                t.to_owned();
+                            if t.contains("ERROR")
+                                || t.contains("WARNING")
+                                || t.contains("Traceback")
+                            {
                                 tracing::warn!("pipecat: {t}");
                             } else {
                                 tracing::info!("pipecat: {t}");
@@ -629,7 +726,8 @@ impl LiveSession {
                                 }
                                 "tool_call" => {
                                     let call_id = v["id"].as_str().unwrap_or("").to_owned();
-                                    let name = v["name"].as_str().unwrap_or("ghost_execute").to_owned();
+                                    let name =
+                                        v["name"].as_str().unwrap_or("ghost_execute").to_owned();
                                     let args = v["args"].clone();
                                     let run_tool_c = run_tool.clone();
                                     let stdin_c = stdin_rd.clone();
@@ -680,7 +778,10 @@ impl LiveSession {
                     let _ = c.wait();
                 }
                 if !saw_ready && !saw_error {
-                    let detail = last_err_line.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                    let detail = last_err_line
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .clone();
                     if !detail.is_empty() {
                         on_event(LiveEvent::Error(detail));
                     }
@@ -700,7 +801,10 @@ impl LiveSession {
     }
 
     pub fn send_text(&self, text: String) {
-        write_stdin_json(&self.stdin, &serde_json::json!({ "op": "text", "text": text }));
+        write_stdin_json(
+            &self.stdin,
+            &serde_json::json!({ "op": "text", "text": text }),
+        );
     }
 
     pub fn stdin_sender(&self) -> Arc<Mutex<Option<ChildStdin>>> {
@@ -785,7 +889,10 @@ pub fn push_current(text: &str) -> bool {
 pub fn push_late_result(text: &str) {
     let now = CURRENT.lock().unwrap_or_else(|e| e.into_inner()).clone();
     if let Some(stdin) = now {
-        write_stdin_json(&stdin, &serde_json::json!({ "op": "late_result", "text": text }));
+        write_stdin_json(
+            &stdin,
+            &serde_json::json!({ "op": "late_result", "text": text }),
+        );
     }
 }
 
@@ -841,8 +948,14 @@ for line in sys.stdin:
         let mut child = scopeguard::guard(
             Command::new(resolve_python().expect("Python for capture probe"))
                 .args(["-c", probe])
-                .stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap(),
-            |mut child| { let _ = child.kill(); let _ = child.wait(); },
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap(),
+            |mut child| {
+                let _ = child.kill();
+                let _ = child.wait();
+            },
         );
         let controller = ScreenController {
             active: Arc::new(AtomicBool::new(true)),
@@ -853,10 +966,15 @@ for line in sys.stdin:
         let (send, recv) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             for line in BufReader::new(output).lines().map_while(Result::ok) {
-                if send.send(line).is_err() { break; }
+                if send.send(line).is_err() {
+                    break;
+                }
             }
         });
-        let next = || recv.recv_timeout(std::time::Duration::from_secs(8)).unwrap();
+        let next = || {
+            recv.recv_timeout(std::time::Duration::from_secs(8))
+                .unwrap()
+        };
         controller.set_enabled(true);
         assert_eq!(next(), "on");
         assert_eq!(next(), "frame");
@@ -916,11 +1034,18 @@ for line in sys.stdin:
                 { "kind": "software", "provider": "ollama", "model": "qwen2.5-coder:14b" }
             ]
         });
-        std::fs::write(dir.join("gateway.json"), serde_json::to_string_pretty(&gw_json).unwrap()).unwrap();
+        std::fs::write(
+            dir.join("gateway.json"),
+            serde_json::to_string_pretty(&gw_json).unwrap(),
+        )
+        .unwrap();
         let roster = build_model_roster(&dir);
         assert!(roster.contains("ollama (local/offline"), "{roster}");
         assert!(roster.contains("qwen2.5-coder:14b"), "{roster}");
-        assert!(roster.contains("software->ollama:qwen2.5-coder:14b"), "{roster}");
+        assert!(
+            roster.contains("software->ollama:qwen2.5-coder:14b"),
+            "{roster}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

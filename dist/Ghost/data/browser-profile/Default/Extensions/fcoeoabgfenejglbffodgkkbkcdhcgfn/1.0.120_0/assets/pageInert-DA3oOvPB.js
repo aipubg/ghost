@@ -1,1 +1,0 @@
-var t="data-cds-sheet-inert";export{t};

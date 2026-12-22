@@ -61,7 +61,10 @@ fn changed(a: &[u8], b: &[u8], by: u8) -> usize {
     if a.len() != b.len() {
         return COLS * ROWS;
     }
-    a.iter().zip(b).filter(|(x, y)| x.abs_diff(**y) >= by).count()
+    a.iter()
+        .zip(b)
+        .filter(|(x, y)| x.abs_diff(**y) >= by)
+        .count()
 }
 
 /// Look now. With `wait_secs`, first wait until the screen changes (or the time is up).
@@ -85,7 +88,11 @@ pub fn look(region: Option<[i32; 4]>, wait_secs: u64) -> Result<Look> {
             }
         }
         sig = signature(w, h, &rgba);
-        waited = Some(if moved { "The screen changed while waiting." } else { "Nothing changed while waiting." });
+        waited = Some(if moved {
+            "The screen changed while waiting."
+        } else {
+            "Nothing changed while waiting."
+        });
     }
 
     let mut last = LAST.lock().unwrap_or_else(|p| p.into_inner());
@@ -94,7 +101,8 @@ pub fn look(region: Option<[i32; 4]>, wait_secs: u64) -> Result<Look> {
     let same = diff == Some(0) && before.is_some_and(|s| s.at.elapsed() < KEEP);
     let lines = match before {
         Some(s) if same => s.lines.clone(),
-        _ => super::ocr::read_lines(w, h, &rgba).unwrap_or_else(|e| vec![format!("(text could not be read: {e:#})")]),
+        _ => super::ocr::read_lines(w, h, &rgba)
+            .unwrap_or_else(|e| vec![format!("(text could not be read: {e:#})")]),
     };
 
     let windows = crate::window_mgmt::list_windows();
@@ -104,17 +112,32 @@ pub fn look(region: Option<[i32; 4]>, wait_secs: u64) -> Result<Look> {
     } else if let Some(d) = diff {
         out.push_str(&match d {
             0 => "Unchanged since the last look.\n".to_owned(),
-            d => format!("About {}% of it changed since the last look.\n", (d * 100).div_ceil(COLS * ROWS)),
+            d => format!(
+                "About {}% of it changed since the last look.\n",
+                (d * 100).div_ceil(COLS * ROWS)
+            ),
         });
     }
     if region.is_none() {
         out.push_str("Windows, front one first:\n");
-        for w in windows.iter().filter(|w| !w.title.trim().is_empty()).take(12) {
-            out.push_str(&format!("- {} | {}\n", w.process_name, preview(&w.title, 90)));
+        for w in windows
+            .iter()
+            .filter(|w| !w.title.trim().is_empty())
+            .take(12)
+        {
+            out.push_str(&format!(
+                "- {} | {}\n",
+                w.process_name,
+                preview(&w.title, 90)
+            ));
         }
     }
     out.push_str("Text on it, top to bottom");
-    out.push_str(&super::ocr::language().map(|l| format!(" (read as {l}; other scripts may be wrong)")).unwrap_or_default());
+    out.push_str(
+        &super::ocr::language()
+            .map(|l| format!(" (read as {l}; other scripts may be wrong)"))
+            .unwrap_or_default(),
+    );
     out.push_str(":\n");
     let mut size = 0;
     for l in &lines {
@@ -129,8 +152,18 @@ pub fn look(region: Option<[i32; 4]>, wait_secs: u64) -> Result<Look> {
     if lines.is_empty() {
         out.push_str("(none found)\n");
     }
-    *last = Some(Seen { region, sig, lines, at: Instant::now() });
-    Ok(Look { text: out, w, h, rgba })
+    *last = Some(Seen {
+        region,
+        sig,
+        lines,
+        at: Instant::now(),
+    });
+    Ok(Look {
+        text: out,
+        w,
+        h,
+        rgba,
+    })
 }
 
 #[cfg(test)]
@@ -155,8 +188,14 @@ mod tests {
                 caret[(y * w as usize + x) * 4..][..3].fill(0);
             }
         }
-        assert!(changed(&sig, &signature(w, h, &caret), CLEAR) < CLEAR_BLOCKS, "nothing happened");
-        assert!(changed(&sig, &signature(w, h, &caret), SLIGHT) > 0, "but the text is read again");
+        assert!(
+            changed(&sig, &signature(w, h, &caret), CLEAR) < CLEAR_BLOCKS,
+            "nothing happened"
+        );
+        assert!(
+            changed(&sig, &signature(w, h, &caret), SLIGHT) > 0,
+            "but the text is read again"
+        );
         // A dialog.
         let mut dialog = a.clone();
         for y in 200..340usize {
@@ -165,6 +204,10 @@ mod tests {
             }
         }
         assert!(changed(&sig, &signature(w, h, &dialog), CLEAR) >= CLEAR_BLOCKS);
-        assert_eq!(changed(&sig, &[1, 2], CLEAR), COLS * ROWS, "another size is another screen");
+        assert_eq!(
+            changed(&sig, &[1, 2], CLEAR),
+            COLS * ROWS,
+            "another size is another screen"
+        );
     }
 }

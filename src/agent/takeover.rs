@@ -87,7 +87,8 @@ pub static TEST_SERIAL: Mutex<()> = Mutex::new(());
 pub fn drives_input(tool: &str, input: &Value) -> bool {
     match tool {
         "desktop" => super::hands::drives_input(input),
-        "window_control" | "app_close" | "app_launch" | "cli_anything" | "focus_window" | "place_window" => true,
+        "window_control" | "app_close" | "app_launch" | "cli_anything" | "focus_window"
+        | "place_window" => true,
         _ => false,
     }
 }
@@ -151,7 +152,10 @@ impl Drop for FrontTurn {
 
 fn front_active() -> bool {
     FRONT_BUSY.load(std::sync::atomic::Ordering::SeqCst) > 0
-        || FRONT_LAST.lock().unwrap_or_else(|p| p.into_inner()).is_some_and(|t| t.elapsed() < FRONT_QUIET)
+        || FRONT_LAST
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .is_some_and(|t| t.elapsed() < FRONT_QUIET)
 }
 
 /// A background worker's desktop action waits while the user's conversation is acting.
@@ -171,12 +175,17 @@ pub async fn worker_waits_for_front(cancel: &tokio_util::sync::CancellationToken
 
 /// Before a desktop action: wait while the user has control; after a handback,
 /// return a fresh look instead of acting blind. `Some` means "not done; re-plan".
-pub async fn gate(ctx: &RunCtx, tool: &str, input: &Value) -> Result<Option<(String, Option<Image>)>> {
+pub async fn gate(
+    ctx: &RunCtx,
+    tool: &str,
+    input: &Value,
+) -> Result<Option<(String, Option<Image>)>> {
     if !drives_input(tool, input) {
         return Ok(None);
     }
     if held() {
-        ctx.sink.line("· You have the controls — Ghost is waiting until you hand them back");
+        ctx.sink
+            .line("· You have the controls — Ghost is waiting until you hand them back");
         wait_for_handback(ctx).await?;
     }
     let was_stale = {
@@ -202,7 +211,9 @@ pub async fn hand_to_user(ctx: &RunCtx, reason: &str) -> Result<(String, Option<
     let st = start("ghost", reason);
     ctx.sink.takeover(&st);
     ctx.sink.notify("Ghost needs you for a moment", reason);
-    ctx.sink.line(&format!("· Handed the controls to you: {reason}. Press “Give back” when you're done."));
+    ctx.sink.line(&format!(
+        "· Handed the controls to you: {reason}. Press “Give back” when you're done."
+    ));
     let waited = wait_for_handback(ctx).await;
     // Whatever happened, Ghost does not keep the user's controls locked.
     if held() {
@@ -211,7 +222,10 @@ pub async fn hand_to_user(ctx: &RunCtx, reason: &str) -> Result<(String, Option<
     waited?;
     state().lock().unwrap_or_else(|p| p.into_inner()).stale = false;
     let (text, image) = fresh_look().await;
-    Ok((format!("The user handed control back. The screen now: {text}"), image))
+    Ok((
+        format!("The user handed control back. The screen now: {text}"),
+        image,
+    ))
 }
 
 #[cfg(test)]
@@ -221,8 +235,14 @@ mod tests {
     #[test]
     fn only_input_tools_wait_and_handback_marks_stale() {
         let _one_at_a_time = TEST_SERIAL.lock().unwrap_or_else(|p| p.into_inner());
-        assert!(drives_input("desktop", &json!({"action": "act", "steps": [{"do": "click", "id": 3}]})));
-        assert!(drives_input("desktop", &json!({"action": "click_at", "x": 1, "y": 2})));
+        assert!(drives_input(
+            "desktop",
+            &json!({"action": "act", "steps": [{"do": "click", "id": 3}]})
+        ));
+        assert!(drives_input(
+            "desktop",
+            &json!({"action": "click_at", "x": 1, "y": 2})
+        ));
         assert!(!drives_input("desktop", &json!({"action": "read"})));
         assert!(!drives_input("screen_capture", &json!({})));
         assert!(!drives_input("read_file", &json!({})));

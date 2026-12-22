@@ -11,6 +11,7 @@ use serde_json::{json, Value};
 use std::time::Duration;
 
 use super::choice::Panel;
+use super::desktop_agent::{Action, PlannedStep};
 use super::provider::{Image, ToolSpec};
 use super::text::{html_to_text, preview, truncate_chars, unix_ms, validate_http_url};
 use super::{
@@ -57,8 +58,14 @@ impl ToolOutput {
 /// are not given these; nothing here asks the user anything.
 const CHANGES_THINGS: &[&str] = &[
     "desktop",
-    "learning_configure", "agent_create", "agent_update",
-    "remember", "forget", "schedule_task", "watch_url", "cancel_task",
+    "learning_configure",
+    "agent_create",
+    "agent_update",
+    "remember",
+    "forget",
+    "schedule_task",
+    "watch_url",
+    "cancel_task",
     "write_file",
     "run_shell",
     "open",
@@ -100,6 +107,8 @@ const CHANGES_THINGS: &[&str] = &[
     "agent_memory_write",
     "ghost_sky_run",
     "ghost_sky_extract",
+    "ghost_sky_resume",
+    "memory_gateway_remember",
     "ghost_flow_start",
     "ghost_flow_signal",
     "ghost_flow_terminate",
@@ -144,10 +153,28 @@ const CHANGES_THINGS: &[&str] = &[
 /// The old ways of working the screen. They are gone: `desktop` is the one way now, and a model
 /// that still calls one of these (from an old skill or memory) is told so instead of guessing.
 pub const REPLACED_BY_DESKTOP: &[&str] = &[
-    "computer", "move_mouse", "mouse_click", "mouse_drag", "mouse_wheel", "mouse_move_smooth",
-    "mouse_move_bezier", "drag_smooth", "scroll_precise", "desktop_snapshot", "desktop_find",
-    "desktop_action", "desktop_wait", "agent_desktop", "winapp_driver", "type_fast", "type_chars",
-    "send_keys", "key_down", "key_up", "hotkey_press", "press_key",
+    "computer",
+    "move_mouse",
+    "mouse_click",
+    "mouse_drag",
+    "mouse_wheel",
+    "mouse_move_smooth",
+    "mouse_move_bezier",
+    "drag_smooth",
+    "scroll_precise",
+    "desktop_snapshot",
+    "desktop_find",
+    "desktop_action",
+    "desktop_wait",
+    "agent_desktop",
+    "winapp_driver",
+    "type_fast",
+    "type_chars",
+    "send_keys",
+    "key_down",
+    "key_up",
+    "hotkey_press",
+    "press_key",
 ];
 
 /// A helper program Ghost runs for itself: no terminal window of its own.
@@ -191,28 +218,31 @@ Buttons that delete, pay, send or sign out stop until the user said yes; then re
 Only when 'read' says the app shows no controls (games, video, canvas): look with screen_capture and action='click_at' with x,y in that screenshot's pixels.";
 
 fn desktop_schema() -> Value {
-    obj(json!({
-        "action": { "type": "string", "enum": ["read", "act", "find", "windows", "click_at"] },
-        "window": { "type": "string", "description": "'front' (default), an app or title like 'notepad', or 'window:<id>' from read/windows" },
-        "steps": { "type": "array", "items": { "type": "object", "properties": {
-            "do": { "type": "string", "enum": ["click", "double_click", "right_click", "focus", "fill", "type", "key", "scroll", "drag", "wait", "toggle", "select", "expand", "collapse"] },
-            "id": { "type": "integer", "description": "The control's number from the latest read" },
-            "to_id": { "type": "integer", "description": "drag: the control to drop on" },
-            "text": { "type": "string", "description": "fill/type: the text" },
-            "keys": { "type": "string", "description": "key: a key or chord like enter, tab, ctrl+s, alt+f4, win+r" },
-            "repeat": { "type": "integer" },
-            "direction": { "type": "string", "enum": ["up", "down", "left", "right"] },
-            "amount": { "type": "integer", "description": "scroll notches (default 5)" },
-            "seconds": { "type": "number" },
-            "anywhere": { "type": "boolean", "description": "type: the keys are meant for the app itself, not a text field" },
-            "confirmed": { "type": "boolean", "description": "The user said yes to this delete/pay/send/sign-out step" }
-        }, "required": ["do"] }, "description": "act: what to do, in order" },
-        "text": { "type": "string", "description": "find: the words to look for" },
-        "x": { "type": "number", "description": "click_at: x in the last screenshot's pixels" },
-        "y": { "type": "number", "description": "click_at: y in the last screenshot's pixels" },
-        "button": { "type": "string", "enum": ["left", "right", "middle"] },
-        "double": { "type": "boolean" }
-    }), &["action"])
+    obj(
+        json!({
+            "action": { "type": "string", "enum": ["read", "act", "find", "windows", "click_at"] },
+            "window": { "type": "string", "description": "'front' (default), an app or title like 'notepad', or 'window:<id>' from read/windows" },
+            "steps": { "type": "array", "items": { "type": "object", "properties": {
+                "do": { "type": "string", "enum": ["click", "double_click", "right_click", "focus", "fill", "type", "key", "scroll", "drag", "wait", "toggle", "select", "expand", "collapse"] },
+                "id": { "type": "integer", "description": "The control's number from the latest read" },
+                "to_id": { "type": "integer", "description": "drag: the control to drop on" },
+                "text": { "type": "string", "description": "fill/type: the text" },
+                "keys": { "type": "string", "description": "key: a key or chord like enter, tab, ctrl+s, alt+f4, win+r" },
+                "repeat": { "type": "integer" },
+                "direction": { "type": "string", "enum": ["up", "down", "left", "right"] },
+                "amount": { "type": "integer", "description": "scroll notches (default 5)" },
+                "seconds": { "type": "number" },
+                "anywhere": { "type": "boolean", "description": "type: the keys are meant for the app itself, not a text field" },
+                "confirmed": { "type": "boolean", "description": "The user said yes to this delete/pay/send/sign-out step" }
+            }, "required": ["do"] }, "description": "act: what to do, in order" },
+            "text": { "type": "string", "description": "find: the words to look for" },
+            "x": { "type": "number", "description": "click_at: x in the last screenshot's pixels" },
+            "y": { "type": "number", "description": "click_at: y in the last screenshot's pixels" },
+            "button": { "type": "string", "enum": ["left", "right", "middle"] },
+            "double": { "type": "boolean" }
+        }),
+        &["action"],
+    )
 }
 
 pub fn specs(access: Access, ctx: &RunCtx) -> Vec<ToolSpec> {
@@ -289,6 +319,26 @@ click also takes x/y viewport coordinates instead of a target.",
             obj(json!({ "fact": { "type": "string" } }), &["fact"])),
         spec("forget", "Delete saved facts containing the given text.",
             obj(json!({ "text": { "type": "string" } }), &["text"])),
+        spec("memory_gateway_remember", "Save a fact with provenance, confidence, scope, and class. Richer than 'remember': tracks source, evidence, and allows scoped recall.",
+            obj(json!({
+                "text": { "type": "string", "description": "The fact to store" },
+                "source": { "type": "string", "enum": ["user_stated","assistant_inferred","observed","imported","corrected","validated"], "description": "How the fact was learned" },
+                "confidence": { "type": "number", "description": "0.0-1.0 confidence (default 0.5)" },
+                "class": { "type": "string", "enum": ["verified_completed","unverified_observation","active_task","durable_preference"], "description": "What kind of fact this is" },
+                "evidence": { "type": "string", "description": "Supporting evidence (optional)" },
+                "user_id": { "type": "string" },
+                "agent_id": { "type": "string" },
+                "session_id": { "type": "string" }
+            }), &["text", "source", "class"])),
+        spec("memory_gateway_recall", "Recall facts with confidence filtering and cross-store search. Returns provenance, confidence, and class.",
+            obj(json!({
+                "query": { "type": "string", "description": "Search query" },
+                "min_confidence": { "type": "number", "description": "Minimum confidence threshold (0.0-1.0, default 0.0)" },
+                "limit": { "type": "integer", "description": "Max results (default 10)" },
+                "user_id": { "type": "string" },
+                "agent_id": { "type": "string" },
+                "session_id": { "type": "string" }
+            }), &["query"])),
         spec("schedule_task", "Remind the user, or run a task in the background: now, at a time, or repeatedly. A reminder needs `at` and remind=true. Tell the user the date and time this answers with.",
             obj(json!({
                 "prompt": { "type": "string", "description": "What to do, written as a complete instruction; for a reminder the words to show" },
@@ -309,6 +359,8 @@ click also takes x/y viewport coordinates instead of a target.",
         spec("list_tasks", "List background tasks and page watches with their status.", obj(json!({}), &[])),
         spec("cancel_task", "Cancel a background task or watch by id (the first 8 characters are enough).",
             obj(json!({ "id": { "type": "string" } }), &["id"])),
+        spec("task_status", "Reconcile and report the status of any task, run, board card, or orchestration run across every store. Returns each store's status plus a single unified answer and an explanation of conflicting statuses, so a model can answer 'what is this task doing?' without guessing.",
+            obj(json!({ "id": { "type": "string", "description": "Task, run, board card, or orchestration run id" } }), &["id"])),
         spec("shield_scan", "Scan text for secrets and prompt injection attempts.",
             obj(json!({ "text": { "type": "string" } }), &["text"])),
         spec("learned_patterns", "List reasoning patterns learned from past tool runs.",
@@ -344,6 +396,13 @@ click also takes x/y viewport coordinates instead of a target.",
                 "limit": { "type": "integer", "description": "Max events for log action (default 20)" }
             }), &["action"])),
         spec("desktop", DESKTOP_HELP, desktop_schema()),
+        spec("desktop_agent", "Run a multi-step desktop goal through an observe/act/verify/recover loop (UIA-first, visual fallback). Each material action is re-observed to verify the resulting app state before continuing; failures stop with a precise next action. Real-desktop interaction requires a visible Windows desktop; the deterministic fake-driver path is used in tests.",
+            obj(json!({
+                "window": { "type": "string", "description": "'front', an app or title like 'notepad', or 'window:<id>'" },
+                "goal": { "type": "string", "description": "Natural-language desktop goal" },
+                "steps": { "type": "array", "description": "Planned steps: each has an action and the expected state transition" },
+                "max_steps": { "type": "integer", "description": "Maximum steps (default 10, max 100)" }
+            }), &["window", "goal", "steps"])),
         spec("system_monitor", "Real-time system resource tracking: CPU usage %, memory usage, disk, and top consuming processes via psutil.",
             obj(json!({ "limit": { "type": "integer", "description": "Max top processes to list (default 10)" } }), &[])),
         spec("ghost_ecc_summary", "Count what the ECC checkout (GHOST_ECC_ROOT, or Ghost's extensions\\ecc folder) holds: agents, commands, hooks, rules, skills, plugins and workflows.", obj(json!({}), &[])),
@@ -430,6 +489,15 @@ click also takes x/y viewport coordinates instead of a target.",
                 "goal":   { "type": "string", "description": "What to extract" },
                 "schema": { "type": "object", "description": "Target JSON schema (optional but strongly recommended)" }
             }), &["goal"])),
+        spec("ghost_sky_status", "Check the status of a browser automation task including per-step history.",
+            obj(json!({
+                "task_id": { "type": "string", "description": "The task ID returned by ghost_sky_run" }
+            }), &["task_id"])),
+        spec("ghost_sky_resume", "Resume a failed or interrupted browser automation task from where it left off.",
+            obj(json!({
+                "task_id": { "type": "string", "description": "The task ID to resume" },
+                "additional_steps": { "type": "integer", "description": "How many more steps to allow (default 10)" }
+            }), &["task_id"])),
         // ── ghost_mem DNA: LLM-driven memory extraction + entity scoping ───────────
         spec("ghost_mem_learn", "Extract and store memories from a conversation. The LLM analyses the messages and identifies memorable facts (ADD). Pass user_id/agent_id/session_id to scope memories to an entity.",
             obj(json!({
@@ -1104,14 +1172,28 @@ click also takes x/y viewport coordinates instead of a target.",
 /// Every call leaves one step in the trail, whether it ran, failed or was refused.
 pub async fn run(ctx: &RunCtx, name: &str, input: &Value) -> ToolOutput {
     let started = std::time::Instant::now();
-    let tidy = super::files::tidy_paths(name, input, super::orchestration_tools::workspace().as_deref());
+    let tidy = super::files::tidy_paths(
+        name,
+        input,
+        super::orchestration_tools::workspace().as_deref(),
+    );
     let input = tidy.as_ref().unwrap_or(input);
     let out = run_checked(ctx, name, input).await;
     let ms = started.elapsed().as_millis() as u64;
     let hint = super::patterns::hint(name, input);
     super::worklog::record(name, &hint, !out.is_error, ms, &out.text);
-    let why = if out.is_error { super::patterns::why(&out.text) } else { String::new() };
-    ctx.trail.lock().unwrap().push(super::patterns::Step { tool: name.to_owned(), hint, ok: !out.is_error, ms, why });
+    let why = if out.is_error {
+        super::patterns::why(&out.text)
+    } else {
+        String::new()
+    };
+    ctx.trail.lock().unwrap().push(super::patterns::Step {
+        tool: name.to_owned(),
+        hint,
+        ok: !out.is_error,
+        ms,
+        why,
+    });
     out
 }
 
@@ -1129,7 +1211,13 @@ async fn run_checked(ctx: &RunCtx, name: &str, input: &Value) -> ToolOutput {
     // handback the first one looks at the screen instead of acting blind.
     match super::takeover::gate(ctx, name, input).await {
         Ok(None) => {}
-        Ok(Some((text, image))) => return ToolOutput { text, image, is_error: true },
+        Ok(Some((text, image))) => {
+            return ToolOutput {
+                text,
+                image,
+                is_error: true,
+            }
+        }
         Err(e) => return ToolOutput::err(format!("{e:#}")),
     }
     // Desktop actions take turns, whoever asks (Live, chat, a background agent). The user's own
@@ -1162,7 +1250,9 @@ async fn run_checked(ctx: &RunCtx, name: &str, input: &Value) -> ToolOutput {
         }
     }
     if !input.is_object() {
-        return ToolOutput::err("Tool arguments must be a valid JSON object. Nothing was executed.");
+        return ToolOutput::err(
+            "Tool arguments must be a valid JSON object. Nothing was executed.",
+        );
     }
     let mut ownership = match super::orchestration_tools::guard(ctx, name, input).await {
         Ok(guard) => guard,
@@ -1173,7 +1263,8 @@ async fn run_checked(ctx: &RunCtx, name: &str, input: &Value) -> ToolOutput {
     // Only for what must not happen twice: looking, clicking, typing and commands are
     // repeated all the time, and answering those from a receipt would skip real work.
     let journaled = super::orchestration_tools::effectful(name)
-        && (!super::orchestration_tools::repeatable(name) || super::actions::once_only(name, input));
+        && (!super::orchestration_tools::repeatable(name)
+            || super::actions::once_only(name, input));
     let operation = if journaled {
         super::orchestration_tools::current().map(|scope| {
             let hash = super::actions::args_hash(input);
@@ -1182,19 +1273,25 @@ async fn run_checked(ctx: &RunCtx, name: &str, input: &Value) -> ToolOutput {
             let descriptor = json!({ "tool": name, "arguments_sha256": hash }).to_string();
             (scope.run_id.clone(), op, descriptor)
         })
-    } else { None };
+    } else {
+        None
+    };
     if let Some((run_id, op_id, descriptor)) = &operation {
         use super::orchestration_store::OperationDecision;
-        match super::orchestration_store::begin_operation(&ctx.shared.db, run_id, op_id, descriptor) {
+        match super::orchestration_store::begin_operation(&ctx.shared.db, run_id, op_id, descriptor)
+        {
             Ok(OperationDecision::Execute) => {}
             Ok(OperationDecision::Completed(receipt)) => {
                 ownership.complete();
                 return match serde_json::from_str::<Value>(&receipt) {
                     Ok(v) if v["text"].is_string() && v["is_error"].is_boolean() => ToolOutput {
-                        text: super::shield::label(name, v["text"].as_str().unwrap().to_owned()), image: None,
+                        text: super::shield::label(name, v["text"].as_str().unwrap().to_owned()),
+                        image: None,
                         is_error: v["is_error"].as_bool().unwrap(),
                     },
-                    _ => ToolOutput::err("Stored operation receipt is invalid; action was not repeated"),
+                    _ => ToolOutput::err(
+                        "Stored operation receipt is invalid; action was not repeated",
+                    ),
                 };
             }
             Ok(OperationDecision::Uncertain) => {
@@ -1203,7 +1300,9 @@ async fn run_checked(ctx: &RunCtx, name: &str, input: &Value) -> ToolOutput {
             }
             Err(e) => {
                 ownership.complete();
-                return ToolOutput::err(format!("Cannot persist operation intent; nothing executed: {e:#}"));
+                return ToolOutput::err(format!(
+                    "Cannot persist operation intent; nothing executed: {e:#}"
+                ));
             }
         }
     }
@@ -1211,12 +1310,26 @@ async fn run_checked(ctx: &RunCtx, name: &str, input: &Value) -> ToolOutput {
     let receipt = if super::actions::tracked(name) {
         let key = super::actions::run_key(&ctx.request);
         match super::actions::guard_repeat(ctx, name, input, &key).await {
-            Ok(Some(refusal)) => { ownership.complete(); return ToolOutput::err(refusal); }
-            Err(e) => { ownership.complete(); return ToolOutput::err(format!("{e:#}")); }
+            Ok(Some(refusal)) => {
+                ownership.complete();
+                return ToolOutput::err(refusal);
+            }
+            Err(e) => {
+                ownership.complete();
+                return ToolOutput::err(format!("{e:#}"));
+            }
             Ok(None) => {}
         }
-        super::actions::begin(&ctx.shared.db, &key, name, input, &super::actions::authority(ctx))
-    } else { None };
+        super::actions::begin(
+            &ctx.shared.db,
+            &key,
+            name,
+            input,
+            &super::actions::authority(ctx),
+        )
+    } else {
+        None
+    };
     let mut dispatch_finished = false;
     let result = tokio::select! {
         biased;
@@ -1228,12 +1341,26 @@ async fn run_checked(ctx: &RunCtx, name: &str, input: &Value) -> ToolOutput {
         Err(e) => ToolOutput::err(format!("{e:#}")),
     };
     let error_lower = out.text.to_ascii_lowercase();
-    let uncertain = !dispatch_finished || (out.is_error && [
-        "timed out", "timeout", "deadline", "stopped", "cancel", "connection reset",
-        "connection closed", "broken pipe", "unexpected eof", "error sending request",
-    ].iter().any(|needle| error_lower.contains(needle)));
+    let uncertain = !dispatch_finished
+        || (out.is_error
+            && [
+                "timed out",
+                "timeout",
+                "deadline",
+                "stopped",
+                "cancel",
+                "connection reset",
+                "connection closed",
+                "broken pipe",
+                "unexpected eof",
+                "error sending request",
+            ]
+            .iter()
+            .any(|needle| error_lower.contains(needle)));
     // It came back, so nothing of it is still running, whatever words its error uses.
-    if dispatch_finished { ownership.complete(); }
+    if dispatch_finished {
+        ownership.complete();
+    }
     if let Some(id) = &receipt {
         if super::actions::end(&ctx.shared.db, id, name, out.is_error, &out.text) == "unknown" {
             out.text = format!(
@@ -1245,7 +1372,9 @@ async fn run_checked(ctx: &RunCtx, name: &str, input: &Value) -> ToolOutput {
     if !out.is_error && !uncertain {
         if let Some((run_id, op_id, _)) = &operation {
             let cached = json!({ "text": out.text, "is_error": false }).to_string();
-            if let Err(e) = super::orchestration_store::finish_operation(&ctx.shared.db, run_id, op_id, &cached) {
+            if let Err(e) =
+                super::orchestration_store::finish_operation(&ctx.shared.db, run_id, op_id, &cached)
+            {
                 out.is_error = true;
                 out.text.push_str(&format!("\nOperation executed, but its durable receipt failed: {e:#}. Do not repeat without checking its outcome."));
             }
@@ -1253,17 +1382,31 @@ async fn run_checked(ctx: &RunCtx, name: &str, input: &Value) -> ToolOutput {
     } else if out.is_error && !uncertain {
         // It failed cleanly, so it has not happened: the same call may be tried again.
         if let Some((run_id, op_id, _)) = &operation {
-            if let Err(e) = super::orchestration_store::abandon_operation(&ctx.shared.db, run_id, op_id) {
+            if let Err(e) =
+                super::orchestration_store::abandon_operation(&ctx.shared.db, run_id, op_id)
+            {
                 tracing::debug!("failed operation kept as pending: {e:#}");
             }
         }
     }
     // Learn from every mouse/keyboard/window action — the hits and the misses.
     if super::takeover::drives_input(name, input) {
-        super::motor::record(&ctx.shared.db, name, input, &ctx.request, !out.is_error, &out.text);
+        super::motor::record(
+            &ctx.shared.db,
+            name,
+            input,
+            &ctx.request,
+            !out.is_error,
+            &out.text,
+        );
     }
     out.text = super::shield::label(name, out.text);
-    super::orchestration_tools::record_tool_outcome(name, !out.is_error, started.elapsed().as_millis() as u64, if out.is_error { &out.text } else { "" });
+    super::orchestration_tools::record_tool_outcome(
+        name,
+        !out.is_error,
+        started.elapsed().as_millis() as u64,
+        if out.is_error { &out.text } else { "" },
+    );
     out
 }
 
@@ -1281,7 +1424,9 @@ pub fn shell_open(target: &str) -> Result<()> {
 
 /// Confirm the exact proposed durable content, rather than trusting model confidence.
 async fn confirm_memory(ctx: &RunCtx, content: &str) -> Result<()> {
-    if ctx.background { bail!("Nothing was saved: long-term memory needs the user's yes, and nobody is there to give it. Do not try again; list the facts in your answer so that the user can keep them."); }
+    if ctx.background {
+        bail!("Nothing was saved: long-term memory needs the user's yes, and nobody is there to give it. Do not try again; list the facts in your answer so that the user can keep them.");
+    }
     let content = super::shield::redact(content);
     if content.chars().count() > 2000 {
         bail!("Memory proposal is too large to review. Propose fewer facts per call");
@@ -1295,7 +1440,10 @@ async fn confirm_memory(ctx: &RunCtx, content: &str) -> Result<()> {
             {"id": "skip", "label": "Do not learn this"}
         ]
     }))?;
-    match super::ask_choice(ctx, panel, "memory confirmation").await?.as_deref() {
+    match super::ask_choice(ctx, panel, "memory confirmation")
+        .await?
+        .as_deref()
+    {
         Some("save") => Ok(()),
         _ => bail!("Memory was not confirmed; nothing was learned"),
     }
@@ -1334,27 +1482,53 @@ async fn dispatch(ctx: &RunCtx, name: &str, input: &Value) -> Result<ToolOutput>
             if ctx.background && !ctx.cfg.admin_mode {
                 bail!("Background agents cannot alter registry settings");
             }
-            return Ok(ToolOutput::ok(super::learning::update_agent(db,input)?));
+            return Ok(ToolOutput::ok(super::learning::update_agent(db, input)?));
         }
-        "learning_status" => return Ok(ToolOutput::ok(serde_json::to_string_pretty(&super::learning::status(db)?)?)),
+        "learning_status" => {
+            return Ok(ToolOutput::ok(serde_json::to_string_pretty(
+                &super::learning::status(db)?,
+            )?))
+        }
         "learning_configure" => {
             if ctx.background && !ctx.cfg.admin_mode {
                 bail!("Idle/background agents cannot change learning limits");
             }
-            return Ok(ToolOutput::ok(super::learning::configure(db,input)?));
+            return Ok(ToolOutput::ok(super::learning::configure(db, input)?));
         }
         "agent_create" => {
-            let topics=input["topics"].as_array().map(|a|a.iter().filter_map(Value::as_str).map(str::to_owned).collect::<Vec<_>>()).unwrap_or_default();
-            let parent=input["parent_id"].as_str().unwrap_or(super::learning::request_agent(&ctx.request));
-            let profile=super::learning::register(db,arg(input,"agent_id")?,Some(parent),arg(input,"role")?,input["capability"].as_str().unwrap_or("general"),input["offline"].as_bool().unwrap_or(false),&topics)?;
+            let topics = input["topics"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_owned)
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default();
+            let parent = input["parent_id"]
+                .as_str()
+                .unwrap_or(super::learning::request_agent(&ctx.request));
+            let profile = super::learning::register(
+                db,
+                arg(input, "agent_id")?,
+                Some(parent),
+                arg(input, "role")?,
+                input["capability"].as_str().unwrap_or("general"),
+                input["offline"].as_bool().unwrap_or(false),
+                &topics,
+            )?;
             return Ok(ToolOutput::ok(serde_json::to_string_pretty(&profile)?));
         }
-        _=>{}
+        _ => {}
     }
     if name == "hand_to_user" {
         let reason = arg(input, "reason")?;
         let (text, image) = super::takeover::hand_to_user(ctx, reason).await?;
-        return Ok(ToolOutput { text, image, is_error: false });
+        return Ok(ToolOutput {
+            text,
+            image,
+            is_error: false,
+        });
     }
     if name == "input_control" {
         let reason = input["reason"].as_str().unwrap_or("").trim();
@@ -1363,10 +1537,19 @@ async fn dispatch(ctx: &RunCtx, name: &str, input: &Value) -> Result<ToolOutput>
                 if !ctx.cfg.lock_input {
                     "The input lock is turned off in settings; ask the user in words not to touch for a moment.".to_owned()
                 } else {
-                    let secs = super::input_lock::hold(input["seconds"].as_u64().unwrap_or(30), reason);
+                    let secs =
+                        super::input_lock::hold(input["seconds"].as_u64().unwrap_or(30), reason);
                     ctx.sink.notify(
                         "Ghost ko thodi der mouse/keyboard chahiye",
-                        &format!("{}{} second tak mat chhuna. Zaroori ho to Esc do baar dabao.", if reason.is_empty() { String::new() } else { format!("{reason}. ") }, secs),
+                        &format!(
+                            "{}{} second tak mat chhuna. Zaroori ho to Esc do baar dabao.",
+                            if reason.is_empty() {
+                                String::new()
+                            } else {
+                                format!("{reason}. ")
+                            },
+                            secs
+                        ),
                     );
                     format!("The user's mouse and keyboard are held for {secs} s and they were told why. Release it as soon as the work is done.")
                 }
@@ -1377,7 +1560,14 @@ async fn dispatch(ctx: &RunCtx, name: &str, input: &Value) -> Result<ToolOutput>
             }
             "give_to_user" => {
                 super::input_lock::release();
-                let st = super::takeover::start("user", if reason.is_empty() { "the user asked for control" } else { reason });
+                let st = super::takeover::start(
+                    "user",
+                    if reason.is_empty() {
+                        "the user asked for control"
+                    } else {
+                        reason
+                    },
+                );
                 ctx.sink.takeover(&st);
                 "The user has the mouse and keyboard now. Desktop actions wait until they give it back (they press Give back, or say so: then call input_control action='take_back').".to_owned()
             }
@@ -1399,43 +1589,50 @@ async fn dispatch(ctx: &RunCtx, name: &str, input: &Value) -> Result<ToolOutput>
             "browser_network_idle" | "browser_captcha_check" | "browser_page_info"
         )
     {
-        let browser_out = if let Some((browser, dir)) = super::orchestration_tools::scoped_browser() {
+        let browser_out = if let Some((browser, dir)) = super::orchestration_tools::scoped_browser()
+        {
             browser.run(&dir, name, input).await?
         } else {
             ctx.shared.browser.run(&ctx.shared.dir, name, input).await?
         };
-        return Ok(
-            match browser_out {
-                crate::ghosttab::Out::Text(t) => ToolOutput::ok(t),
-                crate::ghosttab::Out::Image {
-                    text,
+        return Ok(match browser_out {
+            crate::ghosttab::Out::Text(t) => ToolOutput::ok(t),
+            crate::ghosttab::Out::Image {
+                text,
+                media_type,
+                data_b64,
+            } => ToolOutput {
+                text,
+                image: Some(Image {
                     media_type,
                     data_b64,
-                } => ToolOutput {
-                    text,
-                    image: Some(Image {
-                        media_type,
-                        data_b64,
-                    }),
-                    is_error: false,
-                },
+                }),
+                is_error: false,
             },
-        );
+        });
     }
     match name {
         "see_screen" => {
             let region = input["region"].as_array().and_then(|a| {
-                let v: Vec<i32> = a.iter().filter_map(|x| x.as_i64().map(|n| n as i32)).collect();
+                let v: Vec<i32> = a
+                    .iter()
+                    .filter_map(|x| x.as_i64().map(|n| n as i32))
+                    .collect();
                 (v.len() == 4 && v[2] > 0 && v[3] > 0).then(|| [v[0], v[1], v[2], v[3]])
             });
             let wait = input["wait_for_change_secs"].as_u64().unwrap_or(0);
-            let look = tokio::task::spawn_blocking(move || super::sight::look(region, wait)).await??;
+            let look =
+                tokio::task::spawn_blocking(move || super::sight::look(region, wait)).await??;
             let image = if input["image"].as_bool().unwrap_or(false) {
                 Some(encode_for_model(look.w, look.h, &look.rgba)?.0)
             } else {
                 None
             };
-            Ok(ToolOutput { text: truncate_chars(&look.text, MAX_TOOL_TEXT), image, is_error: false })
+            Ok(ToolOutput {
+                text: truncate_chars(&look.text, MAX_TOOL_TEXT),
+                image,
+                is_error: false,
+            })
         }
         "screen_capture" => {
             let region = input["region"].as_array().and_then(|a| {
@@ -1447,8 +1644,13 @@ async fn dispatch(ctx: &RunCtx, name: &str, input: &Value) -> Result<ToolOutput>
             });
             // The whole screen, remembered as the model saw it (desktop click_at reads its pixels).
             if region.is_none() {
-                let (image, text) = tokio::task::spawn_blocking(|| super::computer::screenshot(None)).await??;
-                return Ok(ToolOutput { text, image: Some(image), is_error: false });
+                let (image, text) =
+                    tokio::task::spawn_blocking(|| super::computer::screenshot(None)).await??;
+                return Ok(ToolOutput {
+                    text,
+                    image: Some(image),
+                    is_error: false,
+                });
             }
             let (w, h, rgba) =
                 tokio::task::spawn_blocking(move || crate::screen::capture_rgba(region)).await??;
@@ -1507,13 +1709,17 @@ async fn dispatch(ctx: &RunCtx, name: &str, input: &Value) -> Result<ToolOutput>
             }
             let read = file.clone();
             // Word, PDF and pictures are not bytes to show; text may be in any of its encodings.
-            let (whole, kind) = tokio::task::spawn_blocking(move || match super::documents::read(&read)? {
-                Some(t) => Ok::<_, anyhow::Error>((t, "document")),
-                None => super::files::read_text(&read),
-            })
-            .await??;
+            let (whole, kind) =
+                tokio::task::spawn_blocking(move || match super::documents::read(&read)? {
+                    Some(t) => Ok::<_, anyhow::Error>((t, "document")),
+                    None => super::files::read_text(&read),
+                })
+                .await??;
             let ver = super::coordination::FILE_VERSIONS
-                .observe_read(std::path::Path::new(path), &super::orchestration_tools::active_owner_id())
+                .observe_read(
+                    std::path::Path::new(path),
+                    &super::orchestration_tools::active_owner_id(),
+                )
                 .ok()
                 .flatten();
             let start = input["start"].as_u64().unwrap_or(0) as usize;
@@ -1524,14 +1730,27 @@ async fn dispatch(ctx: &RunCtx, name: &str, input: &Value) -> Result<ToolOutput>
             } else if find.trim().is_empty() && start == 0 && total <= max {
                 whole
             } else {
-                let page = Page { url: String::new(), text: whole, whole: None, links: vec![], scripted: false };
-                page.show(start, max, find).trim_start_matches("URL: ").trim_start().to_owned()
+                let page = Page {
+                    url: String::new(),
+                    text: whole,
+                    whole: None,
+                    links: vec![],
+                    scripted: false,
+                };
+                page.show(start, max, find)
+                    .trim_start_matches("URL: ")
+                    .trim_start()
+                    .to_owned()
             };
             if kind.ends_with("damaged") {
                 text.push_str("\n\n(Some characters of this file could not be read exactly.)");
             }
             if let Some(v) = ver.filter(|_| kind != "document") {
-                text.push_str(&format!("\n\n[file_version={} sha256={}]", v.version, &v.sha256[..12.min(v.sha256.len())]));
+                text.push_str(&format!(
+                    "\n\n[file_version={} sha256={}]",
+                    v.version,
+                    &v.sha256[..12.min(v.sha256.len())]
+                ));
             }
             Ok(ToolOutput {
                 text,
@@ -1553,10 +1772,23 @@ async fn dispatch(ctx: &RunCtx, name: &str, input: &Value) -> Result<ToolOutput>
                 .filter_map(|e| e.ok())
                 .map(|e| {
                     let name = e.file_name().to_string_lossy().into_owned();
-                    let when = |m: &std::fs::Metadata| m.modified().unwrap_or(std::time::UNIX_EPOCH);
+                    let when =
+                        |m: &std::fs::Metadata| m.modified().unwrap_or(std::time::UNIX_EPOCH);
                     match e.metadata() {
-                        Ok(m) if m.is_dir() => (false, when(&m), format!("[dir]  {name}  {}", super::files::changed_at(&m))),
-                        Ok(m) => (true, when(&m), format!("[file] {name} ({})  {}", super::files::size_of(m.len()), super::files::changed_at(&m))),
+                        Ok(m) if m.is_dir() => (
+                            false,
+                            when(&m),
+                            format!("[dir]  {name}  {}", super::files::changed_at(&m)),
+                        ),
+                        Ok(m) => (
+                            true,
+                            when(&m),
+                            format!(
+                                "[file] {name} ({})  {}",
+                                super::files::size_of(m.len()),
+                                super::files::changed_at(&m)
+                            ),
+                        ),
                         Err(_) => (true, std::time::UNIX_EPOCH, format!("[?]    {name}")),
                     }
                 })
@@ -1585,14 +1817,25 @@ async fn dispatch(ctx: &RunCtx, name: &str, input: &Value) -> Result<ToolOutput>
             Ok(ToolOutput::ok(rows.join("\n")))
         }
         "web_search" => web_search(arg(input, "query")?).await.map(ToolOutput::ok),
-        "weather" => super::weather::report(&web_client()?, arg(input, "place")?, input["days"].as_u64().unwrap_or(2))
-            .await
-            .map(ToolOutput::ok),
+        "weather" => super::weather::report(
+            &web_client()?,
+            arg(input, "place")?,
+            input["days"].as_u64().unwrap_or(2),
+        )
+        .await
+        .map(ToolOutput::ok),
         "fetch_url" => {
-            let max = input["max_chars"].as_u64().unwrap_or(12_000).clamp(500, 18_000) as usize;
+            let max = input["max_chars"]
+                .as_u64()
+                .unwrap_or(12_000)
+                .clamp(500, 18_000) as usize;
             let start = input["start"].as_u64().unwrap_or(0) as usize;
             let page = fetch_page(arg(input, "url")?).await?;
-            Ok(ToolOutput::ok(page.show(start, max, input["find"].as_str().unwrap_or(""))))
+            Ok(ToolOutput::ok(page.show(
+                start,
+                max,
+                input["find"].as_str().unwrap_or(""),
+            )))
         }
         "recall" => {
             let hits = memory::recall(db, arg(input, "query")?, 8)?;
@@ -1623,13 +1866,56 @@ async fn dispatch(ctx: &RunCtx, name: &str, input: &Value) -> Result<ToolOutput>
                 format!("Deleted: {}", gone.join(" | "))
             }))
         }
+        "memory_gateway_remember" => {
+            use super::memory_gateway::{self as mgw, MemorySource, MemoryClass, RememberRequest};
+            let text = arg(input, "text")?.to_owned();
+            let source_str = arg(input, "source")?;
+            let class_str = arg(input, "class")?;
+            let source: MemorySource = serde_json::from_value(json!(source_str))
+                .unwrap_or(MemorySource::AssistantInferred);
+            let class: MemoryClass = serde_json::from_value(json!(class_str))
+                .unwrap_or(MemoryClass::UnverifiedObservation);
+            let confidence = input["confidence"].as_f64().unwrap_or(0.5);
+            let evidence = input["evidence"].as_str().map(str::to_owned);
+            let scope = ghost_mem::EntityScope {
+                user_id: input["user_id"].as_str().map(str::to_owned),
+                agent_id: input["agent_id"].as_str().map(str::to_owned),
+                session_id: input["session_id"].as_str().map(str::to_owned),
+            };
+            let rec = mgw::gateway_remember(db, RememberRequest {
+                text, source, confidence, scope, class, evidence,
+            })?;
+            Ok(ToolOutput::ok(serde_json::to_string(&rec).unwrap_or_else(|_| "Saved.".to_owned())))
+        }
+        "memory_gateway_recall" => {
+            use super::memory_gateway::{self as mgw, RecallRequest};
+            let query = arg(input, "query")?.to_owned();
+            let min_confidence = input["min_confidence"].as_f64();
+            let limit = input["limit"].as_u64().unwrap_or(10) as usize;
+            let scope = if input["user_id"].is_null() && input["agent_id"].is_null() && input["session_id"].is_null() {
+                None
+            } else {
+                Some(ghost_mem::EntityScope {
+                    user_id: input["user_id"].as_str().map(str::to_owned),
+                    agent_id: input["agent_id"].as_str().map(str::to_owned),
+                    session_id: input["session_id"].as_str().map(str::to_owned),
+                })
+            };
+            let results = mgw::gateway_recall(db, RecallRequest {
+                query, scope, min_confidence, limit,
+            })?;
+            Ok(ToolOutput::ok(serde_json::to_string(&results).unwrap_or_else(|_| "[]".to_owned())))
+        }
         "schedule_task" => {
             let prompt = arg(input, "prompt")?;
             let title = input["title"]
                 .as_str()
                 .map(str::to_owned)
                 .unwrap_or_else(|| preview(prompt, 60));
-            let interval = input["every_minutes"].as_i64().filter(|m| *m > 0).map(|m| m * 60);
+            let interval = input["every_minutes"]
+                .as_i64()
+                .filter(|m| *m > 0)
+                .map(|m| m * 60);
             let now = chrono::Local::now();
             let at = match input["at"].as_str().filter(|s| !s.trim().is_empty()) {
                 Some(s) => Some(super::when::parse(s, now)?),
@@ -1642,18 +1928,38 @@ async fn dispatch(ctx: &RunCtx, name: &str, input: &Value) -> Result<ToolOutput>
             let what = if remind { "Reminder" } else { "Task" };
             if let Some(repeat) = input["repeat"].as_str().filter(|r| !r.is_empty()) {
                 let first = at.unwrap_or(now);
-                let line = super::when::cron(repeat, first).with_context(|| format!("repeat cannot be {repeat:?}"))?;
-                let payload = if remind { json!({ "remind": prompt }) } else { json!({ "prompt": prompt }) };
+                let line = super::when::cron(repeat, first)
+                    .with_context(|| format!("repeat cannot be {repeat:?}"))?;
+                let payload = if remind {
+                    json!({ "remind": prompt })
+                } else {
+                    json!({ "prompt": prompt })
+                };
                 let job = ghost_claw::cron_add(db, &title, &line, &payload.to_string())?;
-                return Ok(ToolOutput::ok(format!("{what} {} \"{title}\" set: {repeat}, at {}.", job.id, first.format("%H:%M"))));
+                return Ok(ToolOutput::ok(format!(
+                    "{what} {} \"{title}\" set: {repeat}, at {}.",
+                    job.id,
+                    first.format("%H:%M")
+                )));
             }
             let kind = if remind { "reminder" } else { "agent" };
-            let t = tasks::create_at(db, kind, &title, prompt, interval, "{}", at.map(|t| t.timestamp_millis()))?;
+            let t = tasks::create_at(
+                db,
+                kind,
+                &title,
+                prompt,
+                interval,
+                "{}",
+                at.map(|t| t.timestamp_millis()),
+            )?;
             Ok(ToolOutput::ok(format!(
                 "{what} {} \"{}\" {}{}.",
                 &t.id[..8],
                 t.title,
-                at.map_or("queued to start now".to_owned(), |t| format!("set for {}", super::when::show(t, now))),
+                at.map_or("queued to start now".to_owned(), |t| format!(
+                    "set for {}",
+                    super::when::show(t, now)
+                )),
                 interval
                     .map(|s| format!(", repeating every {} minutes", s / 60))
                     .unwrap_or_default()
@@ -1677,7 +1983,9 @@ async fn dispatch(ctx: &RunCtx, name: &str, input: &Value) -> Result<ToolOutput>
                 };
             }
             // Look once now: a page that cannot be read would be watched in silence for ever.
-            let page = fetch_page(url.as_str()).await.context("nothing was scheduled, because the page cannot be read")?;
+            let page = fetch_page(url.as_str())
+                .await
+                .context("nothing was scheduled, because the page cannot be read")?;
             if page.scripted {
                 bail!("Nothing was scheduled: this page draws its content with scripts, so a watch would only see an empty frame. Find another address for the same facts (the product page itself, a feed, an API).");
             }
@@ -1692,7 +2000,11 @@ async fn dispatch(ctx: &RunCtx, name: &str, input: &Value) -> Result<ToolOutput>
             // The same text that the watch will look at (see `fetch_text`).
             let now = tasks::evaluate(&mut monitor, page.all());
             // Already true is told here and now; the watch then speaks when it becomes true again.
-            let already = if now.matched { format!(" Right now: {}", now.summary) } else { String::new() };
+            let already = if now.matched {
+                format!(" Right now: {}", now.summary)
+            } else {
+                String::new()
+            };
             let title = input["title"]
                 .as_str()
                 .map(str::to_owned)
@@ -1712,7 +2024,11 @@ async fn dispatch(ctx: &RunCtx, name: &str, input: &Value) -> Result<ToolOutput>
         }
         "list_tasks" => {
             let list = tasks::list(db, 30)?;
-            let repeating: Vec<_> = ghost_claw::cron_list(db).unwrap_or_default().into_iter().filter(|j| j.enabled).collect();
+            let repeating: Vec<_> = ghost_claw::cron_list(db)
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|j| j.enabled)
+                .collect();
             if list.is_empty() && repeating.is_empty() {
                 return Ok(ToolOutput::ok("No background tasks."));
             }
@@ -1757,6 +2073,13 @@ async fn dispatch(ctx: &RunCtx, name: &str, input: &Value) -> Result<ToolOutput>
             Some(t) => Ok(ToolOutput::ok(format!("Cancelled \"{}\".", t.title))),
             None => bail!("no task with that id"),
         },
+        "task_status" => {
+            let id = arg(input, "id")?;
+            let status = super::task_status::task_status(db, id)?;
+            Ok(ToolOutput::ok(
+                serde_json::to_string(&status).unwrap_or_else(|_| status.summary.clone()),
+            ))
+        }
         "shield_scan" => {
             let text = arg(input, "text")?;
             Ok(ToolOutput::ok(super::shield::report(text)))
@@ -1930,8 +2253,95 @@ async fn dispatch(ctx: &RunCtx, name: &str, input: &Value) -> Result<ToolOutput>
             let args = input.clone();
             // Who asks decides who goes first and who works where (hands.rs: sharing the desktop).
             let caller = super::hands::Caller::of(ctx);
-            let text = tokio::task::spawn_blocking(move || super::hands::run_as(&args, &caller)).await??;
+            let text =
+                tokio::task::spawn_blocking(move || super::hands::run_as(&args, &caller)).await??;
             Ok(ToolOutput::ok(text))
+        }
+        "desktop_agent" => {
+            let window = arg(input, "window")?.to_owned();
+            let goal = arg(input, "goal")?.to_owned();
+            let steps_val = input
+                .get("steps")
+                .and_then(|v| v.as_array())
+                .cloned()
+                .unwrap_or(vec![]);
+            let max_steps: u32 = input["max_steps"].as_u64().unwrap_or(10).min(100) as u32;
+            let mut steps = Vec::new();
+            for s in steps_val {
+                let do_action = s
+                    .get("do")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_owned();
+                let expect = s
+                    .get("expect")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_owned();
+                let action = match do_action.as_str() {
+                    "click" => Action::Click {
+                        id: s["id"].as_u64().unwrap_or(0) as usize,
+                    },
+                    "double_click" => Action::DoubleClick {
+                        id: s["id"].as_u64().unwrap_or(0) as usize,
+                    },
+                    "right_click" => Action::RightClick {
+                        id: s["id"].as_u64().unwrap_or(0) as usize,
+                    },
+                    "fill" => Action::Fill {
+                        id: s["id"].as_u64().unwrap_or(0) as usize,
+                        text: s
+                            .get("text")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_owned(),
+                    },
+                    "focus" => Action::Focus {
+                        id: s["id"].as_u64().unwrap_or(0) as usize,
+                    },
+                    "type" => Action::Type {
+                        text: s
+                            .get("text")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_owned(),
+                    },
+                    "key" => Action::Key {
+                        keys: s
+                            .get("keys")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_owned(),
+                    },
+                    "scroll" => Action::Scroll {
+                        direction: s
+                            .get("direction")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("down")
+                            .to_owned(),
+                        amount: s["amount"].as_i64().unwrap_or(5),
+                        id: s["id"].as_u64().map(|v| v as usize),
+                    },
+                    "drag" => Action::Drag {
+                        id: s["id"].as_u64().unwrap_or(0) as usize,
+                        to_id: s["to_id"].as_u64().unwrap_or(0) as usize,
+                    },
+                    "wait" => Action::Wait {
+                        seconds: s["seconds"].as_f64().unwrap_or(0.5),
+                    },
+                    other => bail!("unsupported desktop_agent action: {other}"),
+                };
+                steps.push(PlannedStep { action, expect });
+            }
+            let driver = super::desktop_agent::HandsDriver::new();
+            let g = super::desktop_agent::DesktopGoal {
+                window,
+                goal,
+                steps,
+                max_steps,
+            };
+            let out = super::desktop_agent::run_desktop_goal(&driver, g).await?;
+            Ok(ToolOutput::ok(serde_json::to_string(&out)?))
         }
         "app_launch" => {
             let path = arg(input, "path")?.to_owned();
@@ -2037,7 +2447,14 @@ async fn dispatch(ctx: &RunCtx, name: &str, input: &Value) -> Result<ToolOutput>
             let text = skills::read_file(s, arg(input, "path")?)?;
             // Reading from a skill is using it, with the limits that go with that skill.
             let first = ctx.activated_skills.lock().unwrap().insert(s.name.clone());
-            Ok(ToolOutput::ok(if first { format!("{text}\n\n(How this skill is meant to be used: activate_skill {:?}.)", s.name) } else { text }))
+            Ok(ToolOutput::ok(if first {
+                format!(
+                    "{text}\n\n(How this skill is meant to be used: activate_skill {:?}.)",
+                    s.name
+                )
+            } else {
+                text
+            }))
         }
         "write_file" => {
             let path = std::path::PathBuf::from(arg(input, "path")?);
@@ -2052,12 +2469,19 @@ async fn dispatch(ctx: &RunCtx, name: &str, input: &Value) -> Result<ToolOutput>
                 bail!("{why}");
             }
             let append = input["append"].as_bool() == Some(true);
-            let earlier = if path.is_file() { super::files::read_text(&path).ok().map(|(t, _)| t) } else { None };
+            let earlier = if path.is_file() {
+                super::files::read_text(&path).ok().map(|(t, _)| t)
+            } else {
+                None
+            };
             let document = super::documents::written_as_document(&path);
             if append && document {
                 bail!("a document cannot be added to; write the whole of it again");
             }
-            if let (Some((line, said)), Some(old)) = (super::files::left_out(content), earlier.as_deref().filter(|_| !append)) {
+            if let (Some((line, said)), Some(old)) = (
+                super::files::left_out(content),
+                earlier.as_deref().filter(|_| !append),
+            ) {
                 if old.lines().count() > content.lines().count() {
                     bail!("Nothing was written: line {line} ({said:?}) stands for text you left out, and writing this would delete it from {}. Change parts of a file with replace_text or edit_lines, or give the whole text.", path.display());
                 }
@@ -2067,7 +2491,11 @@ async fn dispatch(ctx: &RunCtx, name: &str, input: &Value) -> Result<ToolOutput>
                 super::documents::make(&path, content).await?
             } else if append {
                 let old = earlier.as_deref().unwrap_or("");
-                let gap = if old.is_empty() || old.ends_with('\n') { "" } else { "\n" };
+                let gap = if old.is_empty() || old.ends_with('\n') {
+                    ""
+                } else {
+                    "\n"
+                };
                 format!("{old}{gap}{content}").into_bytes()
             } else {
                 content.as_bytes().to_vec()
@@ -2092,14 +2520,24 @@ async fn dispatch(ctx: &RunCtx, name: &str, input: &Value) -> Result<ToolOutput>
             }
             let fv = super::coordination::FILE_VERSIONS.commit_write(&path, &owner, &bytes);
             super::files::refresh_index(&ctx.shared.db, &path);
-            let mut said = format!("Wrote {} bytes to {} (version v{})", bytes.len(), path.display(), fv.version);
+            let mut said = format!(
+                "Wrote {} bytes to {} (version v{})",
+                bytes.len(),
+                path.display(),
+                fv.version
+            );
             if document {
                 let made = path.clone();
-                let seen = tokio::task::spawn_blocking(move || super::documents::summary(&made)).await.unwrap_or_default();
+                let seen = tokio::task::spawn_blocking(move || super::documents::summary(&made))
+                    .await
+                    .unwrap_or_default();
                 said.push_str(&format!(". {seen}"));
             } else {
                 let now = String::from_utf8_lossy(&bytes);
-                if let Some(old) = earlier.as_deref().filter(|o| !append && o.len() > 400 && now.len() * 3 < o.len()) {
+                if let Some(old) = earlier
+                    .as_deref()
+                    .filter(|o| !append && o.len() > 400 && now.len() * 3 < o.len())
+                {
                     said.push_str(&format!(". Note: the file had {} lines before and has {} now; undo_file_change brings the earlier one back", old.lines().count(), now.lines().count()));
                 }
                 if let Some(wrong) = super::files::form_error(&path, &now).await {
@@ -2246,7 +2684,8 @@ async fn dispatch(ctx: &RunCtx, name: &str, input: &Value) -> Result<ToolOutput>
                             if closed {
                                 "closed".to_owned()
                             } else {
-                                "WM_CLOSE sent (window still open; may have a save prompt)".to_owned()
+                                "WM_CLOSE sent (window still open; may have a save prompt)"
+                                    .to_owned()
                             }
                         }
                         _ => unreachable!(),
@@ -2388,8 +2827,12 @@ async fn dispatch(ctx: &RunCtx, name: &str, input: &Value) -> Result<ToolOutput>
                 other => bail!("unknown input_activity action `{other}`: use `snapshot` (what the keyboard and mouse are doing now) or `log` (the latest input events, `limit` of them)"),
             }
         }
-        "system_monitor" => run_python_helper("system_monitor", input).await.map(ToolOutput::ok),
-        "process_cleanup" => run_python_helper("process_cleanup", input).await.map(ToolOutput::ok),
+        "system_monitor" => run_python_helper("system_monitor", input)
+            .await
+            .map(ToolOutput::ok),
+        "process_cleanup" => run_python_helper("process_cleanup", input)
+            .await
+            .map(ToolOutput::ok),
         "pty_terminal" => {
             let action = input["action"].as_str().unwrap_or("list");
             match action {
@@ -2397,7 +2840,7 @@ async fn dispatch(ctx: &RunCtx, name: &str, input: &Value) -> Result<ToolOutput>
                     let shell = input["shell"].as_str();
                     let cols = input["cols"].as_u64().unwrap_or(80) as u16;
                     let rows = input["rows"].as_u64().unwrap_or(24) as u16;
-                    let id = crate::pty::spawn(shell, cols, rows)?;
+                    let id = crate::pty::spawn(None, shell, cols, rows)?;
                     Ok(ToolOutput::ok(format!(
                         "PTY session spawned successfully: {id}"
                     )))
@@ -2411,7 +2854,7 @@ async fn dispatch(ctx: &RunCtx, name: &str, input: &Value) -> Result<ToolOutput>
                         .or(input["text"].as_str())
                         .context("`input` required")?;
                     if !crate::pty::list_sessions().iter().any(|s| s.id == id) {
-                        let _ = crate::pty::spawn(None, 80, 24);
+                        let _ = crate::pty::spawn(None, None, 80, 24);
                     }
                     crate::pty::write(id, data)?;
                     Ok(ToolOutput::ok(format!(
@@ -2423,7 +2866,7 @@ async fn dispatch(ctx: &RunCtx, name: &str, input: &Value) -> Result<ToolOutput>
                     let id = input["session_id"].as_str().unwrap_or("pty-1");
                     let clear = input["clear"].as_bool().unwrap_or(false);
                     if !crate::pty::list_sessions().iter().any(|s| s.id == id) {
-                        let _ = crate::pty::spawn(None, 80, 24);
+                        let _ = crate::pty::spawn(None, None, 80, 24);
                     }
                     let out = crate::pty::read(id, clear)?;
                     Ok(ToolOutput::ok(if out.is_empty() {
@@ -2563,146 +3006,23 @@ async fn dispatch(ctx: &RunCtx, name: &str, input: &Value) -> Result<ToolOutput>
                 .filter(|v| !v.is_null())
                 .cloned();
 
-            let mut task = ghost_sky::SkyTask::new(url, goal, max_steps);
-            if let Some(eg) = extraction_goal {
-                task = task.with_extraction(eg, extraction_schema);
-            }
-
-            // Navigate to start URL
-            ctx.shared
-                .browser
-                .run(
-                    &ctx.shared.dir,
-                    "browser_navigate",
-                    &json!({ "url": &task.url }),
-                )
-                .await
-                .unwrap_or_else(|_| crate::ghosttab::Out::Text(String::new()));
-
-            let mut loop_detector = ghost_sky::LoopDetector::new(3);
-            let mut action_log: Vec<String> = Vec::new();
-            task.status = ghost_sky::StepStatus::Running;
-
-            for step_i in 1..=max_steps {
-                // Snapshot the page
-                let snapshot = ctx
-                    .shared
-                    .browser
-                    .run(
-                        &ctx.shared.dir,
-                        "browser_snapshot",
-                        &json!({ "filter": "all" }),
-                    )
-                    .await
-                    .unwrap_or_else(|_| crate::ghosttab::Out::Text("(no snapshot)".to_owned()));
-                let snapshot_text = match snapshot {
-                    crate::ghosttab::Out::Text(t) => t,
-                    crate::ghosttab::Out::Image { text, .. } => text,
-                };
-
-                // Build LLM action-selection prompt
-                let system_p = ghost_sky::action_selection_system_prompt();
-                let user_p = ghost_sky::action_selection_user_msg(
-                    &task,
-                    &snapshot_text,
-                    step_i,
-                    &action_log,
-                );
-
-                let prov = ctx.shared.provider(&ctx.cfg)?;
-                let msgs = vec![super::provider::Msg::user_text(user_p)];
-                let req = super::provider::Request {
-                    messages: &msgs,
-                    system: system_p,
-                    tools: &[],
-                    max_tokens: 512,
-                    effort: super::provider::Effort::Low,
-                    agent_model: false,
-                };
-                let resp = prov.complete(&req).await?;
-                let raw = resp
-                    .blocks
-                    .iter()
-                    .filter_map(|b| {
-                        if let super::provider::Block::Text(t) = b {
-                            Some(t.as_str())
-                        } else {
-                            None
-                        }
-                    })
-                    .collect::<Vec<_>>()
-                    .join("\n");
-
-                let action = match ghost_sky::parse_action_json(&raw) {
-                    Ok(a) => a,
-                    Err(e) => {
-                        action_log.push(format!("step {step_i}: parse error: {e}"));
-                        continue;
-                    }
-                };
-
-                action_log.push(format!(
-                    "step {step_i}: {} on '{}' — {}",
-                    action.action_type.as_str(),
-                    action.element_ref,
-                    action.reasoning
-                ));
-                ctx.sink.line(&format!(
-                    "▸ ghost_sky step {step_i}/{max_steps}: {} — {}",
-                    action.action_type.as_str(),
-                    action.reasoning
-                ));
-
-                // Terminal actions
-                if action.action_type == ghost_sky::ActionType::Complete {
-                    task.status = ghost_sky::StepStatus::Completed;
-                    task.steps_taken = step_i;
-                    if !action.text.is_empty() {
-                        task.extracted_data = serde_json::from_str(&action.text)
-                            .ok()
-                            .or_else(|| Some(serde_json::Value::String(action.text.clone())));
-                    }
-                    break;
-                }
-                if action.action_type == ghost_sky::ActionType::Terminate {
-                    task.status = ghost_sky::StepStatus::Canceled;
-                    task.steps_taken = step_i;
-                    task.termination_reason = Some(action.text.clone());
-                    break;
-                }
-
-                // Loop detection
-                if let Some(err) =
-                    loop_detector.check(&action.action_type, &action.element_ref, &action.text)
-                {
-                    task.status = ghost_sky::StepStatus::Failed;
-                    task.steps_taken = step_i;
-                    task.termination_reason = Some(err.clone());
-                    break;
-                }
-
-                // Execute browser call
-                if let Some((tool, args)) = ghost_sky::action_to_browser_call(&action) {
-                    let _ = ctx.shared.browser.run(&ctx.shared.dir, tool, &args).await;
-                }
-
-                task.steps_taken = step_i;
-                if step_i == max_steps {
-                    task.status = ghost_sky::StepStatus::Failed;
-                    task.termination_reason = Some(format!(
-                        "max_steps ({max_steps}) reached without completing the goal"
-                    ));
-                }
-            }
-
-            let result = ghost_sky::TaskRunResult {
-                status: task.status.clone(),
-                steps_taken: task.steps_taken,
-                extracted_data: task.extracted_data.clone(),
-                termination_reason: task.termination_reason.clone(),
-                action_log,
-            };
-            Ok(ToolOutput::ok(result.summary()))
+            let provider = ctx.shared.provider(&ctx.cfg)?;
+            let out = ghost_sky::run_sky_task(
+                &ctx.shared.browser,
+                &ctx.shared.dir,
+                provider.as_ref(),
+                ctx.sink.as_ref(),
+                &ctx.shared.db,
+                &ctx.cancel,
+                url.to_string(),
+                goal.to_string(),
+                max_steps,
+                extraction_goal,
+                extraction_schema,
+            )
+            .await?;
+            let summary = serde_json::to_string(&out).unwrap_or_else(|_| out.summary.clone());
+            Ok(ToolOutput::ok(summary))
         }
         "ghost_sky_extract" => {
             let goal = arg(input, "goal")?;
@@ -2747,7 +3067,36 @@ async fn dispatch(ctx: &RunCtx, name: &str, input: &Value) -> Result<ToolOutput>
                 })
                 .collect::<Vec<_>>()
                 .join("\n");
-            Ok(ToolOutput::ok(raw))
+            // Validate extracted output is JSON and conforms to the requested schema.
+            let parsed: Value = serde_json::from_str(&raw)
+                .with_context(|| format!("ghost_sky_extract did not return valid JSON: {raw}"))?;
+            if let Some(schema) = schema {
+                ghost_sky::validate_extraction(&parsed, Some(schema))?;
+            }
+            Ok(ToolOutput::ok(parsed.to_string()))
+        }
+        "ghost_sky_status" => {
+            let task_id = arg(input, "task_id")?;
+            let result = ghost_sky::sky_task_status(&ctx.shared.db, task_id)?;
+            Ok(ToolOutput::ok(serde_json::to_string(&result).unwrap_or_default()))
+        }
+        "ghost_sky_resume" => {
+            let task_id = arg(input, "task_id")?;
+            let additional_steps = input["additional_steps"].as_u64().unwrap_or(10) as u32;
+            let prov = ctx.shared.provider(&ctx.cfg)?;
+            let out = ghost_sky::sky_task_resume(
+                &ctx.shared.browser,
+                &ctx.shared.dir,
+                prov.as_ref(),
+                ctx.sink.as_ref(),
+                &ctx.shared.db,
+                &ctx.cancel,
+                task_id,
+                additional_steps,
+            )
+            .await?;
+            let summary = serde_json::to_string(&out).unwrap_or_else(|_| out.summary.clone());
+            Ok(ToolOutput::ok(summary))
         }
         // ── ghost_mem DNA: LLM-driven memory extraction + entity scoping ──────────
         "ghost_mem_learn" => {
@@ -3353,13 +3702,11 @@ async fn dispatch(ctx: &RunCtx, name: &str, input: &Value) -> Result<ToolOutput>
                 }
                 cost_mgr.check_balance()?;
                 if user_msg.is_empty() {
-                    user_msg = format!(
-                        "## Previous step output\n{}",
-                        preview(&prev_output, 8000)
-                    );
+                    user_msg = format!("## Previous step output\n{}", preview(&prev_output, 8000));
                 }
                 let role_id = memory::normalize_agent_id(role_name);
-                let mem_ctx = memory::agent_context_block(db, &role_id, &requirement, ctx.background);
+                let mem_ctx =
+                    memory::agent_context_block(db, &role_id, &requirement, ctx.background);
                 if !mem_ctx.is_empty() {
                     user_msg = format!("{mem_ctx}\n{user_msg}");
                 }
@@ -3375,7 +3722,8 @@ async fn dispatch(ctx: &RunCtx, name: &str, input: &Value) -> Result<ToolOutput>
                         .provider_for_capability(&ctx.cfg, cap, false)
                         .unwrap_or_else(|_| (ctx.provider.clone(), ctx.provider.name().to_owned()))
                 };
-                ctx.sink.line(&format!("▸ team_run: {role_name} ({model_label})"));
+                ctx.sink
+                    .line(&format!("▸ team_run: {role_name} ({model_label})"));
                 let started = std::time::Instant::now();
                 let msgs = vec![super::provider::Msg::user_text(user_msg.clone())];
                 let req = super::provider::Request {
@@ -3437,15 +3785,21 @@ async fn dispatch(ctx: &RunCtx, name: &str, input: &Value) -> Result<ToolOutput>
             )))
         }
         "spawn_agents" => super::orchestration::spawn_legacy(ctx, input).await,
-        "orchestration_status" => Ok(ToolOutput::ok(super::orchestration::status(ctx, input["run_id"].as_str())?)),
+        "orchestration_status" => Ok(ToolOutput::ok(super::orchestration::status(
+            ctx,
+            input["run_id"].as_str(),
+        )?)),
         "orchestration_resume" => {
             let outcome = super::orchestration::resume(ctx, arg(input, "run_id")?).await?;
-            if outcome.reached_end { Ok(ToolOutput::ok(outcome.answer)) }
-            else { Ok(ToolOutput::err(outcome.answer)) }
+            if outcome.reached_end {
+                Ok(ToolOutput::ok(outcome.answer))
+            } else {
+                Ok(ToolOutput::err(outcome.answer))
+            }
         }
         "agent_memory_write" => {
             let fact = arg(input, "fact")?;
-            confirm_memory(ctx,fact).await?;
+            confirm_memory(ctx, fact).await?;
             let title = input["title"].as_str().unwrap_or("");
             let scope = input["scope"].as_str().unwrap_or("shared");
             let is_shared = scope.eq_ignore_ascii_case("shared");
@@ -3492,14 +3846,21 @@ async fn dispatch(ctx: &RunCtx, name: &str, input: &Value) -> Result<ToolOutput>
         "ghost_claw_model_catalog" => {
             let cat = ghost_claw::ModelCatalog;
             let wants = |key: &str| input[key].as_bool().unwrap_or(false);
-            let entries = cat.list(input["provider"].as_str(), wants("reasoning"), wants("vision"));
+            let entries = cat.list(
+                input["provider"].as_str(),
+                wants("reasoning"),
+                wants("vision"),
+            );
             if entries.is_empty() {
                 Ok(ToolOutput::ok(format!(
                     "No model in this price list fits. It covers {}. The models Ghost can use are the ones on the Model gateway page.",
                     cat.providers().join(", ")
                 )))
             } else {
-                let lines: Vec<String> = entries.into_iter().map(ghost_claw::format_model_entry).collect();
+                let lines: Vec<String> = entries
+                    .into_iter()
+                    .map(ghost_claw::format_model_entry)
+                    .collect();
                 Ok(ToolOutput::ok(lines.join("\n")))
             }
         }
@@ -4374,7 +4735,9 @@ async fn dispatch(ctx: &RunCtx, name: &str, input: &Value) -> Result<ToolOutput>
 
         // Built-in names never reach here, so a user tool can't shadow one.
         "mcp_resources" => match super::mcp::running() {
-            Some(m) => Ok(ToolOutput::ok(m.list_resources(input["server"].as_str()).await?)),
+            Some(m) => Ok(ToolOutput::ok(
+                m.list_resources(input["server"].as_str()).await?,
+            )),
             None => bail!("MCP manager is not running"),
         },
         "mcp_read_resource" => match super::mcp::running() {
@@ -4400,7 +4763,14 @@ async fn dispatch(ctx: &RunCtx, name: &str, input: &Value) -> Result<ToolOutput>
                                 )));
                             }
                             // Approval is recorded, expires, and holds only for these exact arguments.
-                            approved_write = super::actions::approve_exact(ctx, other, input, &why, &format!(" on {srv} ({tool_name})")).await?;
+                            approved_write = super::actions::approve_exact(
+                                ctx,
+                                other,
+                                input,
+                                &why,
+                                &format!(" on {srv} ({tool_name})"),
+                            )
+                            .await?;
                             if !approved_write {
                                 return Ok(ToolOutput::err(format!(
                                     "User declined write call `{tool_name}` on sandboxed MCP server `{srv}`."
@@ -4520,8 +4890,16 @@ fn web_client() -> Result<reqwest::Client> {
     use reqwest::header::{HeaderMap, HeaderValue, ACCEPT, ACCEPT_LANGUAGE};
     // Sites answer a request that does not say what it can read with less, or not at all.
     let headers = HeaderMap::from_iter([
-        (ACCEPT, HeaderValue::from_static("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")),
-        (ACCEPT_LANGUAGE, HeaderValue::from_static("en-IN,en;q=0.9,hi;q=0.8")),
+        (
+            ACCEPT,
+            HeaderValue::from_static(
+                "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            ),
+        ),
+        (
+            ACCEPT_LANGUAGE,
+            HeaderValue::from_static("en-IN,en;q=0.9,hi;q=0.8"),
+        ),
     ]);
     let client = reqwest::Client::builder()
         .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) Ghost/0.1")
@@ -4554,7 +4932,9 @@ async fn body_of(mut resp: reqwest::Response, limit: usize) -> Result<Vec<u8>> {
     if body.starts_with(&[0x1f, 0x8b]) {
         let mut plain = Vec::new();
         // One that was cut off still gives what came of it.
-        let _ = flate2::read::MultiGzDecoder::new(&body[..]).take(limit as u64 + 1).read_to_end(&mut plain);
+        let _ = flate2::read::MultiGzDecoder::new(&body[..])
+            .take(limit as u64 + 1)
+            .read_to_end(&mut plain);
         if !plain.is_empty() {
             return Ok(plain);
         }
@@ -4590,7 +4970,10 @@ impl Page {
             .collect::<Vec<_>>()
             .join(" ")
             .to_lowercase();
-        let words: Vec<&str> = phrase.split(' ').filter(|w| w.chars().count() > 1).collect();
+        let words: Vec<&str> = phrase
+            .split(' ')
+            .filter(|w| w.chars().count() > 1)
+            .collect();
         let total = self.text.chars().count();
         if !words.is_empty() {
             // The words as written first, then the lines with all of them, then those with the
@@ -4613,11 +4996,17 @@ impl Page {
             } else {
                 hits.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
             }
-            let listed: Vec<String> = hits.iter().map(|(_, n, line)| format!("{n}: {line}")).collect();
+            let listed: Vec<String> = hits
+                .iter()
+                .map(|(_, n, line)| format!("{n}: {line}"))
+                .collect();
             let listed = truncate_chars(&listed.join("\n"), max);
             let n = hits.len();
             if best == 0 {
-                out.push_str(&format!("Nothing on the page mentions {find:?}. It starts like this:\n{}\n", truncate_chars(&self.text, 1_500)));
+                out.push_str(&format!(
+                    "Nothing on the page mentions {find:?}. It starts like this:\n{}\n",
+                    truncate_chars(&self.text, 1_500)
+                ));
             } else if best > words.len() {
                 out.push_str(&format!("{n} line(s) mention {find:?}:\n{listed}\n"));
             } else if best == words.len() {
@@ -4659,29 +5048,45 @@ const MOST_LINKS: usize = 40;
 /// The links of a page that say something, most useful first: the ones in its text before
 /// menus and footers, each address once.
 fn page_links(html: &str, base: &str) -> Vec<(String, String)> {
-    let Ok(base) = reqwest::Url::parse(base) else { return Vec::new() };
+    let Ok(base) = reqwest::Url::parse(base) else {
+        return Vec::new();
+    };
     let anchor = regex::Regex::new(r#"(?is)<a\s([^>]*)>(.*?)</a>"#).expect("anchor regex");
     let href = regex::Regex::new(r#"(?i)href\s*=\s*["']([^"']+)["']"#).expect("href regex");
     let mut out: Vec<(usize, String, String)> = Vec::new();
     for cap in anchor.captures_iter(html) {
-        let Some(h) = href.captures(&cap[1]) else { continue };
-        let Ok(mut url) = base.join(&super::text::decode_entities(h[1].trim())) else { continue };
+        let Some(h) = href.captures(&cap[1]) else {
+            continue;
+        };
+        let Ok(mut url) = base.join(&super::text::decode_entities(h[1].trim())) else {
+            continue;
+        };
         if !matches!(url.scheme(), "http" | "https") {
             continue;
         }
         url.set_fragment(None);
-        let text: String = html_to_text(&cap[2]).split_whitespace().collect::<Vec<_>>().join(" ");
+        let text: String = html_to_text(&cap[2])
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
         let text = truncate_chars(&text, 90);
         let here = url.as_str() == base.as_str();
         if text.chars().count() < 3 || here || out.iter().any(|(_, _, u)| u == url.as_str()) {
             continue;
         }
         // A menu entry is a word or two; a link in the content says what it leads to.
-        let rank = if text.split_whitespace().count() >= 3 { 0 } else { 1 };
+        let rank = if text.split_whitespace().count() >= 3 {
+            0
+        } else {
+            1
+        };
         out.push((rank, text, url.to_string()));
     }
     out.sort_by_key(|(rank, ..)| *rank);
-    out.into_iter().take(MOST_LINKS).map(|(_, t, u)| (t, u)).collect()
+    out.into_iter()
+        .take(MOST_LINKS)
+        .map(|(_, t, u)| (t, u))
+        .collect()
 }
 
 pub async fn fetch_text(raw_url: &str) -> Result<(String, String)> {
@@ -4711,26 +5116,45 @@ async fn fetch_page(raw_url: &str) -> Result<Page> {
         .and_then(|v| v.to_str().ok())
         .unwrap_or("")
         .to_ascii_lowercase();
-    let pdf_like = content_type.contains("pdf") || url.path().to_ascii_lowercase().ends_with(".pdf");
+    let pdf_like =
+        content_type.contains("pdf") || url.path().to_ascii_lowercase().ends_with(".pdf");
     let limit = if pdf_like { MAX_PDF_BYTES } else { MAX_BYTES };
     let mut body = body_of(resp, limit).await?;
     if body.starts_with(b"%PDF") {
         if body.len() > limit {
-            bail!("{url} is a PDF of more than {} MB, too large to read here", limit / 1_048_576);
+            bail!(
+                "{url} is a PDF of more than {} MB, too large to read here",
+                limit / 1_048_576
+            );
         }
         let text = tokio::task::spawn_blocking(move || super::documents::pdf_text(&body)).await??;
-        return Ok(Page { url: final_url, text, whole: None, links: Vec::new(), scripted: false });
+        return Ok(Page {
+            url: final_url,
+            text,
+            whole: None,
+            links: Vec::new(),
+            scripted: false,
+        });
     }
     body.truncate(MAX_BYTES);
     let raw = String::from_utf8_lossy(&body);
-    let html = content_type.contains("html") || content_type.is_empty() && raw.trim_start().starts_with('<');
+    let html = content_type.contains("html")
+        || content_type.is_empty() && raw.trim_start().starts_with('<');
     // Packed some other way, or in an old alphabet: nobody can read that, and a model tries to.
     if raw.chars().filter(|c| *c == '\u{FFFD}').count() * 10 > raw.chars().count() {
         bail!("{url} sent something that is not readable text. Open it with browser_navigate if you have the browser; otherwise use another source");
     }
-    let all_links = if html { page_links(&raw, &final_url) } else { Vec::new() };
+    let all_links = if html {
+        page_links(&raw, &final_url)
+    } else {
+        Vec::new()
+    };
     // The content first: a page of an encyclopedia began with a hundred menu entries.
-    let main = if html { super::text::main_html(&raw) } else { None };
+    let main = if html {
+        super::text::main_html(&raw)
+    } else {
+        None
+    };
     let has_scripts = html && raw.to_ascii_lowercase().contains("<script");
     let mut text = if html {
         html_to_text(&raw)
@@ -4764,7 +5188,13 @@ async fn fetch_page(raw_url: &str) -> Result<Page> {
             links.push(l);
         }
     }
-    Ok(Page { url: final_url, text, whole, links, scripted })
+    Ok(Page {
+        url: final_url,
+        text,
+        whole,
+        links,
+        scripted,
+    })
 }
 
 pub async fn fetch_raw(raw_url: &str) -> Result<String> {
@@ -4837,24 +5267,36 @@ pub fn parse_ddg(html: &str) -> (Vec<(String, String, String)>, usize) {
 
 /// Brave's results, out of the data its page is drawn from.
 fn parse_brave(html: &str) -> Vec<(String, String, String)> {
-    let item = regex::Regex::new(r#"title:"((?:[^"\\]|\\.)*)",url:"(https?://[^"]+)""#).expect("item regex");
-    let described = regex::Regex::new(r#"description:"((?:[^"\\]|\\.)*)""#).expect("description regex");
+    let item = regex::Regex::new(r#"title:"((?:[^"\\]|\\.)*)",url:"(https?://[^"]+)""#)
+        .expect("item regex");
+    let described =
+        regex::Regex::new(r#"description:"((?:[^"\\]|\\.)*)""#).expect("description regex");
     let plain = |raw: &str| {
-        let s: String = serde_json::from_str(&format!("\"{raw}\"")).unwrap_or_else(|_| raw.to_owned());
+        let s: String =
+            serde_json::from_str(&format!("\"{raw}\"")).unwrap_or_else(|_| raw.to_owned());
         html_to_text(&super::text::decode_entities(&s))
     };
     let mut out: Vec<(String, String, String)> = Vec::new();
     let all: Vec<regex::Captures> = item.captures_iter(html).collect();
     for (i, cap) in all.iter().enumerate() {
-        let Ok(url) = validate_http_url(&plain(&cap[2])) else { continue };
+        let Ok(url) = validate_http_url(&plain(&cap[2])) else {
+            continue;
+        };
         let title = plain(&cap[1]);
         let own = url.host_str().unwrap_or("").ends_with("brave.com");
         if own || title.is_empty() || out.iter().any(|r| r.1 == url.as_str()) {
             continue;
         }
         let from = cap.get(0).map_or(0, |m| m.end());
-        let to = all.get(i + 1).and_then(|n| n.get(0)).map_or(html.len(), |m| m.start());
-        let snippet = html.get(from..to.max(from)).and_then(|part| described.captures(part)).map(|c| plain(&c[1])).unwrap_or_default();
+        let to = all
+            .get(i + 1)
+            .and_then(|n| n.get(0))
+            .map_or(html.len(), |m| m.start());
+        let snippet = html
+            .get(from..to.max(from))
+            .and_then(|part| described.captures(part))
+            .map(|c| plain(&c[1]))
+            .unwrap_or_default();
         out.push((title, url.to_string(), snippet));
     }
     out.truncate(8);
@@ -4876,7 +5318,11 @@ fn parse_rss_results(xml: &str) -> Vec<(String, String, String)> {
         let link = field(&cap[1], "link");
         if let Ok(u) = validate_http_url(&link) {
             if !out.iter().any(|r| r.1 == u.as_str()) {
-                out.push((field(&cap[1], "title"), u.to_string(), field(&cap[1], "description")));
+                out.push((
+                    field(&cap[1], "title"),
+                    u.to_string(),
+                    field(&cap[1], "description"),
+                ));
             }
         }
     }
@@ -4915,10 +5361,23 @@ const GOOD_FIT: f64 = 0.4;
 
 /// The results in the order they are told: those that fit before those that do not, at most
 /// two of one site before the others had their turn. With enough that fit, the rest is left out.
-fn order_results(query: &str, results: Vec<(String, String, String)>) -> Vec<(String, String, String)> {
+fn order_results(
+    query: &str,
+    results: Vec<(String, String, String)>,
+) -> Vec<(String, String, String)> {
     let one_site = query.contains("site:");
-    let host = |u: &str| reqwest::Url::parse(u).ok().and_then(|u| u.host_str().map(|h| h.trim_start_matches("www.").to_owned())).unwrap_or_default();
-    let (good, weak): (Vec<_>, Vec<_>) = results.into_iter().partition(|r| result_fit(query, r) >= GOOD_FIT);
+    let host = |u: &str| {
+        reqwest::Url::parse(u)
+            .ok()
+            .and_then(|u| {
+                u.host_str()
+                    .map(|h| h.trim_start_matches("www.").to_owned())
+            })
+            .unwrap_or_default()
+    };
+    let (good, weak): (Vec<_>, Vec<_>) = results
+        .into_iter()
+        .partition(|r| result_fit(query, r) >= GOOD_FIT);
     let enough = good.len() >= 4;
     let mut seen: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
     let (first, more): (Vec<_>, Vec<_>) = good.into_iter().partition(|r| {
@@ -4926,7 +5385,11 @@ fn order_results(query: &str, results: Vec<(String, String, String)>) -> Vec<(St
         *n += 1;
         one_site || *n <= 2
     });
-    let mut out: Vec<_> = first.into_iter().chain(more).chain(weak.into_iter().filter(|_| !enough)).collect();
+    let mut out: Vec<_> = first
+        .into_iter()
+        .chain(more)
+        .chain(weak.into_iter().filter(|_| !enough))
+        .collect();
     out.truncate(8);
     out
 }
@@ -4934,10 +5397,16 @@ fn order_results(query: &str, results: Vec<(String, String, String)>) -> Vec<(St
 pub(crate) async fn web_search(query: &str) -> Result<String> {
     const KEPT: Duration = Duration::from_secs(10 * 60);
     const REST: Duration = Duration::from_secs(5 * 60);
-    let key = query.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+    let key = query
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase();
     let resting = |engine: &'static str| {
         let m = search_memory().lock().unwrap_or_else(|p| p.into_inner());
-        m.resting.get(engine).is_some_and(|until| *until > std::time::Instant::now())
+        m.resting
+            .get(engine)
+            .is_some_and(|until| *until > std::time::Instant::now())
     };
     {
         let mut m = search_memory().lock().unwrap_or_else(|p| p.into_inner());
@@ -4950,7 +5419,12 @@ pub(crate) async fn web_search(query: &str) -> Result<String> {
     let mut results: Vec<(String, String, String)> = Vec::new();
     let mut discarded = 0;
     let mut refused: Vec<String> = Vec::new();
-    let good = |results: &[(String, String, String)]| results.iter().filter(|r| result_fit(query, r) >= GOOD_FIT).count();
+    let good = |results: &[(String, String, String)]| {
+        results
+            .iter()
+            .filter(|r| result_fit(query, r) >= GOOD_FIT)
+            .count()
+    };
     for engine in ["DuckDuckGo", "Brave", "Bing"] {
         // A few results that fit are enough; the next engine is for when there are none.
         if good(&results) >= 3 || resting(engine) {
@@ -5033,7 +5507,8 @@ pub(crate) async fn web_search(query: &str) -> Result<String> {
         return Ok(out);
     }
     let mut m = search_memory().lock().unwrap_or_else(|p| p.into_inner());
-    m.found.insert(key, (std::time::Instant::now(), out.clone()));
+    m.found
+        .insert(key, (std::time::Instant::now(), out.clone()));
     Ok(out)
 }
 // ── Shell ────────────────────────────────────────────────────────────────────
@@ -5051,10 +5526,14 @@ fn prepare_command(command: &str) -> Result<(String, String)> {
     if let Some((before, code, after)) = super::shellfix::inline_python(&command) {
         let dir = std::env::temp_dir().join("ghost_python");
         std::fs::create_dir_all(&dir)?;
-        let file = dir.join(format!("inline_{}.py", &super::text::sha256_hex(code.as_bytes())[..12]));
+        let file = dir.join(format!(
+            "inline_{}.py",
+            &super::text::sha256_hex(code.as_bytes())[..12]
+        ));
         std::fs::write(&file, &code)?;
         command = format!("{before}python -X utf8 \"{}\"{after}", file.display());
-        notes.push("the python code was run from a file, because PowerShell drops quotes inside -c");
+        notes
+            .push("the python code was run from a file, because PowerShell drops quotes inside -c");
     }
     if let Some(fixed) = super::shellfix::fix(&command) {
         command = fixed;
@@ -5063,7 +5542,11 @@ fn prepare_command(command: &str) -> Result<(String, String)> {
     let note = if notes.is_empty() {
         String::new()
     } else {
-        format!("\n[{}; ran: {}]", notes.join("; "), truncate_chars(&command, 400))
+        format!(
+            "\n[{}; ran: {}]",
+            notes.join("; "),
+            truncate_chars(&command, 400)
+        )
     };
     Ok((command, note))
 }
@@ -5074,12 +5557,19 @@ async fn run_shell(command: &str, timeout_secs: u64) -> Result<String> {
     if let Some(workspace) = super::orchestration_tools::workspace() {
         let temporary = workspace.join("tmp");
         std::fs::create_dir_all(&temporary)?;
-        cmd.current_dir(&workspace).env("TEMP", &temporary).env("TMP", &temporary);
+        cmd.current_dir(&workspace)
+            .env("TEMP", &temporary)
+            .env("TMP", &temporary);
     }
-    cmd.args(["-NoProfile", "-NonInteractive", "-Command", &format!("{SHELL_PREFIX}{command}")])
-        .env("PYTHONIOENCODING", "utf-8")
-        .stdin(std::process::Stdio::null())
-        .kill_on_drop(true);
+    cmd.args([
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        &format!("{SHELL_PREFIX}{command}"),
+    ])
+    .env("PYTHONIOENCODING", "utf-8")
+    .stdin(std::process::Stdio::null())
+    .kill_on_drop(true);
     #[cfg(windows)]
     cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     let out = tokio::time::timeout(Duration::from_secs(timeout_secs), cmd.output())
@@ -5104,7 +5594,8 @@ async fn run_shell(command: &str, timeout_secs: u64) -> Result<String> {
 /// bounded lifetime and honest exit status. Cancelling drops and kills the child.
 async fn run_python_helper(name: &str, input: &Value) -> Result<String> {
     use tokio::io::AsyncWriteExt;
-    let python = tokio::task::spawn_blocking(crate::python_bridge::find_python).await?
+    let python = tokio::task::spawn_blocking(crate::python_bridge::find_python)
+        .await?
         .context("Python 3 was not found; install Python or set GHOST_PYTHON")?;
     // ghost.py beside ghost.exe or in a folder above it (a build in target\debug), on any drive.
     let root = super::live::find_beside_ghost(&["ghost.py"])
@@ -5114,10 +5605,14 @@ async fn run_python_helper(name: &str, input: &Value) -> Result<String> {
     let mut data = input.clone();
     data["_helper"] = json!(name);
     let mut cmd = tokio::process::Command::new(python);
-    cmd.args(["-X", "utf8", "-c", script]).current_dir(root)
-        .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped()).kill_on_drop(true);
-    #[cfg(windows)] cmd.creation_flags(0x0800_0000);
+    cmd.args(["-X", "utf8", "-c", script])
+        .current_dir(root)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true);
+    #[cfg(windows)]
+    cmd.creation_flags(0x0800_0000);
     let mut child = cmd.spawn()?;
     let payload = serde_json::to_vec(&data)?;
     let out = tokio::time::timeout(Duration::from_secs(60), async move {
@@ -5125,8 +5620,15 @@ async fn run_python_helper(name: &str, input: &Value) -> Result<String> {
         stdin.write_all(&payload).await?;
         drop(stdin);
         Ok::<_, anyhow::Error>(child.wait_with_output().await?)
-    }).await.context("Python helper timed out and was stopped")??;
-    if !out.status.success() { bail!("Python helper failed: {}", String::from_utf8_lossy(&out.stderr)); }
+    })
+    .await
+    .context("Python helper timed out and was stopped")??;
+    if !out.status.success() {
+        bail!(
+            "Python helper failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
@@ -5176,7 +5678,6 @@ mod win {
         }
         Ok(())
     }
-
 }
 
 fn string_array(input: &Value, key: &str) -> Vec<String> {
@@ -5259,7 +5760,9 @@ fn cli_anything_root() -> Option<std::path::PathBuf> {
         .filter(|p| !p.as_os_str().is_empty());
     named
         .into_iter()
-        .chain([crate::config::Config::dir().join("extensions").join("cli-anything")])
+        .chain([crate::config::Config::dir()
+            .join("extensions")
+            .join("cli-anything")])
         .chain(crate::config::clone_beside_source("CLI-Anything"))
         .find(|p| p.is_dir())
 }
@@ -5275,10 +5778,16 @@ fn cli_anything_env_python() -> std::path::PathBuf {
 }
 
 /// That environment, made from `base_py` the first time and given cli-hub.
-fn cli_anything_python(base_py: &str, root: Option<&std::path::Path>) -> Result<std::path::PathBuf> {
+fn cli_anything_python(
+    base_py: &str,
+    root: Option<&std::path::Path>,
+) -> Result<std::path::PathBuf> {
     let py = cli_anything_env_python();
     if !py.is_file() {
-        let env = py.parent().and_then(std::path::Path::parent).context("no folder for CLI-Anything's environment")?;
+        let env = py
+            .parent()
+            .and_then(std::path::Path::parent)
+            .context("no folder for CLI-Anything's environment")?;
         let out = hidden_command(base_py)
             .arg("-m")
             .arg("venv")
@@ -5299,7 +5808,10 @@ fn cli_anything_python(base_py: &str, root: Option<&std::path::Path>) -> Result<
     if !has_hub {
         let mut pip = hidden_command(&py);
         pip.args(["-m", "pip", "install", "--disable-pip-version-check"]);
-        match root.map(|r| r.join("cli-hub")).filter(|d| d.join("setup.py").is_file() || d.join("pyproject.toml").is_file()) {
+        match root
+            .map(|r| r.join("cli-hub"))
+            .filter(|d| d.join("setup.py").is_file() || d.join("pyproject.toml").is_file())
+        {
             Some(src) => pip.arg("-e").arg(src),
             None => pip.arg("cli-anything-hub"),
         };
@@ -5358,7 +5870,10 @@ fn run_cli_anything_action(
         "list" => {
             let mut out = String::new();
             let env_py = cli_anything_env_python();
-            let scripts_dir = env_py.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
+            let scripts_dir = env_py
+                .parent()
+                .map(std::path::Path::to_path_buf)
+                .unwrap_or_default();
             match std::fs::read_dir(&scripts_dir) {
                 Ok(entries) => {
                     let bins: Vec<String> = entries
@@ -5385,7 +5900,9 @@ fn run_cli_anything_action(
             if let Some(r) = &root {
                 let skill_src = r.join("skills").join(&slug);
                 if skill_src.is_dir() {
-                    let skill_dst = super::skills::writable_skills_dir(&crate::config::Config::dir()).join(&slug);
+                    let skill_dst =
+                        super::skills::writable_skills_dir(&crate::config::Config::dir())
+                            .join(&slug);
                     let _ = std::fs::create_dir_all(&skill_dst);
                     if let Ok(entries) = std::fs::read_dir(&skill_src) {
                         for e in entries.flatten() {
@@ -5405,7 +5922,11 @@ fn run_cli_anything_action(
                         .output()?;
                     let txt = format!(
                         "{} `{slug}` from {} into CLI-Anything's own Python ({})\n{}{}",
-                        if out.status.success() { "Installed" } else { "Could not install" },
+                        if out.status.success() {
+                            "Installed"
+                        } else {
+                            "Could not install"
+                        },
                         harness_dir.display(),
                         py.display(),
                         String::from_utf8_lossy(&out.stdout),
@@ -5425,7 +5946,11 @@ fn run_cli_anything_action(
             ))
         }
         "run" => {
-            let target = if !cli_name.is_empty() { cli_name } else { query };
+            let target = if !cli_name.is_empty() {
+                cli_name
+            } else {
+                query
+            };
             if target.trim().is_empty() {
                 bail!("`cli_name` is required for action='run'");
             }
@@ -5440,7 +5965,9 @@ fn run_cli_anything_action(
                 hidden_command(target)
             };
             cmd.args(extra);
-            let out = cmd.output().with_context(|| format!("executing {target}"))?;
+            let out = cmd
+                .output()
+                .with_context(|| format!("executing {target}"))?;
             Ok(format!(
                 "{}{}",
                 String::from_utf8_lossy(&out.stdout),
@@ -5468,26 +5995,42 @@ mod tests {
 
     #[tokio::test]
     async fn orchestration_tool_boundary_preserves_receipts_and_verifier_access() {
-        use std::sync::{Arc, Mutex};
         use super::super::{orchestration_store as store, orchestration_tools as scoped};
+        use std::sync::{Arc, Mutex};
         let dir = std::env::temp_dir().join(format!("ghost-tool-journal-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
-        let provider = super::super::provider::Scripted::new(|_, _| super::super::provider::Scripted::text("unused"));
-        let shared = super::super::Shared::new(Db::in_memory().unwrap(), dir.clone(), crate::config::Config::default(), Some(provider.clone()));
+        let provider = super::super::provider::Scripted::new(|_, _| {
+            super::super::provider::Scripted::text("unused")
+        });
+        let shared = super::super::Shared::new(
+            Db::in_memory().unwrap(),
+            dir.clone(),
+            crate::config::Config::default(),
+            Some(provider.clone()),
+        );
         let ctx = RunCtx {
-            shared: shared.clone(), provider, cfg: crate::config::Config::default(),
+            shared: shared.clone(),
+            provider,
+            cfg: crate::config::Config::default(),
             sink: Arc::new(super::super::selftest::Recorder::default()),
-            cancel: tokio_util::sync::CancellationToken::new(), background: false,
-            request: "[subagent:journal-worker] test file receipt".into(), image: None,
-            memory_ctx: String::new(), activated_skills: Mutex::new(Default::default()),
-            usage: Mutex::new(Default::default()), trail: Mutex::new(Vec::new()),
+            cancel: tokio_util::sync::CancellationToken::new(),
+            background: false,
+            request: "[subagent:journal-worker] test file receipt".into(),
+            image: None,
+            memory_ctx: String::new(),
+            activated_skills: Mutex::new(Default::default()),
+            usage: Mutex::new(Default::default()),
+            trail: Mutex::new(Vec::new()),
             loop_guard: Mutex::new(Default::default()),
         };
         store::create_run(&shared.db, "tool-run", "test", "{}").unwrap();
         let worker = Arc::new(scoped::ExecutionScope {
-            run_id: "tool-run".into(), agent_id: "journal-worker".into(),
-            workspace: dir.clone(), browser: Arc::new(crate::ghosttab::Hub::default()),
-            browser_dir: dir.join("browser"), read_only: false,
+            run_id: "tool-run".into(),
+            agent_id: "journal-worker".into(),
+            workspace: dir.clone(),
+            browser: Arc::new(crate::ghosttab::Hub::default()),
+            browser_dir: dir.join("browser"),
+            read_only: false,
         });
         let target = dir.join("output.txt");
         let input = json!({"path": target.to_string_lossy(), "content": "first"});
@@ -5501,39 +6044,61 @@ mod tests {
             let replay = run(&ctx, "write_file", &input).await;
             assert!(replay.is_error, "{}", replay.text);
             assert!(replay.text.contains("conflict"), "{}", replay.text);
-            assert_eq!(std::fs::read_to_string(&target).unwrap(), "external edit", "an outside edit must not be overwritten");
+            assert_eq!(
+                std::fs::read_to_string(&target).unwrap(),
+                "external edit",
+                "an outside edit must not be overwritten"
+            );
             // Effects that must not happen twice are journaled: a finished call is answered
             // from its receipt, and one whose outcome is unknown is not run again.
             let op_of = |tool: &str, args: &Value| {
                 let hash = super::super::actions::args_hash(args);
                 let identity = json!([worker.agent_id, tool, hash]).to_string();
-                (super::super::text::sha256_hex(identity.as_bytes()), json!({"tool": tool, "arguments_sha256": hash}).to_string())
+                (
+                    super::super::text::sha256_hex(identity.as_bytes()),
+                    json!({"tool": tool, "arguments_sha256": hash}).to_string(),
+                )
             };
             let done = json!({"fact": "the test colour is teal"});
             let (op, descriptor) = op_of("remember", &done);
             store::begin_operation(&shared.db, "tool-run", &op, &descriptor).unwrap();
-            store::finish_operation(&shared.db, "tool-run", &op, &json!({"text": "Remembered earlier", "is_error": false}).to_string()).unwrap();
+            store::finish_operation(
+                &shared.db,
+                "tool-run",
+                &op,
+                &json!({"text": "Remembered earlier", "is_error": false}).to_string(),
+            )
+            .unwrap();
             let again = run(&ctx, "remember", &done).await;
             assert!(!again.is_error, "{}", again.text);
-            assert!(again.text.contains("Remembered earlier"), "completed operation must answer from its receipt: {}", again.text);
+            assert!(
+                again.text.contains("Remembered earlier"),
+                "completed operation must answer from its receipt: {}",
+                again.text
+            );
             let pending = json!({"fact": "an uncertain fact"});
             let (op, descriptor) = op_of("remember", &pending);
             store::begin_operation(&shared.db, "tool-run", &op, &descriptor).unwrap();
             let out = run(&ctx, "remember", &pending).await;
             assert!(out.is_error);
             assert!(out.text.contains("unresolved prior intent"), "{}", out.text);
-        }).await;
+        })
+        .await;
         let verifier = Arc::new(scoped::ExecutionScope {
-            run_id: "tool-run".into(), agent_id: "verifier".into(),
-            workspace: dir.clone(), browser: Arc::new(crate::ghosttab::Hub::default()),
-            browser_dir: dir.join("verify-browser"), read_only: true,
+            run_id: "tool-run".into(),
+            agent_id: "verifier".into(),
+            workspace: dir.clone(),
+            browser: Arc::new(crate::ghosttab::Hub::default()),
+            browser_dir: dir.join("verify-browser"),
+            read_only: true,
         });
         scoped::scoped(verifier, async {
             let rejected = run(&ctx, "write_file", &input).await;
             assert!(rejected.is_error);
             assert!(rejected.text.contains("read-only"));
             assert_eq!(std::fs::read_to_string(&target).unwrap(), "external edit");
-        }).await;
+        })
+        .await;
         drop(ctx);
         drop(shared);
         std::fs::remove_dir_all(dir).unwrap();
@@ -5561,15 +6126,35 @@ mod tests {
             <a href="/programs/acme?x=1&amp;y=2#top">Acme bug bounty program</a><a href="mailto:a@b.c">Write to us now</a>
             <a href='https://other.org/x'>Other place entirely</a><a href="/about">About</a></body></html>"#;
         let links = page_links(html, "https://site.org/list");
-        assert_eq!(links[0], ("Acme bug bounty program".into(), "https://site.org/programs/acme?x=1&y=2".into()));
+        assert_eq!(
+            links[0],
+            (
+                "Acme bug bounty program".into(),
+                "https://site.org/programs/acme?x=1&y=2".into()
+            )
+        );
         assert_eq!(links[1].1, "https://other.org/x");
-        assert!(links.iter().any(|l| l.1 == "https://site.org/about") && links.len() == 4, "{links:?}");
-        let page = Page { url: "https://site.org/".into(), text: format!("{}\nThe bounty is 500\nend", "word ".repeat(600)), whole: None, links, scripted: false };
+        assert!(
+            links.iter().any(|l| l.1 == "https://site.org/about") && links.len() == 4,
+            "{links:?}"
+        );
+        let page = Page {
+            url: "https://site.org/".into(),
+            text: format!("{}\nThe bounty is 500\nend", "word ".repeat(600)),
+            whole: None,
+            links,
+            scripted: false,
+        };
         let first = page.show(0, 1_000, "");
-        assert!(first.contains("start=1000") && first.contains("Links on the page:"), "{first}");
+        assert!(
+            first.contains("start=1000") && first.contains("Links on the page:"),
+            "{first}"
+        );
         assert!(!page.show(1_000, 1_000, "").contains("Links on the page:"));
         assert!(page.show(0, 1_000, "bounty").contains("1 line(s) mention"));
-        assert!(page.show(0, 1_000, "unicorn").contains("Nothing on the page mentions"));
+        assert!(page
+            .show(0, 1_000, "unicorn")
+            .contains("Nothing on the page mentions"));
     }
 
     #[test]
@@ -5577,31 +6162,81 @@ mod tests {
         let r = |t: &str, u: &str, s: &str| (t.to_owned(), u.to_owned(), s.to_owned());
         let found = vec![
             r("History", "https://www.iplt20.com/history", ""),
-            r("NVIDIA", "https://www.nvidia.com/", "Graphics cards and more"),
-            r("IPL 2026 final: who won", "https://news.org/ipl-2026-final", "The winner of the final"),
-            r("IPL final winner list", "https://news.org/ipl-winners", "Every final since 2008"),
-            r("IPL 2026 final photos", "https://news.org/photos", "The final in pictures"),
+            r(
+                "NVIDIA",
+                "https://www.nvidia.com/",
+                "Graphics cards and more",
+            ),
+            r(
+                "IPL 2026 final: who won",
+                "https://news.org/ipl-2026-final",
+                "The winner of the final",
+            ),
+            r(
+                "IPL final winner list",
+                "https://news.org/ipl-winners",
+                "Every final since 2008",
+            ),
+            r(
+                "IPL 2026 final photos",
+                "https://news.org/photos",
+                "The final in pictures",
+            ),
             r("IPL 2026 winner", "https://other.org/a", "Final result"),
         ];
         let query = "IPL 2026 final winner";
         assert_eq!(result_fit(query, &found[0]), 0.0);
-        let told: Vec<String> = order_results(query, found.clone()).into_iter().map(|r| r.1).collect();
-        assert_eq!(told, ["https://news.org/ipl-2026-final", "https://news.org/ipl-winners", "https://other.org/a", "https://news.org/photos"]);
+        let told: Vec<String> = order_results(query, found.clone())
+            .into_iter()
+            .map(|r| r.1)
+            .collect();
+        assert_eq!(
+            told,
+            [
+                "https://news.org/ipl-2026-final",
+                "https://news.org/ipl-winners",
+                "https://other.org/a",
+                "https://news.org/photos"
+            ]
+        );
         // With only weak ones they are all told, and the caller says that they are weak.
         assert_eq!(order_results(query, found[..2].to_vec()).len(), 2);
-        assert_eq!(result_fit("what is this", &found[1]), 1.0, "nothing to judge by");
+        assert_eq!(
+            result_fit("what is this", &found[1]),
+            1.0,
+            "nothing to judge by"
+        );
     }
 
     #[test]
     fn finding_words_prefers_them_together() {
         let text = "def helper():\n    pass\ndef self_test():\n    return self_test_value\nself_test = 1\n";
-        let page = Page { url: String::new(), text: text.into(), whole: None, links: vec![], scripted: false };
+        let page = Page {
+            url: String::new(),
+            text: text.into(),
+            whole: None,
+            links: vec![],
+            scripted: false,
+        };
         let together = page.show(0, 1_000, "def self_test");
-        assert!(together.contains("1 line(s) mention") && together.contains("3: def self_test():") && !together.contains("helper"), "{together}");
+        assert!(
+            together.contains("1 line(s) mention")
+                && together.contains("3: def self_test():")
+                && !together.contains("helper"),
+            "{together}"
+        );
         let all = page.show(0, 1_000, "self_test return");
-        assert!(all.contains("have all of its words") && all.contains("4:     return self_test_value") && !all.contains("5: self_test"), "{all}");
+        assert!(
+            all.contains("have all of its words")
+                && all.contains("4:     return self_test_value")
+                && !all.contains("5: self_test"),
+            "{all}"
+        );
         let some = page.show(0, 1_000, "\"helper unicorn\"");
-        assert!(some.contains("some of its words") && some.contains("1: def helper():"), "{some}");
+        assert!(
+            some.contains("some of its words") && some.contains("1: def helper():"),
+            "{some}"
+        );
     }
 
     #[test]
@@ -5614,7 +6249,14 @@ mod tests {
         let page = r#"<script>data:{results:[{title:"Cancel \"safety\"",url:"https://u.org/t/1",age:n,description:"What \u003Cstrong>it\u003C/strong> is"},{title:"Own",url:"https://search.brave.com/x"},{title:"Second",url:"https://v.org/",data:{}}]}</script>"#;
         let r = parse_brave(page);
         assert_eq!(r.len(), 2, "{r:?}");
-        assert_eq!(r[0], ("Cancel \"safety\"".into(), "https://u.org/t/1".into(), "What it is".into()));
+        assert_eq!(
+            r[0],
+            (
+                "Cancel \"safety\"".into(),
+                "https://u.org/t/1".into(),
+                "What it is".into()
+            )
+        );
         assert_eq!(r[1].2, "");
     }
 

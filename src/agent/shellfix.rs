@@ -114,7 +114,11 @@ fn split_top(s: &str) -> Option<Vec<(String, String)>> {
                     continue;
                 }
                 out.push((std::mem::take(&mut sep), std::mem::take(&mut cur)));
-                sep = if double { format!("{ch}{ch}") } else { ch.to_string() };
+                sep = if double {
+                    format!("{ch}{ch}")
+                } else {
+                    ch.to_string()
+                };
                 i += if double { 2 } else { 1 };
                 continue;
             }
@@ -135,14 +139,21 @@ fn unix_flags(w: &str, allowed: &str) -> bool {
 }
 
 fn plain(w: &str) -> bool {
-    !w.is_empty() && !w.starts_with('-') && !w.starts_with(['>', '<', '|', '&']) && !w.starts_with("2>") && !w.starts_with("*>")
+    !w.is_empty()
+        && !w.starts_with('-')
+        && !w.starts_with(['>', '<', '|', '&'])
+        && !w.starts_with("2>")
+        && !w.starts_with("*>")
 }
 
 /// `-5`, `-n 5`, `-n5`, or nothing (10).
 fn line_count(words: &[String]) -> Option<u32> {
     match words {
         [] => Some(10),
-        [one] => one.strip_prefix("-n").or(one.strip_prefix('-')).and_then(|n| n.parse().ok()),
+        [one] => one
+            .strip_prefix("-n")
+            .or(one.strip_prefix('-'))
+            .and_then(|n| n.parse().ok()),
         [flag, n] if flag == "-n" => n.parse().ok(),
         _ => None,
     }
@@ -177,7 +188,11 @@ fn fix_command(cmd: &str, after_pipe: bool) -> Option<String> {
     let mut k = 0;
     while k < words.len() {
         let joined = match words.get(k + 1) {
-            Some(n) if n == "/dev/null" && matches!(words[k].as_str(), ">" | "2>" | "1>" | "&>") => Some(format!("{}{n}", words[k])),
+            Some(n)
+                if n == "/dev/null" && matches!(words[k].as_str(), ">" | "2>" | "1>" | "&>") =>
+            {
+                Some(format!("{}{n}", words[k]))
+            }
             _ => None,
         };
         match redirections(joined.as_deref().unwrap_or(&words[k])) {
@@ -190,7 +205,10 @@ fn fix_command(cmd: &str, after_pipe: bool) -> Option<String> {
         k += if joined.is_some() { 2 } else { 1 };
     }
     // `>$null 2>&1` sends both away; PowerShell writes that `*>$null`.
-    if let Some(p) = w.windows(2).position(|p| p[0] == ">$null" && p[1] == "2>&1") {
+    if let Some(p) = w
+        .windows(2)
+        .position(|p| p[0] == ">$null" && p[1] == "2>&1")
+    {
         w.splice(p..p + 2, ["*>$null".to_owned()]);
     }
     for x in w.iter_mut() {
@@ -199,16 +217,28 @@ fn fix_command(cmd: &str, after_pipe: bool) -> Option<String> {
             changed = true;
         }
     }
-    let Some(name) = w.first().cloned() else { return None };
+    let Some(name) = w.first().cloned() else {
+        return None;
+    };
     let args = w[1..].to_vec();
-    let tail_at = args.iter().position(|a| !plain(a) && !a.starts_with('-')).unwrap_or(args.len());
+    let tail_at = args
+        .iter()
+        .position(|a| !plain(a) && !a.starts_with('-'))
+        .unwrap_or(args.len());
     let (own, tail) = args.split_at(tail_at);
-    let (flags, rest): (Vec<String>, Vec<String>) = own.iter().cloned().partition(|a| a.starts_with('-'));
+    let (flags, rest): (Vec<String>, Vec<String>) =
+        own.iter().cloned().partition(|a| a.starts_with('-'));
     let line = |s: String| -> String {
-        if tail.is_empty() { s } else { format!("{s} {}", tail.join(" ")) }
+        if tail.is_empty() {
+            s
+        } else {
+            format!("{s} {}", tail.join(" "))
+        }
     };
     let new = match name.as_str() {
-        "ls" | "dir" | "ll" if !flags.is_empty() && flags.iter().all(|f| unix_flags(f, "alhrtRFA1S")) => {
+        "ls" | "dir" | "ll"
+            if !flags.is_empty() && flags.iter().all(|f| unix_flags(f, "alhrtRFA1S")) =>
+        {
             let recurse = flags.iter().any(|f| f.contains('R'));
             let mut s = String::from("Get-ChildItem -Force");
             if recurse {
@@ -219,55 +249,111 @@ fn fix_command(cmd: &str, after_pipe: bool) -> Option<String> {
             }
             Some(line(s))
         }
-        "ll" if flags.is_empty() => Some(line(format!("Get-ChildItem -Force {}", rest.join(", ")).trim_end().to_owned())),
+        "ll" if flags.is_empty() => Some(line(
+            format!("Get-ChildItem -Force {}", rest.join(", "))
+                .trim_end()
+                .to_owned(),
+        )),
         "mkdir" if flags.iter().any(|f| f == "-p") && flags.len() == 1 && !rest.is_empty() => {
-            Some(line(format!("New-Item -ItemType Directory -Force {} | Out-Null", rest.join(", "))))
+            Some(line(format!(
+                "New-Item -ItemType Directory -Force {} | Out-Null",
+                rest.join(", ")
+            )))
         }
         "touch" if flags.is_empty() && !rest.is_empty() => Some(line(
             rest.iter()
-                .map(|f| format!("if (-not (Test-Path {f})) {{ New-Item -ItemType File {f} | Out-Null }}"))
+                .map(|f| {
+                    format!(
+                        "if (-not (Test-Path {f})) {{ New-Item -ItemType File {f} | Out-Null }}"
+                    )
+                })
                 .collect::<Vec<_>>()
                 .join("; "),
         )),
-        "which" if flags.is_empty() && !rest.is_empty() => {
-            Some(line(format!("(Get-Command {} -ErrorAction SilentlyContinue).Source", rest.join(", "))))
-        }
-        "cp" if flags.iter().any(|f| matches!(f.as_str(), "-r" | "-R" | "-rf" | "-a")) && flags.len() == 1 && rest.len() == 2 => {
-            Some(line(format!("Copy-Item -Recurse -Force {} {}", rest[0], rest[1])))
+        "which" if flags.is_empty() && !rest.is_empty() => Some(line(format!(
+            "(Get-Command {} -ErrorAction SilentlyContinue).Source",
+            rest.join(", ")
+        ))),
+        "cp" if flags
+            .iter()
+            .any(|f| matches!(f.as_str(), "-r" | "-R" | "-rf" | "-a"))
+            && flags.len() == 1
+            && rest.len() == 2 =>
+        {
+            Some(line(format!(
+                "Copy-Item -Recurse -Force {} {}",
+                rest[0], rest[1]
+            )))
         }
         "export" if rest.len() == 1 && rest[0].contains('=') => {
             let (k, v) = rest[0].split_once('=').unwrap_or_default();
-            Some(line(format!("$env:{k} = {}", if v.is_empty() { "''".into() } else { quoted(v) })))
+            Some(line(format!(
+                "$env:{k} = {}",
+                if v.is_empty() { "''".into() } else { quoted(v) }
+            )))
         }
-        "python3" | "python3.11" | "python3.12" | "python3.13" => Some(format!("python {}", args.join(" "))),
+        "python3" | "python3.11" | "python3.12" | "python3.13" => {
+            Some(format!("python {}", args.join(" ")))
+        }
         "pip3" => Some(format!("pip {}", args.join(" "))),
         // PowerShell's own `curl` is Invoke-WebRequest and knows none of these. A bare
         // `curl <url>` means "print the body" too, which Invoke-WebRequest does not do.
-        "curl" if (flags.is_empty() && rest.iter().any(|r| r.contains("://")))
-            || flags.iter().any(|f| !matches!(f.as_str(), "-Uri" | "-Method" | "-Headers" | "-Body" | "-OutFile" | "-UseBasicParsing" | "-TimeoutSec")) => {
+        "curl"
+            if (flags.is_empty() && rest.iter().any(|r| r.contains("://")))
+                || flags.iter().any(|f| {
+                    !matches!(
+                        f.as_str(),
+                        "-Uri"
+                            | "-Method"
+                            | "-Headers"
+                            | "-Body"
+                            | "-OutFile"
+                            | "-UseBasicParsing"
+                            | "-TimeoutSec"
+                    )
+                }) =>
+        {
             Some(format!("curl.exe {}", args.join(" ")))
         }
-        "wget" if flags.iter().any(|f| matches!(f.as_str(), "-q" | "-O" | "-qO-" | "--quiet")) => {
+        "wget"
+            if flags
+                .iter()
+                .any(|f| matches!(f.as_str(), "-q" | "-O" | "-qO-" | "--quiet")) =>
+        {
             let urls: Vec<&String> = rest.iter().filter(|r| r.contains("://")).collect();
             match urls.as_slice() {
-                [u] if flags.iter().any(|f| f == "-qO-") => Some(line(format!("(Invoke-WebRequest -UseBasicParsing {u}).Content"))),
+                [u] if flags.iter().any(|f| f == "-qO-") => Some(line(format!(
+                    "(Invoke-WebRequest -UseBasicParsing {u}).Content"
+                ))),
                 [u] => {
                     let out = rest.iter().find(|r| !r.contains("://"));
-                    out.map(|o| line(format!("Invoke-WebRequest -UseBasicParsing {u} -OutFile {o}")))
+                    out.map(|o| {
+                        line(format!(
+                            "Invoke-WebRequest -UseBasicParsing {u} -OutFile {o}"
+                        ))
+                    })
                 }
                 _ => None,
             }
         }
-        "echo" if flags.len() == 1 && matches!(flags[0].as_str(), "-e" | "-n" | "-ne") => Some(line(format!("Write-Output {}", rest.join(" ")))),
+        "echo" if flags.len() == 1 && matches!(flags[0].as_str(), "-e" | "-n" | "-ne") => {
+            Some(line(format!("Write-Output {}", rest.join(" "))))
+        }
         "unzip" => match (flags.iter().position(|f| f == "-d"), rest.as_slice()) {
-            (Some(_), [zip, dir]) => Some(line(format!("Expand-Archive -Force -Path {zip} -DestinationPath {dir}"))),
-            (None, [zip]) => Some(line(format!("Expand-Archive -Force -Path {zip} -DestinationPath ."))),
+            (Some(_), [zip, dir]) => Some(line(format!(
+                "Expand-Archive -Force -Path {zip} -DestinationPath {dir}"
+            ))),
+            (None, [zip]) => Some(line(format!(
+                "Expand-Archive -Force -Path {zip} -DestinationPath ."
+            ))),
             _ => None,
         },
         "head" | "tail" => {
             let which = if name == "head" { "First" } else { "Last" };
-            let (files, counts): (Vec<String>, Vec<String>) =
-                own.iter().cloned().partition(|a| plain(a) && a.parse::<u32>().is_err());
+            let (files, counts): (Vec<String>, Vec<String>) = own
+                .iter()
+                .cloned()
+                .partition(|a| plain(a) && a.parse::<u32>().is_err());
             match (line_count(&counts), files.as_slice()) {
                 (Some(n), []) if after_pipe => Some(line(format!("Select-Object -{which} {n}"))),
                 (Some(n), [f]) if !after_pipe => {
@@ -277,14 +363,22 @@ fn fix_command(cmd: &str, after_pipe: bool) -> Option<String> {
                 _ => None,
             }
         }
-        "wc" if after_pipe && flags == ["-l"] && rest.is_empty() => {
-            Some(line("Measure-Object -Line | Select-Object -ExpandProperty Lines".into()))
-        }
+        "wc" if after_pipe && flags == ["-l"] && rest.is_empty() => Some(line(
+            "Measure-Object -Line | Select-Object -ExpandProperty Lines".into(),
+        )),
         "uniq" if after_pipe && own.is_empty() => Some(line("Select-Object -Unique".into())),
         "grep" | "egrep" => {
-            let letters: String = flags.iter().filter(|f| !f.starts_with("--")).map(|f| f[1..].to_owned()).collect();
-            let known = letters.chars().all(|c| "ivErRnEhHwo".contains(c)) && !flags.iter().any(|f| f.starts_with("--"));
-            let (true, Some(pattern)) = (known && !letters.contains(['w', 'o', 'H', 'h']), rest.first()) else {
+            let letters: String = flags
+                .iter()
+                .filter(|f| !f.starts_with("--"))
+                .map(|f| f[1..].to_owned())
+                .collect();
+            let known = letters.chars().all(|c| "ivErRnEhHwo".contains(c))
+                && !flags.iter().any(|f| f.starts_with("--"));
+            let (true, Some(pattern)) = (
+                known && !letters.contains(['w', 'o', 'H', 'h']),
+                rest.first(),
+            ) else {
                 return changed.then(|| format!("{lead}{}", w.join(" ")));
             };
             let mut how = format!("Select-String -Pattern {}", quoted(pattern));
@@ -344,7 +438,9 @@ pub fn fix(command: &str) -> Option<String> {
         let mut links: Vec<(&str, String)> = vec![("", fixed[i].1.clone())];
         for (sep, piece) in &fixed[i + 1..j] {
             match (sep.as_str(), links.last_mut()) {
-                ("|", Some(last)) => last.1 = format!("{} | {}", last.1.trim_end(), piece.trim_start()),
+                ("|", Some(last)) => {
+                    last.1 = format!("{} | {}", last.1.trim_end(), piece.trim_start())
+                }
                 (op, _) => links.push((op, piece.clone())),
             }
         }
@@ -371,7 +467,10 @@ pub fn fix(command: &str) -> Option<String> {
                 "true" | ":" => "$null = 1".to_owned(),
                 c => c.to_owned(),
             };
-            out.push_str(&format!("{}; if (-not $?) {{ {other} }}", links[0].1.trim()));
+            out.push_str(&format!(
+                "{}; if (-not $?) {{ {other} }}",
+                links[0].1.trim()
+            ));
             changed = true;
         } else {
             // A mixture whose meaning depends on both: left to the model.
@@ -385,11 +484,13 @@ pub fn fix(command: &str) -> Option<String> {
 /// `python -c "…"` whose code has quotes of its own: PowerShell 5.1 drops those quotes on
 /// the way to python. Returns the text before, the code, and the text after.
 pub fn inline_python(command: &str) -> Option<(String, String, String)> {
-    let at = ["python -c ", "python3 -c ", "py -c "].iter().find_map(|k| {
-        let p = command.find(k)?;
-        let free = p == 0 || command[..p].ends_with([' ', ';', '\n', '(', '{', '|', '=']);
-        free.then_some((p, p + k.len()))
-    })?;
+    let at = ["python -c ", "python3 -c ", "py -c "]
+        .iter()
+        .find_map(|k| {
+            let p = command.find(k)?;
+            let free = p == 0 || command[..p].ends_with([' ', ';', '\n', '(', '{', '|', '=']);
+            free.then_some((p, p + k.len()))
+        })?;
     let rest = &command[at.1..];
     let lead = rest.len() - rest.trim_start().len();
     let rest = rest.trim_start();
@@ -420,8 +521,13 @@ pub fn inline_python(command: &str) -> Option<(String, String, String)> {
     let end = end?;
     // A `$name` in double quotes is PowerShell's to fill in, so it is left alone.
     let expands = quote == '"' && code.contains('$');
-    (code.contains('"') && !expands && !code.trim().is_empty())
-        .then(|| (command[..at.0].to_owned(), code, command[at.1 + lead + end..].to_owned()))
+    (code.contains('"') && !expands && !code.trim().is_empty()).then(|| {
+        (
+            command[..at.0].to_owned(),
+            code,
+            command[at.1 + lead + end..].to_owned(),
+        )
+    })
 }
 
 /// Bash that has no one-to-one meaning here: say so instead of letting PowerShell fail on it.
@@ -431,7 +537,8 @@ pub fn untranslatable(command: &str) -> Option<&'static str> {
     if has("<<'EOF'") || has("<<EOF") || has("<< EOF") || has("<< 'EOF'") || has("<<\"EOF\"") {
         return Some("That is a bash here-document. Use write_file for the content, or a PowerShell here-string: @'…'@ with the closing '@ alone on its line.");
     }
-    let looped = (c.starts_with("for ") || has("; for ") || has("\nfor ")) && has("; do") && has("done");
+    let looped =
+        (c.starts_with("for ") || has("; for ") || has("\nfor ")) && has("; do") && has("done");
     if looped {
         return Some("That is a bash loop. In PowerShell: foreach ($x in 'a','b') { … $x … }");
     }
@@ -451,22 +558,52 @@ mod tests {
 
     #[test]
     fn bash_from_real_runs_becomes_powershell() {
-        assert_eq!(f("cd E:\\x && ls -la"), "cd E:\\x; if ($?) { Get-ChildItem -Force }");
+        assert_eq!(
+            f("cd E:\\x && ls -la"),
+            "cd E:\\x; if ($?) { Get-ChildItem -Force }"
+        );
         assert_eq!(f("a && b && c"), "a; if ($?) { b; if ($?) { c } }");
-        assert_eq!(f("ls -R 'E:\\ghost\\skills' 2>&1 | head -60"), "Get-ChildItem -Force -Recurse 'E:\\ghost\\skills' 2>&1 | Select-Object -First 60");
-        assert_eq!(f("pip list 2>/dev/null | grep -i google"), "pip list 2>$null | Out-String -Stream | Select-String -Pattern 'google'");
-        assert_eq!(f("cat x.txt | tail -n 5"), "cat x.txt | Select-Object -Last 5");
-        assert_eq!(f("mkdir -p 'C:\\a b\\c' && echo ready"), "New-Item -ItemType Directory -Force 'C:\\a b\\c' | Out-Null; if ($?) { echo ready }");
+        assert_eq!(
+            f("ls -R 'E:\\ghost\\skills' 2>&1 | head -60"),
+            "Get-ChildItem -Force -Recurse 'E:\\ghost\\skills' 2>&1 | Select-Object -First 60"
+        );
+        assert_eq!(
+            f("pip list 2>/dev/null | grep -i google"),
+            "pip list 2>$null | Out-String -Stream | Select-String -Pattern 'google'"
+        );
+        assert_eq!(
+            f("cat x.txt | tail -n 5"),
+            "cat x.txt | Select-Object -Last 5"
+        );
+        assert_eq!(
+            f("mkdir -p 'C:\\a b\\c' && echo ready"),
+            "New-Item -ItemType Directory -Force 'C:\\a b\\c' | Out-Null; if ($?) { echo ready }"
+        );
         assert_eq!(f("python3 x.py"), "python x.py");
-        assert_eq!(f("curl -sL --max-time 30 \"https://a.b/c\" -H \"User-Agent: x\""), "curl.exe -sL --max-time 30 \"https://a.b/c\" -H \"User-Agent: x\"");
-        assert_eq!(f("curl \"https://export.arxiv.org/api/query?id_list=2402.03300\""), "curl.exe \"https://export.arxiv.org/api/query?id_list=2402.03300\"");
-        assert_eq!(f("which nmap"), "(Get-Command nmap -ErrorAction SilentlyContinue).Source");
+        assert_eq!(
+            f("curl -sL --max-time 30 \"https://a.b/c\" -H \"User-Agent: x\""),
+            "curl.exe -sL --max-time 30 \"https://a.b/c\" -H \"User-Agent: x\""
+        );
+        assert_eq!(
+            f("curl \"https://export.arxiv.org/api/query?id_list=2402.03300\""),
+            "curl.exe \"https://export.arxiv.org/api/query?id_list=2402.03300\""
+        );
+        assert_eq!(
+            f("which nmap"),
+            "(Get-Command nmap -ErrorAction SilentlyContinue).Source"
+        );
         assert_eq!(f("export A=b"), "$env:A = 'b'");
         assert_eq!(f("head -20 a.txt"), "Get-Content a.txt -TotalCount 20");
         assert_eq!(f("test.exe > /dev/null 2>&1"), "test.exe *>$null");
         assert_eq!(f("foo || true"), "foo; if (-not $?) { $null = 1 }");
-        assert_eq!(f("ls -la; echo '---'; ls -la .."), "Get-ChildItem -Force; echo '---'; Get-ChildItem -Force ..");
-        assert_eq!(f("grep -rn TODO src"), "Get-ChildItem -Recurse -File src | Select-String -Pattern 'TODO' -CaseSensitive");
+        assert_eq!(
+            f("ls -la; echo '---'; ls -la .."),
+            "Get-ChildItem -Force; echo '---'; Get-ChildItem -Force .."
+        );
+        assert_eq!(
+            f("grep -rn TODO src"),
+            "Get-ChildItem -Recurse -File src | Select-String -Pattern 'TODO' -CaseSensitive"
+        );
     }
 
     #[test]
@@ -492,8 +629,12 @@ mod tests {
 
     #[test]
     fn python_code_with_quotes_is_taken_out() {
-        let (a, code, b) = inline_python("$x=1; python -c \"import os; print(\\\"hi\\\")\" 2>&1").unwrap();
-        assert_eq!((a.as_str(), code.as_str(), b.as_str()), ("$x=1; ", "import os; print(\"hi\")", " 2>&1"));
+        let (a, code, b) =
+            inline_python("$x=1; python -c \"import os; print(\\\"hi\\\")\" 2>&1").unwrap();
+        assert_eq!(
+            (a.as_str(), code.as_str(), b.as_str()),
+            ("$x=1; ", "import os; print(\"hi\")", " 2>&1")
+        );
         let (_, code, _) = inline_python("python3 -c 'print(r\"C:\\Users\")'").unwrap();
         assert_eq!(code, "print(r\"C:\\Users\")");
         assert!(inline_python("python -c \"print(1)\"").is_none());
@@ -504,8 +645,12 @@ mod tests {
 
     #[test]
     fn what_cannot_be_translated_is_named() {
-        assert!(untranslatable("for d in a b; do echo $d; done").unwrap().contains("foreach"));
-        assert!(untranslatable("cat > x <<'EOF'\nhi\nEOF").unwrap().contains("here-"));
+        assert!(untranslatable("for d in a b; do echo $d; done")
+            .unwrap()
+            .contains("foreach"));
+        assert!(untranslatable("cat > x <<'EOF'\nhi\nEOF")
+            .unwrap()
+            .contains("here-"));
         assert!(untranslatable("foreach ($x in 1..3) { $x }").is_none());
         assert!(untranslatable("Get-Date").is_none());
     }

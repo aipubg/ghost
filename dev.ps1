@@ -3,7 +3,14 @@
 #   .\dev.ps1            -> http://127.0.0.1:8780 (opens automatically)
 #   .\dev.ps1 -Port 8790
 param([int]$Port = 8780)
-$env:PATH = "C:\msys64\mingw64\bin;$env:PATH"
+# Locate the MinGW GCC toolchain: prefer the .tools junction (created by build-local.ps1),
+# then fall back to a common msys64 install, then PATH.
+$mingwCandidates = @(
+    (Join-Path $PSScriptRoot '.tools\mingw\bin'),
+    'C:\msys64\mingw64\bin',
+)
+$mingwBin = ($mingwCandidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1)
+if ($mingwBin) { $env:PATH = "$mingwBin;$env:PATH" }
 $env:CARGO_INCREMENTAL = "0"
 if (-not $env:GHOST_LOG) { $env:GHOST_LOG = "ghost=info" }
 Set-Location $PSScriptRoot

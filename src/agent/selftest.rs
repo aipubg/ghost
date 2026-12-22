@@ -95,7 +95,10 @@ fn ctx(
 }
 
 fn opts(workflow: &str) -> TurnOptions {
-    TurnOptions { workflow: Some(workflow.into()), ..TurnOptions::default() }
+    TurnOptions {
+        workflow: Some(workflow.into()),
+        ..TurnOptions::default()
+    }
 }
 
 fn last_tool_result(calls: &[provider::Captured], call: usize) -> Option<(String, bool)> {
@@ -179,9 +182,12 @@ pub async fn mock_server(
                 let n = counter.fetch_add(1, Ordering::SeqCst);
                 // A handler may take its time, which must not hold up the test's own thread.
                 let asked = (path.clone(), body.clone());
-                let answered = tokio::task::spawn_blocking(move || handler(n, &asked.0, &asked.1)).await;
+                let answered =
+                    tokio::task::spawn_blocking(move || handler(n, &asked.0, &asked.1)).await;
                 log.lock().unwrap().push((path, headers, body));
-                let Ok((status, ctype, payload)) = answered else { return };
+                let Ok((status, ctype, payload)) = answered else {
+                    return;
+                };
                 let resp = format!(
                     "HTTP/1.1 {status} X\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
                     payload.len()
@@ -1450,11 +1456,31 @@ pub async fn patterns_learned_and_injected() -> Result<()> {
     .await?;
     ensure!(ans1.contains("test.txt"), "answer received");
 
-    ensure!(patterns::context_block(&shared.db, "inspect test.txt lines").is_empty(), "unconfirmed runs must not teach the model");
-    let id: String = shared.db.with(|c| Ok(c.query_row("SELECT id FROM learning_observations ORDER BY ts DESC LIMIT 1", [], |r| r.get(0))?))?;
-    let feedback = run_turn(shared.clone(), p.clone(), rec.clone(), Config::default(),
-        &format!("/feedback {id} success"), opts("quick"), CancellationToken::new()).await?;
-    ensure!(feedback.contains("learned"), "explicit feedback promotes the observation");
+    ensure!(
+        patterns::context_block(&shared.db, "inspect test.txt lines").is_empty(),
+        "unconfirmed runs must not teach the model"
+    );
+    let id: String = shared.db.with(|c| {
+        Ok(c.query_row(
+            "SELECT id FROM learning_observations ORDER BY ts DESC LIMIT 1",
+            [],
+            |r| r.get(0),
+        )?)
+    })?;
+    let feedback = run_turn(
+        shared.clone(),
+        p.clone(),
+        rec.clone(),
+        Config::default(),
+        &format!("/feedback {id} success"),
+        opts("quick"),
+        CancellationToken::new(),
+    )
+    .await?;
+    ensure!(
+        feedback.contains("learned"),
+        "explicit feedback promotes the observation"
+    );
     let count: i64 = shared
         .db
         .with(|c| Ok(c.query_row("SELECT COUNT(*) FROM verified_patterns", [], |r| r.get(0))?))?;
@@ -1555,20 +1581,47 @@ mod tests {
     async fn discovery_activates_tools_and_reduces_payload() {
         let (shared, rec, _) = setup(None, Recorder::default()).unwrap();
         let p = Scripted::new(|_, n| match n {
-            0 => Scripted::tool("discover", "search_tools", json!({"query":"ghost_claw_cron_list"})),
+            0 => Scripted::tool(
+                "discover",
+                "search_tools",
+                json!({"query":"ghost_claw_cron_list"}),
+            ),
             1 => Scripted::tool("use", "ghost_claw_cron_list", json!({})),
             _ => Scripted::text("done"),
         });
         let c = ctx(&shared, p.clone(), rec.clone(), "test");
         let all = tools::specs(tools::Access::All, &c);
         let active = super::super::catalog::initial(&all, "test");
-        let bytes = |list: &[provider::ToolSpec]| list.iter().map(|t| t.name.len() + t.description.len() + t.input_schema.to_string().len()).sum::<usize>();
-        println!("Tool catalog: {} tools / {} bytes; initial: {} tools / {} bytes", all.len(), bytes(&all), active.len(), bytes(&active));
+        let bytes = |list: &[provider::ToolSpec]| {
+            list.iter()
+                .map(|t| t.name.len() + t.description.len() + t.input_schema.to_string().len())
+                .sum::<usize>()
+        };
+        println!(
+            "Tool catalog: {} tools / {} bytes; initial: {} tools / {} bytes",
+            all.len(),
+            bytes(&all),
+            active.len(),
+            bytes(&active)
+        );
         assert!(all.len() > 128);
         assert!(active.len() <= 64 && bytes(&active) < bytes(&all) / 2);
-        run_turn(shared, p.clone(), rec, Config::default(), "inspect channels", opts("quick"), CancellationToken::new()).await.unwrap();
+        run_turn(
+            shared,
+            p.clone(),
+            rec,
+            Config::default(),
+            "inspect channels",
+            opts("quick"),
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
         let calls = p.calls();
-        assert!(calls[1].tool_names.iter().any(|n| n == "ghost_claw_cron_list"));
+        assert!(calls[1]
+            .tool_names
+            .iter()
+            .any(|n| n == "ghost_claw_cron_list"));
         assert!(!last_tool_result(&calls, 2).unwrap().1);
     }
 
@@ -1579,11 +1632,25 @@ mod tests {
         let c = ctx(&shared, provider, rec, "test");
         let bad = tools::run(&c, "run_shell", &json!("{broken")).await;
         assert!(bad.is_error && bad.text.contains("JSON object"));
-        let failed = tools::run(&c, "run_shell", &json!({"command": "Write-Output proof; exit 7", "timeout_secs": 10})).await;
-        assert!(failed.is_error && failed.text.contains("exit code 7"), "{}", failed.text);
+        let failed = tools::run(
+            &c,
+            "run_shell",
+            &json!({"command": "Write-Output proof; exit 7", "timeout_secs": 10}),
+        )
+        .await;
+        assert!(
+            failed.is_error && failed.text.contains("exit code 7"),
+            "{}",
+            failed.text
+        );
         let path = dir.join("must-not-exist.txt");
         c.cancel.cancel();
-        let cancelled = tools::run(&c, "write_file", &json!({"path": path, "content": "unexpected"})).await;
+        let cancelled = tools::run(
+            &c,
+            "write_file",
+            &json!({"path": path, "content": "unexpected"}),
+        )
+        .await;
         assert!(cancelled.is_error);
         assert!(!path.exists());
         assert!(c.trail.lock().unwrap().iter().all(|s| !s.ok));
@@ -1592,24 +1659,38 @@ mod tests {
     #[tokio::test]
     async fn durable_memory_requires_real_user_choice() {
         for (selection, expected) in [("save", true), ("skip", false)] {
-            let recorder = Recorder { on_choice: Some(Box::new(move |shared, panel| {
-                shared.choices.choose(&panel.id, selection).unwrap();
-            })), ..Default::default() };
+            let recorder = Recorder {
+                on_choice: Some(Box::new(move |shared, panel| {
+                    shared.choices.choose(&panel.id, selection).unwrap();
+                })),
+                ..Default::default()
+            };
             let (shared, rec, _) = setup(None, recorder).unwrap();
             let provider = Scripted::new(|_, _| Scripted::text("unused"));
             let c = ctx(&shared, provider, rec, "ordinary work");
             let result = tools::run(&c, "remember", &json!({"fact": "User prefers rust"})).await;
             assert_eq!(!result.is_error, expected);
-            let count: i64 = shared.db.with(|c| Ok(c.query_row("SELECT COUNT(*) FROM memories", [], |r| r.get(0))?)).unwrap();
+            let count: i64 = shared
+                .db
+                .with(|c| Ok(c.query_row("SELECT COUNT(*) FROM memories", [], |r| r.get(0))?))
+                .unwrap();
             assert_eq!(count, i64::from(expected));
         }
         // Background turns must never bypass confirmation even on an exact request/fact match.
         let (shared, rec, _) = setup(None, Recorder::default()).unwrap();
-        let mut bg = ctx(&shared, Scripted::new(|_, _| Scripted::text("unused")), rec, "remember that User prefers rust");
+        let mut bg = ctx(
+            &shared,
+            Scripted::new(|_, _| Scripted::text("unused")),
+            rec,
+            "remember that User prefers rust",
+        );
         bg.background = true;
         let bg_res = tools::run(&bg, "remember", &json!({"fact": "User prefers rust"})).await;
         assert!(bg_res.is_error);
-        let bg_count: i64 = shared.db.with(|c| Ok(c.query_row("SELECT COUNT(*) FROM memories", [], |r| r.get(0))?)).unwrap();
+        let bg_count: i64 = shared
+            .db
+            .with(|c| Ok(c.query_row("SELECT COUNT(*) FROM memories", [], |r| r.get(0))?))
+            .unwrap();
         assert_eq!(bg_count, 0);
     }
 
@@ -1674,7 +1755,11 @@ mod tests {
         .await?;
         ensure!(answer == "Parallel batch verified.", "answer: {answer}");
         let calls = p.calls();
-        ensure!(calls.len() == 2, "expected 2 model rounds, got {}", calls.len());
+        ensure!(
+            calls.len() == 2,
+            "expected 2 model rounds, got {}",
+            calls.len()
+        );
         let (r1_text, r1_err) = last_tool_result(&calls, 1).context("first call result")?;
         ensure!(
             !r1_err && r1_text.contains("beta") && r1_text.contains("gamma"),
@@ -1724,7 +1809,8 @@ mod tests {
     async fn spawn_agents_runs_parallel_with_private_and_shared_memory() -> Result<()> {
         let p = Scripted::new(|req, n| {
             let prompt = super::provider::last_user_text(req);
-            if n == 0 && !prompt.contains("[subagent:") && !req.system.contains("Your agent_id is") {
+            if n == 0 && !prompt.contains("[subagent:") && !req.system.contains("Your agent_id is")
+            {
                 Scripted::tool(
                     "team1",
                     "spawn_agents",
@@ -1742,7 +1828,9 @@ mod tests {
             } else if req.system.contains("web_researcher") {
                 Scripted::text("Public research done: v2 endpoints verified.")
             } else if req.system.contains("independent verification agent") {
-                Scripted::text(r#"{"passed":true,"evidence":["Verified parallel subagent result"],"issues":[],"artifacts":[]}"#)
+                Scripted::text(
+                    r#"{"passed":true,"evidence":["Verified parallel subagent result"],"issues":[],"artifacts":[]}"#,
+                )
             } else {
                 Scripted::text("Synthesized parallel subagent findings.")
             }
@@ -1762,10 +1850,21 @@ mod tests {
             answer.contains("Synthesized parallel subagent findings"),
             "expected final synthesis, got: {answer}"
         );
-        let state=super::super::learning::status(&shared.db)?;
-        ensure!(state["findings"].as_array().unwrap().iter().any(|f|f["claim"].as_str().unwrap_or("").contains("8080") && f["status"]=="candidate"), "subagent output must be a reviewable candidate");
-        let shared_ctx=super::super::learning::context(&shared.db,"web_researcher","8080");
-        ensure!(shared_ctx.is_empty(), "unverified subagent statements cannot become shared facts");
+        let state = super::super::learning::status(&shared.db)?;
+        ensure!(
+            state["findings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|f| f["claim"].as_str().unwrap_or("").contains("8080")
+                    && f["status"] == "candidate"),
+            "subagent output must be a reviewable candidate"
+        );
+        let shared_ctx = super::super::learning::context(&shared.db, "web_researcher", "8080");
+        ensure!(
+            shared_ctx.is_empty(),
+            "unverified subagent statements cannot become shared facts"
+        );
         Ok(())
     }
 }

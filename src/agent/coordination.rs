@@ -122,7 +122,9 @@ impl Default for Job {
     }
 }
 
-fn read_tools() -> String { "read".into() }
+fn read_tools() -> String {
+    "read".into()
+}
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Plan {
@@ -141,14 +143,21 @@ impl Plan {
         let mut seen: HashSet<String> = self.managers.iter().map(|m| m.id.clone()).collect();
         let mut to_add = Vec::new();
         for j in &self.jobs {
-            if let Some(m) = j.manager.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            if let Some(m) = j
+                .manager
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
                 if seen.insert(m.to_owned()) {
                     to_add.push(ManagerSpec {
                         id: m.to_owned(),
                         role: format!("Task Manager for {m}"),
                         parent_manager: None,
                         objective: format!("Coordinate, verify, and consolidate '{m}' subtasks"),
-                        completion_criteria: vec![format!("All subtasks under manager '{m}' verified")],
+                        completion_criteria: vec![format!(
+                            "All subtasks under manager '{m}' verified"
+                        )],
                     });
                 }
             }
@@ -163,7 +172,11 @@ impl Plan {
             let mut tools = Vec::new();
             let mut est_tokens: u64 = 0;
             for j in &self.jobs {
-                est_tokens = est_tokens.saturating_add(if j.estimated_tokens > 0 { j.estimated_tokens } else { 4_000 });
+                est_tokens = est_tokens.saturating_add(if j.estimated_tokens > 0 {
+                    j.estimated_tokens
+                } else {
+                    4_000
+                });
                 for t in &j.required_tools {
                     if !tools.contains(t) {
                         tools.push(t.clone());
@@ -186,25 +199,46 @@ impl Plan {
         }
         let mut ids = HashSet::new();
         for j in &self.jobs {
-            if j.id.is_empty() || j.id.len() > 128 || !j.id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-') {
+            if j.id.is_empty()
+                || j.id.len() > 128
+                || !j
+                    .id
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
+            {
                 bail!("job ID must be 1..128 ASCII letters, digits, '_' or '-'");
             }
-            if !ids.insert(j.id.as_str()) { bail!("duplicate job ID: {}", j.id); }
+            if !ids.insert(j.id.as_str()) {
+                bail!("duplicate job ID: {}", j.id);
+            }
             if j.role.trim().is_empty() || j.task.trim().is_empty() || j.task.len() > 100_000 {
                 bail!("job {} requires a role and bounded nonempty task", j.id);
             }
             if !matches!(j.tools.as_str(), "none" | "read" | "read_only" | "all") {
                 bail!("job {} has invalid tool access", j.id);
             }
-            if j.completion_criteria.is_empty() || j.completion_criteria.len() > 32 || j.completion_criteria.iter().any(|s| s.trim().is_empty() || s.len() > 8192) {
+            if j.completion_criteria.is_empty()
+                || j.completion_criteria.len() > 32
+                || j.completion_criteria
+                    .iter()
+                    .any(|s| s.trim().is_empty() || s.len() > 8192)
+            {
                 bail!("job {} requires 1..32 nonempty completion criteria", j.id);
             }
-            if j.resources.len() > 64 || j.resources.iter().any(|r| r.trim().is_empty() || r.len() > 4096) {
+            if j.resources.len() > 64
+                || j.resources
+                    .iter()
+                    .any(|r| r.trim().is_empty() || r.len() > 4096)
+            {
                 bail!("job {} has invalid resources", j.id);
             }
-            if j.deps.len() > MAX_JOBS { bail!("too many dependencies for {}", j.id); }
+            if j.deps.len() > MAX_JOBS {
+                bail!("too many dependencies for {}", j.id);
+            }
             let unique: HashSet<_> = j.deps.iter().collect();
-            if unique.len() != j.deps.len() { bail!("duplicate dependencies for {}", j.id); }
+            if unique.len() != j.deps.len() {
+                bail!("duplicate dependencies for {}", j.id);
+            }
         }
         for j in &self.jobs {
             for d in &j.deps {
@@ -218,10 +252,16 @@ impl Plan {
         loop {
             let before = done.len();
             for j in &self.jobs {
-                if j.deps.iter().all(|d| done.contains(d)) { done.insert(j.id.clone()); }
+                if j.deps.iter().all(|d| done.contains(d)) {
+                    done.insert(j.id.clone());
+                }
             }
-            if done.len() == self.jobs.len() { return Ok(()); }
-            if done.len() == before { bail!("plan contains a dependency cycle"); }
+            if done.len() == self.jobs.len() {
+                return Ok(());
+            }
+            if done.len() == before {
+                bail!("plan contains a dependency cycle");
+            }
         }
     }
 
@@ -238,7 +278,8 @@ impl Plan {
                 bail!("duplicate manager ID: {}", m.id);
             }
         }
-        let by_id: HashMap<&str, &ManagerSpec> = self.managers.iter().map(|m| (m.id.as_str(), m)).collect();
+        let by_id: HashMap<&str, &ManagerSpec> =
+            self.managers.iter().map(|m| (m.id.as_str(), m)).collect();
         for m in &self.managers {
             let mut cur = m.parent_manager.as_deref();
             let mut depth = 0usize;
@@ -263,7 +304,8 @@ impl Plan {
     /// Topological order of managers (leaf sub-managers first, root managers last) so
     /// sub-managers consolidate before parent Task Managers.
     pub fn managers_bottom_up(&self) -> Vec<ManagerSpec> {
-        let by_id: HashMap<&str, &ManagerSpec> = self.managers.iter().map(|m| (m.id.as_str(), m)).collect();
+        let by_id: HashMap<&str, &ManagerSpec> =
+            self.managers.iter().map(|m| (m.id.as_str(), m)).collect();
         let depth_of = |id: &str| -> usize {
             let mut d = 0usize;
             let mut cur = by_id.get(id).and_then(|m| m.parent_manager.as_deref());
@@ -271,22 +313,37 @@ impl Plan {
             while let Some(p) = cur {
                 d += 1;
                 guard += 1;
-                if guard > MAX_MANAGER_DEPTH { break; }
+                if guard > MAX_MANAGER_DEPTH {
+                    break;
+                }
                 cur = by_id.get(p).and_then(|m| m.parent_manager.as_deref());
             }
             d
         };
         let mut list = self.managers.clone();
-        list.sort_by(|a, b| depth_of(&b.id).cmp(&depth_of(&a.id)).then_with(|| a.id.cmp(&b.id)));
+        list.sort_by(|a, b| {
+            depth_of(&b.id)
+                .cmp(&depth_of(&a.id))
+                .then_with(|| a.id.cmp(&b.id))
+        });
         list
     }
 
     /// Only independently verified completions should be included in `completed`.
-    pub fn ready<'a>(&'a self, completed: &HashSet<String>, running: &HashSet<String>) -> Vec<&'a Job> {
-        let mut ready: Vec<_> = self.jobs.iter().filter(|j| {
-            !completed.contains(&j.id) && !running.contains(&j.id)
-                && j.deps.iter().all(|d| completed.contains(d))
-        }).collect();
+    pub fn ready<'a>(
+        &'a self,
+        completed: &HashSet<String>,
+        running: &HashSet<String>,
+    ) -> Vec<&'a Job> {
+        let mut ready: Vec<_> = self
+            .jobs
+            .iter()
+            .filter(|j| {
+                !completed.contains(&j.id)
+                    && !running.contains(&j.id)
+                    && j.deps.iter().all(|d| completed.contains(d))
+            })
+            .collect();
         ready.sort_by(|a, b| b.priority.cmp(&a.priority).then_with(|| a.id.cmp(&b.id)));
         ready
     }
@@ -297,9 +354,13 @@ impl Plan {
         loop {
             let before = affected.len();
             for j in &self.jobs {
-                if j.deps.iter().any(|d| affected.contains(d)) { affected.insert(j.id.clone()); }
+                if j.deps.iter().any(|d| affected.contains(d)) {
+                    affected.insert(j.id.clone());
+                }
             }
-            if before == affected.len() { break; }
+            if before == affected.len() {
+                break;
+            }
         }
         affected.remove(id);
         affected
@@ -309,17 +370,25 @@ impl Plan {
     /// replacement subgraph). Preserves upstream dependencies of `target_id`, rewires downstream
     /// dependants to the leaf node(s) of `replacement_jobs`, validates the resulting DAG atomically,
     /// and returns the set of transitive dependant IDs that were invalidated.
-    pub fn replan_subgraph(&mut self, target_id: &str, mut replacement_jobs: Vec<Job>) -> Result<HashSet<String>> {
+    pub fn replan_subgraph(
+        &mut self,
+        target_id: &str,
+        mut replacement_jobs: Vec<Job>,
+    ) -> Result<HashSet<String>> {
         if replacement_jobs.is_empty() {
             bail!("replacement subgraph must contain at least one job");
         }
-        let target_idx = self.jobs.iter().position(|j| j.id == target_id)
+        let target_idx = self
+            .jobs
+            .iter()
+            .position(|j| j.id == target_id)
             .with_context(|| format!("unknown target job {target_id} for replanning"))?;
         let orig_deps = self.jobs[target_idx].deps.clone();
         let orig_manager = self.jobs[target_idx].manager.clone();
         let descendants = self.descendants(target_id);
 
-        let replacement_ids: HashSet<String> = replacement_jobs.iter().map(|j| j.id.clone()).collect();
+        let replacement_ids: HashSet<String> =
+            replacement_jobs.iter().map(|j| j.id.clone()).collect();
         if replacement_ids.len() != replacement_jobs.len() {
             bail!("duplicate job IDs in replacement subgraph");
         }
@@ -338,10 +407,17 @@ impl Plan {
         }
 
         // Leaf jobs of replacement_jobs (not depended on by any other replacement job).
-        let depended_within: HashSet<String> = replacement_jobs.iter()
-            .flat_map(|j| j.deps.iter().filter(|d| replacement_ids.contains(*d)).cloned())
+        let depended_within: HashSet<String> = replacement_jobs
+            .iter()
+            .flat_map(|j| {
+                j.deps
+                    .iter()
+                    .filter(|d| replacement_ids.contains(*d))
+                    .cloned()
+            })
             .collect();
-        let leaves: Vec<String> = replacement_jobs.iter()
+        let leaves: Vec<String> = replacement_jobs
+            .iter()
             .filter(|j| !depended_within.contains(&j.id))
             .map(|j| j.id.clone())
             .collect();
@@ -356,7 +432,10 @@ impl Plan {
         let existing_ids: HashSet<String> = candidate.jobs.iter().map(|j| j.id.clone()).collect();
         for rj in &replacement_jobs {
             if existing_ids.contains(&rj.id) {
-                bail!("replacement job ID {} collides with existing plan job", rj.id);
+                bail!(
+                    "replacement job ID {} collides with existing plan job",
+                    rj.id
+                );
             }
         }
         for job in &mut candidate.jobs {
@@ -433,17 +512,24 @@ pub struct ResourceCoordinator {
     inner: Arc<Inner>,
 }
 
-pub static RESOURCE_COORDINATOR: Lazy<ResourceCoordinator> = Lazy::new(ResourceCoordinator::default);
+pub static RESOURCE_COORDINATOR: Lazy<ResourceCoordinator> =
+    Lazy::new(ResourceCoordinator::default);
 
 /// Resource identifiers are case insensitive and slash normalized. File paths
 /// must be absolute/canonicalized by the tool adapter before reaching this layer;
 /// this name service cannot resolve symlinks, drive aliases or filesystem IDs.
 pub fn normalize_resource(resource: &str) -> String {
-    resource.trim().replace('\\', "/").trim_end_matches('/').to_lowercase()
+    resource
+        .trim()
+        .replace('\\', "/")
+        .trim_end_matches('/')
+        .to_lowercase()
 }
 
 fn overlaps(a: &str, b: &str) -> bool {
-    a == "*" || b == "*" || a == b
+    a == "*"
+        || b == "*"
+        || a == b
         || a.strip_prefix(b).is_some_and(|s| s.starts_with('/'))
         || b.strip_prefix(a).is_some_and(|s| s.starts_with('/'))
 }
@@ -460,11 +546,14 @@ trait LeaseExt {
     fn resource_placeholder(&self) -> &str;
 }
 impl LeaseExt for Lease {
-    fn resource_placeholder(&self) -> &str { "" }
+    fn resource_placeholder(&self) -> &str {
+        ""
+    }
 }
 
 fn conflicts_on(req_mode: ResourceMode, held: &[Lease]) -> bool {
-    held.iter().any(|l| req_mode == ResourceMode::Exclusive || l.mode == ResourceMode::Exclusive)
+    held.iter()
+        .any(|l| req_mode == ResourceMode::Exclusive || l.mode == ResourceMode::Exclusive)
 }
 
 fn blocking_holders<'a>(
@@ -520,17 +609,40 @@ fn creates_wait_cycle(
 
 impl ResourceCoordinator {
     #[cfg(test)]
-    pub fn new() -> Self { Self::default() }
+    pub fn new() -> Self {
+        Self::default()
+    }
 
     /// Acquire the complete set (defaulting to Exclusive) or none, eliminating hold-and-wait deadlocks.
     #[cfg(test)]
-    pub async fn acquire(&self, owner: &str, resources: &[String], cancel: &CancellationToken, timeout: Duration) -> Result<LeaseGuard> {
-        self.acquire_with_lease(owner, resources, cancel, timeout, Duration::from_secs(300)).await
+    pub async fn acquire(
+        &self,
+        owner: &str,
+        resources: &[String],
+        cancel: &CancellationToken,
+        timeout: Duration,
+    ) -> Result<LeaseGuard> {
+        self.acquire_with_lease(owner, resources, cancel, timeout, Duration::from_secs(300))
+            .await
     }
 
-    pub async fn acquire_with_lease(&self, owner: &str, resources: &[String], cancel: &CancellationToken, timeout: Duration, lease_duration: Duration) -> Result<LeaseGuard> {
-        let reqs: Vec<ResourceRequest> = resources.iter().map(|r| ResourceRequest { resource: r.clone(), mode: ResourceMode::Exclusive }).collect();
-        self.acquire_modes_with_lease(owner, &reqs, cancel, timeout, lease_duration).await
+    pub async fn acquire_with_lease(
+        &self,
+        owner: &str,
+        resources: &[String],
+        cancel: &CancellationToken,
+        timeout: Duration,
+        lease_duration: Duration,
+    ) -> Result<LeaseGuard> {
+        let reqs: Vec<ResourceRequest> = resources
+            .iter()
+            .map(|r| ResourceRequest {
+                resource: r.clone(),
+                mode: ResourceMode::Exclusive,
+            })
+            .collect();
+        self.acquire_modes_with_lease(owner, &reqs, cancel, timeout, lease_duration)
+            .await
     }
 
     pub async fn acquire_modes_with_lease(
@@ -587,15 +699,24 @@ impl ResourceCoordinator {
                     || reqs.iter().any(|(req_name, req_mode)| {
                         state.locks.iter().any(|(held_name, leases)| {
                             overlaps(req_name, held_name)
-                                && leases.iter().any(|l| l.owner == owner && (*req_mode == ResourceMode::Exclusive || l.mode == ResourceMode::Exclusive))
+                                && leases.iter().any(|l| {
+                                    l.owner == owner
+                                        && (*req_mode == ResourceMode::Exclusive
+                                            || l.mode == ResourceMode::Exclusive)
+                                })
                         })
                     });
 
                 if !conflict {
                     state.waiting_for.remove(owner);
-                    state.next_token = state.next_token.checked_add(1).ok_or_else(|| anyhow::anyhow!("resource fencing token exhausted"))?;
+                    state.next_token = state
+                        .next_token
+                        .checked_add(1)
+                        .ok_or_else(|| anyhow::anyhow!("resource fencing token exhausted"))?;
                     let token = state.next_token;
-                    let expires = Instant::now().checked_add(lease_duration).ok_or_else(|| anyhow::anyhow!("lease duration overflow"))?;
+                    let expires = Instant::now()
+                        .checked_add(lease_duration)
+                        .ok_or_else(|| anyhow::anyhow!("lease duration overflow"))?;
                     for (r, mode) in &reqs {
                         state.locks.entry(r.clone()).or_default().push(Lease {
                             owner: owner.to_owned(),
@@ -612,7 +733,12 @@ impl ResourceCoordinator {
                     }
                     state.metrics.total_wait_ms += start.elapsed().as_millis() as u64;
                     let names: Vec<String> = reqs.iter().map(|(r, _)| r.clone()).collect();
-                    return Ok(LeaseGuard { inner: self.inner.clone(), names, token, expires });
+                    return Ok(LeaseGuard {
+                        inner: self.inner.clone(),
+                        names,
+                        token,
+                        expires,
+                    });
                 }
 
                 if creates_wait_cycle(&state.locks, &state.waiting_for, owner, &reqs) {
@@ -655,11 +781,19 @@ impl ResourceCoordinator {
                     token: l.token,
                     mode: l.mode,
                     expired: now >= l.expires,
-                    remaining_ms: l.expires.saturating_duration_since(now).as_millis().min(u64::MAX as u128) as u64,
+                    remaining_ms: l
+                        .expires
+                        .saturating_duration_since(now)
+                        .as_millis()
+                        .min(u64::MAX as u128) as u64,
                 });
             }
         }
-        result.sort_by(|a, b| a.resource.cmp(&b.resource).then_with(|| a.token.cmp(&b.token)));
+        result.sort_by(|a, b| {
+            a.resource
+                .cmp(&b.resource)
+                .then_with(|| a.token.cmp(&b.token))
+        });
         result
     }
 
@@ -683,14 +817,21 @@ pub struct LeaseGuard {
 
 impl LeaseGuard {
     #[cfg(test)]
-    pub fn token(&self) -> u64 { self.token }
+    pub fn token(&self) -> u64 {
+        self.token
+    }
 
     #[cfg(test)]
     pub fn check_valid(&self) -> Result<()> {
-        if Instant::now() >= self.expires { bail!("resource lease expired; stop tools before releasing ownership"); }
+        if Instant::now() >= self.expires {
+            bail!("resource lease expired; stop tools before releasing ownership");
+        }
         let state = self.inner.state.lock().unwrap_or_else(|p| p.into_inner());
         if self.names.iter().any(|r| {
-            !state.locks.get(r).is_some_and(|leases| leases.iter().any(|l| l.token == self.token))
+            !state
+                .locks
+                .get(r)
+                .is_some_and(|leases| leases.iter().any(|l| l.token == self.token))
         }) {
             bail!("resource fencing token no longer owns its resource set");
         }
@@ -700,8 +841,12 @@ impl LeaseGuard {
     #[cfg(test)]
     pub fn renew(&mut self, duration: Duration) -> Result<()> {
         self.check_valid()?;
-        if duration.is_zero() { bail!("lease renewal must have positive duration"); }
-        let expires = Instant::now().checked_add(duration).ok_or_else(|| anyhow::anyhow!("lease duration overflow"))?;
+        if duration.is_zero() {
+            bail!("lease renewal must have positive duration");
+        }
+        let expires = Instant::now()
+            .checked_add(duration)
+            .ok_or_else(|| anyhow::anyhow!("lease duration overflow"))?;
         let mut state = self.inner.state.lock().unwrap_or_else(|p| p.into_inner());
         for r in &self.names {
             if let Some(leases) = state.locks.get_mut(r) {
@@ -775,7 +920,9 @@ fn disk_digest(path: &Path) -> Result<Option<(String, u64)>> {
 
 impl FileVersionTracker {
     #[cfg(test)]
-    pub fn new() -> Self { Self::default() }
+    pub fn new() -> Self {
+        Self::default()
+    }
 
     pub fn observe_read(&self, path: &Path, owner: &str) -> Result<Option<FileVersion>> {
         let key = norm_file_key(path);
@@ -834,14 +981,17 @@ impl FileVersionTracker {
                     v.updated_ms = now;
                 }
                 None => {
-                    st.files.insert(key.clone(), FileVersion {
-                        path: key.clone(),
-                        version: 1,
-                        sha256: disk_hash.clone(),
-                        bytes: *disk_len,
-                        last_owner: "external".into(),
-                        updated_ms: now,
-                    });
+                    st.files.insert(
+                        key.clone(),
+                        FileVersion {
+                            path: key.clone(),
+                            version: 1,
+                            sha256: disk_hash.clone(),
+                            bytes: *disk_len,
+                            last_owner: "external".into(),
+                            updated_ms: now,
+                        },
+                    );
                 }
                 _ => {}
             }
@@ -872,7 +1022,10 @@ impl FileVersionTracker {
             }
         } else if let Some(exp_v) = expected_version {
             if exp_v != 0 {
-                bail!("concurrent file conflict: expected version {exp_v}, but {} does not exist yet", path.display());
+                bail!(
+                    "concurrent file conflict: expected version {exp_v}, but {} does not exist yet",
+                    path.display()
+                );
             }
         }
         Ok(())
@@ -908,7 +1061,6 @@ impl FileVersionTracker {
         st.seen.insert((key, owner.to_owned()), (ver.version, hash));
         ver
     }
-
 }
 
 #[cfg(test)]
@@ -933,11 +1085,30 @@ mod tests {
 
     #[test]
     fn rejects_invalid_dags_and_accepts_diamond() {
-        let p = Plan { jobs: vec![job("a", &[]), job("b", &["a"]), job("c", &["a"]), job("d", &["b", "c"])], ..Default::default() };
+        let p = Plan {
+            jobs: vec![
+                job("a", &[]),
+                job("b", &["a"]),
+                job("c", &["a"]),
+                job("d", &["b", "c"]),
+            ],
+            ..Default::default()
+        };
         p.validate().unwrap();
         assert_eq!(p.descendants("a").len(), 3);
-        for jobs in [vec![], vec![job("a", &[]), job("a", &[])], vec![job("a", &["missing"])], vec![job("a", &["a"])], vec![job("a", &["b"]), job("b", &["a"])]] {
-            assert!(Plan { jobs, ..Default::default() }.validate().is_err());
+        for jobs in [
+            vec![],
+            vec![job("a", &[]), job("a", &[])],
+            vec![job("a", &["missing"])],
+            vec![job("a", &["a"])],
+            vec![job("a", &["b"]), job("b", &["a"])],
+        ] {
+            assert!(Plan {
+                jobs,
+                ..Default::default()
+            }
+            .validate()
+            .is_err());
         }
     }
 
@@ -963,10 +1134,21 @@ mod tests {
 
     #[test]
     fn readiness_requires_verified_dependencies_and_prioritizes() {
-        let mut high = job("b", &["a"]); high.priority = 9;
-        let p = Plan { jobs: vec![job("a", &[]), high, job("c", &["a"])], ..Default::default() };
-        assert_eq!(p.ready(&HashSet::new(), &HashSet::from(["a".into()])).len(), 0);
-        let ids: Vec<_> = p.ready(&HashSet::from(["a".into()]), &HashSet::new()).into_iter().map(|j| j.id.as_str()).collect();
+        let mut high = job("b", &["a"]);
+        high.priority = 9;
+        let p = Plan {
+            jobs: vec![job("a", &[]), high, job("c", &["a"])],
+            ..Default::default()
+        };
+        assert_eq!(
+            p.ready(&HashSet::new(), &HashSet::from(["a".into()])).len(),
+            0
+        );
+        let ids: Vec<_> = p
+            .ready(&HashSet::from(["a".into()]), &HashSet::new())
+            .into_iter()
+            .map(|j| j.id.as_str())
+            .collect();
         assert_eq!(ids, ["b", "c"]);
     }
 
@@ -974,15 +1156,67 @@ mod tests {
     async fn shared_readers_run_concurrently_while_exclusive_writer_blocks() {
         let c = ResourceCoordinator::new();
         let cancel = CancellationToken::new();
-        let r1 = c.acquire_modes_with_lease("reader-1", &[ResourceRequest { resource: "file:doc.txt".into(), mode: ResourceMode::Shared }], &cancel, Duration::from_secs(1), Duration::from_secs(10)).await.unwrap();
-        let r2 = c.acquire_modes_with_lease("reader-2", &[ResourceRequest { resource: "file:doc.txt".into(), mode: ResourceMode::Shared }], &cancel, Duration::from_secs(1), Duration::from_secs(10)).await.unwrap();
+        let r1 = c
+            .acquire_modes_with_lease(
+                "reader-1",
+                &[ResourceRequest {
+                    resource: "file:doc.txt".into(),
+                    mode: ResourceMode::Shared,
+                }],
+                &cancel,
+                Duration::from_secs(1),
+                Duration::from_secs(10),
+            )
+            .await
+            .unwrap();
+        let r2 = c
+            .acquire_modes_with_lease(
+                "reader-2",
+                &[ResourceRequest {
+                    resource: "file:doc.txt".into(),
+                    mode: ResourceMode::Shared,
+                }],
+                &cancel,
+                Duration::from_secs(1),
+                Duration::from_secs(10),
+            )
+            .await
+            .unwrap();
         assert_eq!(c.snapshot().len(), 2);
         // Exclusive writer cannot enter while readers hold Shared leases.
-        assert!(c.acquire("writer", &["file:doc.txt".into()], &cancel, Duration::from_millis(15)).await.is_err());
+        assert!(c
+            .acquire(
+                "writer",
+                &["file:doc.txt".into()],
+                &cancel,
+                Duration::from_millis(15)
+            )
+            .await
+            .is_err());
         drop((r1, r2));
-        let w = c.acquire("writer", &["file:doc.txt".into()], &cancel, Duration::from_secs(1)).await.unwrap();
+        let w = c
+            .acquire(
+                "writer",
+                &["file:doc.txt".into()],
+                &cancel,
+                Duration::from_secs(1),
+            )
+            .await
+            .unwrap();
         // Reader cannot enter while Exclusive writer holds lease.
-        assert!(c.acquire_modes_with_lease("reader-3", &[ResourceRequest { resource: "file:doc.txt".into(), mode: ResourceMode::Shared }], &cancel, Duration::from_millis(15), Duration::from_secs(10)).await.is_err());
+        assert!(c
+            .acquire_modes_with_lease(
+                "reader-3",
+                &[ResourceRequest {
+                    resource: "file:doc.txt".into(),
+                    mode: ResourceMode::Shared
+                }],
+                &cancel,
+                Duration::from_millis(15),
+                Duration::from_secs(10)
+            )
+            .await
+            .is_err());
         drop(w);
         assert!(c.metrics().deadlocks_prevented == 0);
     }
@@ -991,16 +1225,42 @@ mod tests {
     async fn wait_for_cycle_deadlock_is_detected_and_prevented_immediately() {
         let c = ResourceCoordinator::new();
         let cancel = CancellationToken::new();
-        let _a = c.acquire("owner-a", &["res:one".into()], &cancel, Duration::from_secs(1)).await.unwrap();
-        let _b = c.acquire("owner-b", &["res:two".into()], &cancel, Duration::from_secs(1)).await.unwrap();
+        let _a = c
+            .acquire(
+                "owner-a",
+                &["res:one".into()],
+                &cancel,
+                Duration::from_secs(1),
+            )
+            .await
+            .unwrap();
+        let _b = c
+            .acquire(
+                "owner-b",
+                &["res:two".into()],
+                &cancel,
+                Duration::from_secs(1),
+            )
+            .await
+            .unwrap();
         let c1 = c.clone();
         let k1 = cancel.clone();
         let wait_a = tokio::spawn(async move {
-            c1.acquire("owner-a", &["res:two".into()], &k1, Duration::from_secs(2)).await
+            c1.acquire("owner-a", &["res:two".into()], &k1, Duration::from_secs(2))
+                .await
         });
         tokio::time::sleep(Duration::from_millis(15)).await;
         // owner-b asking for res:one closes the cycle owner-a -> owner-b -> owner-a!
-        let err = c.acquire("owner-b", &["res:one".into()], &cancel, Duration::from_secs(2)).await.err().unwrap();
+        let err = c
+            .acquire(
+                "owner-b",
+                &["res:one".into()],
+                &cancel,
+                Duration::from_secs(2),
+            )
+            .await
+            .err()
+            .unwrap();
         assert!(format!("{err:#}").contains("deadlock"));
         assert!(c.metrics().deadlocks_prevented >= 1);
         cancel.cancel();
@@ -1018,57 +1278,150 @@ mod tests {
         let _v1_b = tracker.observe_read(&f, "agent-b").unwrap().unwrap();
         assert_eq!(v1_a.version, 1);
         // Agent A writes cleanly.
-        tracker.prepare_write(&f, "agent-a", Some(1), Some(&v1_a.sha256)).unwrap();
+        tracker
+            .prepare_write(&f, "agent-a", Some(1), Some(&v1_a.sha256))
+            .unwrap();
         std::fs::write(&f, "v2 by a").unwrap();
         let v2 = tracker.commit_write(&f, "agent-a", b"v2 by a");
         assert_eq!(v2.version, 2);
         // Agent B still believes version is 1 -> must fail with concurrent modification conflict!
-        let err = tracker.prepare_write(&f, "agent-b", None, None).unwrap_err();
+        let err = tracker
+            .prepare_write(&f, "agent-b", None, None)
+            .unwrap_err();
         assert!(format!("{err:#}").contains("conflict"));
         let _ = std::fs::remove_dir_all(dir);
     }
 
     #[tokio::test]
     async fn atomic_acquisition_never_partially_holds_resources() {
-        let c = ResourceCoordinator::new(); let cancel = CancellationToken::new();
-        let a = c.acquire("first", &["a".into()], &cancel, Duration::from_secs(1)).await.unwrap();
-        assert!(c.acquire("second", &["b".into(), "a".into()], &cancel, Duration::from_millis(5)).await.is_err());
+        let c = ResourceCoordinator::new();
+        let cancel = CancellationToken::new();
+        let a = c
+            .acquire("first", &["a".into()], &cancel, Duration::from_secs(1))
+            .await
+            .unwrap();
+        assert!(c
+            .acquire(
+                "second",
+                &["b".into(), "a".into()],
+                &cancel,
+                Duration::from_millis(5)
+            )
+            .await
+            .is_err());
         assert_eq!(c.snapshot().len(), 1);
-        let b = c.acquire("third", &["b".into()], &cancel, Duration::from_secs(1)).await.unwrap();
-        drop((a, b)); assert!(c.snapshot().is_empty());
+        let b = c
+            .acquire("third", &["b".into()], &cancel, Duration::from_secs(1))
+            .await
+            .unwrap();
+        drop((a, b));
+        assert!(c.snapshot().is_empty());
     }
 
     #[tokio::test]
     async fn reversed_resource_order_has_no_deadlock_and_tokens_increase() {
-        let c = ResourceCoordinator::new(); let cancel = CancellationToken::new();
-        let first = c.acquire("first", &["a".into(), "b".into()], &cancel, Duration::from_secs(1)).await.unwrap();
+        let c = ResourceCoordinator::new();
+        let cancel = CancellationToken::new();
+        let first = c
+            .acquire(
+                "first",
+                &["a".into(), "b".into()],
+                &cancel,
+                Duration::from_secs(1),
+            )
+            .await
+            .unwrap();
         let first_token = first.token();
-        let other = c.clone(); let child = cancel.clone();
-        let waiter = tokio::spawn(async move { other.acquire("second", &["b".into(), "a".into()], &child, Duration::from_secs(1)).await });
-        tokio::task::yield_now().await; assert!(!waiter.is_finished()); drop(first);
-        let second = waiter.await.unwrap().unwrap(); assert!(second.token() > first_token);
+        let other = c.clone();
+        let child = cancel.clone();
+        let waiter = tokio::spawn(async move {
+            other
+                .acquire(
+                    "second",
+                    &["b".into(), "a".into()],
+                    &child,
+                    Duration::from_secs(1),
+                )
+                .await
+        });
+        tokio::task::yield_now().await;
+        assert!(!waiter.is_finished());
+        drop(first);
+        let second = waiter.await.unwrap().unwrap();
+        assert!(second.token() > first_token);
     }
 
     #[tokio::test]
     async fn cancellation_leaves_no_ownership_and_hierarchical_names_conflict() {
-        let c = ResourceCoordinator::new(); let cancel = CancellationToken::new();
-        let held = c.acquire("first", &["file:C:\\Work".into()], &cancel, Duration::from_secs(1)).await.unwrap();
-        let other = c.clone(); let stop = cancel.child_token(); let task_stop = stop.clone();
-        let waiter = tokio::spawn(async move { other.acquire("second", &["file:c:/work/child.txt".into()], &task_stop, Duration::from_secs(1)).await });
-        tokio::task::yield_now().await; stop.cancel(); assert!(waiter.await.unwrap().is_err());
-        assert_eq!(c.snapshot().len(), 1); drop(held);
+        let c = ResourceCoordinator::new();
+        let cancel = CancellationToken::new();
+        let held = c
+            .acquire(
+                "first",
+                &["file:C:\\Work".into()],
+                &cancel,
+                Duration::from_secs(1),
+            )
+            .await
+            .unwrap();
+        let other = c.clone();
+        let stop = cancel.child_token();
+        let task_stop = stop.clone();
+        let waiter = tokio::spawn(async move {
+            other
+                .acquire(
+                    "second",
+                    &["file:c:/work/child.txt".into()],
+                    &task_stop,
+                    Duration::from_secs(1),
+                )
+                .await
+        });
+        tokio::task::yield_now().await;
+        stop.cancel();
+        assert!(waiter.await.unwrap().is_err());
+        assert_eq!(c.snapshot().len(), 1);
+        drop(held);
     }
 
     #[tokio::test]
     async fn expiry_never_steals_live_ownership_and_drop_recovers() {
-        let c = ResourceCoordinator::new(); let cancel = CancellationToken::new();
-        let mut held = c.acquire_with_lease("first", &["desktop".into()], &cancel, Duration::from_secs(1), Duration::from_millis(5)).await.unwrap();
+        let c = ResourceCoordinator::new();
+        let cancel = CancellationToken::new();
+        let mut held = c
+            .acquire_with_lease(
+                "first",
+                &["desktop".into()],
+                &cancel,
+                Duration::from_secs(1),
+                Duration::from_millis(5),
+            )
+            .await
+            .unwrap();
         tokio::time::sleep(Duration::from_millis(10)).await;
-        assert!(held.check_valid().is_err()); assert!(held.renew(Duration::from_secs(1)).is_err());
-        assert!(c.acquire("second", &["desktop".into()], &cancel, Duration::from_millis(5)).await.is_err());
+        assert!(held.check_valid().is_err());
+        assert!(held.renew(Duration::from_secs(1)).is_err());
+        assert!(c
+            .acquire(
+                "second",
+                &["desktop".into()],
+                &cancel,
+                Duration::from_millis(5)
+            )
+            .await
+            .is_err());
         drop(held);
-        let mut next = c.acquire("second", &["desktop".into()], &cancel, Duration::from_secs(1)).await.unwrap();
-        next.renew(Duration::from_secs(1)).unwrap(); next.check_valid().unwrap();
+        let mut next = c
+            .acquire(
+                "second",
+                &["desktop".into()],
+                &cancel,
+                Duration::from_secs(1),
+            )
+            .await
+            .unwrap();
+        next.renew(Duration::from_secs(1)).unwrap();
+        next.check_valid().unwrap();
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -1078,30 +1431,62 @@ mod tests {
         let writers = Arc::new(AtomicUsize::new(0));
         let mut tasks = tokio::task::JoinSet::new();
         for id in 0..24 {
-            let c = c.clone(); let writers = writers.clone();
+            let c = c.clone();
+            let writers = writers.clone();
             tasks.spawn(async move {
                 let cancel = CancellationToken::new();
-                let _lease = c.acquire(&format!("manager-{id}"), &["file:c:/shared/data".into()], &cancel, Duration::from_secs(2)).await.unwrap();
+                let _lease = c
+                    .acquire(
+                        &format!("manager-{id}"),
+                        &["file:c:/shared/data".into()],
+                        &cancel,
+                        Duration::from_secs(2),
+                    )
+                    .await
+                    .unwrap();
                 assert_eq!(writers.fetch_add(1, Ordering::SeqCst), 0);
                 tokio::task::yield_now().await;
                 assert_eq!(writers.fetch_sub(1, Ordering::SeqCst), 1);
             });
         }
-        while let Some(result) = tasks.join_next().await { result.unwrap(); }
+        while let Some(result) = tasks.join_next().await {
+            result.unwrap();
+        }
         assert!(c.snapshot().is_empty());
     }
 
     #[tokio::test]
     async fn panicked_worker_releases_guard_and_wildcard_excludes_other_domains() {
-        let c = ResourceCoordinator::new(); let other = c.clone();
+        let c = ResourceCoordinator::new();
+        let other = c.clone();
         let failed = tokio::spawn(async move {
             let cancel = CancellationToken::new();
-            let _lease = other.acquire("crashed", &["desktop".into()], &cancel, Duration::from_secs(1)).await.unwrap();
+            let _lease = other
+                .acquire(
+                    "crashed",
+                    &["desktop".into()],
+                    &cancel,
+                    Duration::from_secs(1),
+                )
+                .await
+                .unwrap();
             panic!("simulated worker panic");
         });
-        assert!(failed.await.is_err()); assert!(c.snapshot().is_empty());
+        assert!(failed.await.is_err());
+        assert!(c.snapshot().is_empty());
         let cancel = CancellationToken::new();
-        let _global = c.acquire("global", &["*".into()], &cancel, Duration::from_secs(1)).await.unwrap();
-        assert!(c.acquire("other", &["different-domain".into()], &cancel, Duration::from_millis(5)).await.is_err());
+        let _global = c
+            .acquire("global", &["*".into()], &cancel, Duration::from_secs(1))
+            .await
+            .unwrap();
+        assert!(c
+            .acquire(
+                "other",
+                &["different-domain".into()],
+                &cancel,
+                Duration::from_millis(5)
+            )
+            .await
+            .is_err());
     }
 }

@@ -23,7 +23,8 @@ use super::agent_factory::{AgentFactory, ManagedAgent};
 use super::coordination::{Job, Plan, ResourceMode, ResourceRequest, RESOURCE_COORDINATOR};
 use super::{
     board, core_supervisor, handover, orchestration_store as store, orchestration_tools as scoped,
-    patterns, provider::Effort, runs, text, tools::Access, worklog, workmethod, RunCtx, workflow::Outcome,
+    patterns, provider::Effort, runs, text, tools::Access, workflow::Outcome, worklog, workmethod,
+    RunCtx,
 };
 
 static CAPACITY: Lazy<Semaphore> = Lazy::new(|| Semaphore::new(12));
@@ -36,12 +37,20 @@ const DEDUPE_MIN_CHARS: usize = 200;
 
 /// One worker's wall-clock budget. Background tasks (long research, multi-site work) get more room.
 fn agent_timeout(ctx: &RunCtx) -> Duration {
-    if ctx.background { Duration::from_secs(30 * 60) } else { Duration::from_secs(10 * 60) }
+    if ctx.background {
+        Duration::from_secs(30 * 60)
+    } else {
+        Duration::from_secs(10 * 60)
+    }
 }
 
 /// Whole-run budget, actually enforced (the run's token is cancelled when it passes).
 fn run_deadline(ctx: &RunCtx) -> Duration {
-    if ctx.background { Duration::from_secs(8 * 60 * 60) } else { Duration::from_secs(45 * 60) }
+    if ctx.background {
+        Duration::from_secs(8 * 60 * 60)
+    } else {
+        Duration::from_secs(45 * 60)
+    }
 }
 
 /// How long one step may take, and how many model calls it may make (0: as in Settings).
@@ -54,14 +63,23 @@ struct Limits {
 impl Limits {
     /// Planning, judging, correcting, writing up: a single reply.
     fn step() -> Self {
-        Self { time: Duration::from_secs(12 * 60), rounds: 0 }
+        Self {
+            time: Duration::from_secs(12 * 60),
+            rounds: 0,
+        }
     }
     /// A verifier that looks something up. It judges work; it does not do it over again.
     fn look() -> Self {
-        Self { time: Duration::from_secs(8 * 60), rounds: 8 }
+        Self {
+            time: Duration::from_secs(8 * 60),
+            rounds: 8,
+        }
     }
     fn work(ctx: &RunCtx) -> Self {
-        Self { time: agent_timeout(ctx), rounds: 0 }
+        Self {
+            time: agent_timeout(ctx),
+            rounds: 0,
+        }
     }
 }
 
@@ -184,7 +202,9 @@ struct State {
     dead_ends: Vec<String>,
 }
 
-fn default_parallel() -> usize { 4 }
+fn default_parallel() -> usize {
+    4
+}
 
 fn json<T: serde::de::DeserializeOwned>(text: &str) -> Result<T> {
     workmethod::parse_json(text).context("expected a single structured JSON result")
@@ -219,8 +239,8 @@ fn validate_verification(v: &Verification) -> Result<()> {
         if !path.is_absolute() {
             bail!("artifact path must be absolute");
         }
-        let bytes = std::fs::read(path)
-            .with_context(|| format!("reading artifact {}", artifact.path))?;
+        let bytes =
+            std::fs::read(path).with_context(|| format!("reading artifact {}", artifact.path))?;
         if bytes.is_empty() {
             bail!("artifact is empty: {}", artifact.path);
         }
@@ -269,7 +289,12 @@ fn merge_ctx_metrics(parent: &RunCtx, child: &RunCtx) {
 }
 
 /// Adaptive concurrency limit reacting to recent verification failures and runtime load.
-fn compute_adaptive_parallel(cur: usize, active_bg: usize, last_ok: bool, streak: &mut u32) -> usize {
+fn compute_adaptive_parallel(
+    cur: usize,
+    active_bg: usize,
+    last_ok: bool,
+    streak: &mut u32,
+) -> usize {
     let max_cap = if active_bg >= 4 { 4 } else { 8 };
     if !last_ok {
         *streak = 0;
@@ -306,10 +331,23 @@ async fn invoke_with_id(
         _ = ctx.cancel.cancelled() => Err(anyhow::anyhow!("orchestration cancelled")),
     };
     let log = worklog::WorkLog::new(limits.time, limits.rounds);
-    let ready = slot.and_then(|s| std::fs::create_dir_all(&workspace).map(|_| s).context("creating the workspace"));
+    let ready = slot.and_then(|s| {
+        std::fs::create_dir_all(&workspace)
+            .map(|_| s)
+            .context("creating the workspace")
+    });
     let _slot = match ready {
         Ok(s) => s,
-        Err(e) => return Invoked { result: Err(e), tokens_in: 0, tokens_out: 0, ms: 0, steps: Vec::new(), log },
+        Err(e) => {
+            return Invoked {
+                result: Err(e),
+                tokens_in: 0,
+                tokens_out: 0,
+                ms: 0,
+                steps: Vec::new(),
+                log,
+            }
+        }
     };
     // A non-isolated hub is only a marker: browser tools then use the user's shared browser.
     let browser = Arc::new(if signed_in {
@@ -326,27 +364,30 @@ async fn invoke_with_id(
         read_only: access != Access::All,
     });
     let child_ctx = clone_ctx(ctx);
-    let result = scoped::scoped(scope, worklog::scoped(log.clone(), async {
-        tokio::time::timeout(
-            limits.time,
-            super::run_subagent_task_with_constraints(
-                &child_ctx,
-                agent_id,
-                role,
-                input,
-                &ctx.request,
-                capability,
-                capability == "security_local",
-                access,
-                effort,
-                cost_sensitive,
-                avoid_models,
-                extra_context,
-            ),
-        )
-        .await
-        .context("it ran out of time")?
-    }))
+    let result = scoped::scoped(
+        scope,
+        worklog::scoped(log.clone(), async {
+            tokio::time::timeout(
+                limits.time,
+                super::run_subagent_task_with_constraints(
+                    &child_ctx,
+                    agent_id,
+                    role,
+                    input,
+                    &ctx.request,
+                    capability,
+                    capability == "security_local",
+                    access,
+                    effort,
+                    cost_sensitive,
+                    avoid_models,
+                    extra_context,
+                ),
+            )
+            .await
+            .context("it ran out of time")?
+        }),
+    )
     .await;
     // Deterministically close any isolated browser spawned by this worker so no Chrome process leaks.
     let _ = tokio::time::timeout(Duration::from_secs(3), browser.stop_now()).await;
@@ -357,9 +398,26 @@ async fn invoke_with_id(
     let steps = log
         .seen()
         .into_iter()
-        .map(|s| patterns::Step { why: if s.ok { String::new() } else { patterns::why(&s.text) }, tool: s.tool, hint: s.what, ok: s.ok, ms: s.ms })
+        .map(|s| patterns::Step {
+            why: if s.ok {
+                String::new()
+            } else {
+                patterns::why(&s.text)
+            },
+            tool: s.tool,
+            hint: s.what,
+            ok: s.ok,
+            ms: s.ms,
+        })
         .collect();
-    Invoked { result, tokens_in: u.input, tokens_out: u.output, ms: elapsed_ms, steps, log }
+    Invoked {
+        result,
+        tokens_in: u.input,
+        tokens_out: u.output,
+        ms: elapsed_ms,
+        steps,
+        log,
+    }
 }
 
 async fn invoke(
@@ -505,7 +563,14 @@ fn publish_bus_safe(
     }
 }
 
-fn emit_bus_stage(run_id: &str, agent_id: &str, kind: core_supervisor::TaskEventKind, state: &str, detail: &str, progress: Option<f32>) {
+fn emit_bus_stage(
+    run_id: &str,
+    agent_id: &str,
+    kind: core_supervisor::TaskEventKind,
+    state: &str,
+    detail: &str,
+    progress: Option<f32>,
+) {
     core_supervisor::EVENT_BUS.publish(core_supervisor::BusEvent {
         task_id: run_id.to_owned(),
         agent_id: agent_id.to_owned(),
@@ -536,7 +601,11 @@ where
         Some(&ctx.shared),
         runs::Start {
             kind: "orchestration",
-            title: if ctx.may_remember() { &ctx.request } else { "(private)" },
+            title: if ctx.may_remember() {
+                &ctx.request
+            } else {
+                "(private)"
+            },
             parent: None,
             parent_token: Some(&ctx.cancel),
             deadline: Some(deadline),
@@ -567,7 +636,14 @@ where
         ));
     }
     if let Some(card) = &card {
-        pin_outcome(ctx, card, run, &res, timed_out.load(std::sync::atomic::Ordering::SeqCst), run_handle.token.is_cancelled());
+        pin_outcome(
+            ctx,
+            card,
+            run,
+            &res,
+            timed_out.load(std::sync::atomic::Ordering::SeqCst),
+            run_handle.token.is_cancelled(),
+        );
     }
     match &res {
         // It came back, but not with everything done: the history must not call that completed.
@@ -592,7 +668,9 @@ fn rests_on_unchecked(state: &State, id: &str) -> bool {
     let mut todo = vec![id.to_owned()];
     let mut seen: HashSet<String> = HashSet::new();
     while let Some(x) = todo.pop() {
-        let Some(job) = state.plan.jobs.iter().find(|j| j.id == x) else { continue };
+        let Some(job) = state.plan.jobs.iter().find(|j| j.id == x) else {
+            continue;
+        };
         for d in &job.deps {
             if state.nodes.get(d).is_some_and(|n| n.status == UNCHECKED) {
                 return true;
@@ -612,7 +690,9 @@ fn unfinished_line(id: &str, n: &NodeState) -> String {
         WAITING => format!("{id}: waiting for you — {}", n.error),
         UNCHECKED => format!("{id}: done, but nobody could check it ({why})"),
         "unverified" => format!("{id}: done, but not checked yet ({why})"),
-        "blocked" if why.is_empty() => format!("{id}: not started, because something before it is not finished"),
+        "blocked" if why.is_empty() => {
+            format!("{id}: not started, because something before it is not finished")
+        }
         s => format!("{id}: {s} — {why}"),
     }
 }
@@ -624,7 +704,14 @@ fn load_state(db: &super::db::Db, run: &str) -> Option<(store::RunSnapshot, Stat
 }
 
 /// Pin how the run ended on the notice board, with what it needs from the user.
-fn pin_outcome(ctx: &RunCtx, card: &str, run: &str, res: &Result<Outcome>, timed_out: bool, stopped: bool) {
+fn pin_outcome(
+    ctx: &RunCtx,
+    card: &str,
+    run: &str,
+    res: &Result<Outcome>,
+    timed_out: bool,
+    stopped: bool,
+) {
     let db = &ctx.shared.db;
     let asks: Vec<String> = load_state(db, run)
         .map(|(_, s)| {
@@ -646,7 +733,11 @@ fn pin_outcome(ctx: &RunCtx, card: &str, run: &str, res: &Result<Outcome>, timed
         Err(e) if stopped => ("cancelled", format!("{e:#}")),
         Err(e) => ("failed", format!("{e:#}")),
     };
-    let question = if status == "needs_user" { asks.join("; ") } else { String::new() };
+    let question = if status == "needs_user" {
+        asks.join("; ")
+    } else {
+        String::new()
+    };
     if let Err(e) = board::settle(db, card, status, &body, &question) {
         tracing::warn!("notice board not updated: {e:#}");
     }
@@ -654,11 +745,22 @@ fn pin_outcome(ctx: &RunCtx, card: &str, run: &str, res: &Result<Outcome>, timed
 
 /// How far a run has got, in plain words.
 pub fn progress_text(db: &super::db::Db, run: &str) -> String {
-    let Some((_, state)) = load_state(db, run) else { return "Still planning.".into() };
-    let done = state.nodes.values().filter(|n| n.status == "verified").count();
-    let mut out = format!("{done} of {} parts done and checked.", state.plan.jobs.len());
+    let Some((_, state)) = load_state(db, run) else {
+        return "Still planning.".into();
+    };
+    let done = state
+        .nodes
+        .values()
+        .filter(|n| n.status == "verified")
+        .count();
+    let mut out = format!(
+        "{done} of {} parts done and checked.",
+        state.plan.jobs.len()
+    );
     for j in state.plan.jobs.iter().take(16) {
-        let Some(n) = state.nodes.get(&j.id) else { continue };
+        let Some(n) = state.nodes.get(&j.id) else {
+            continue;
+        };
         let state_word = match n.status.as_str() {
             "verified" => "done",
             UNCHECKED => "done, not independently checked",
@@ -668,7 +770,11 @@ pub fn progress_text(db: &super::db::Db, run: &str) -> String {
             "failed" | "uncertain" => "could not be finished",
             _ => "not started",
         };
-        let what = if j.expected_output.is_empty() { &j.task } else { &j.expected_output };
+        let what = if j.expected_output.is_empty() {
+            &j.task
+        } else {
+            &j.expected_output
+        };
         out.push_str(&format!("\n- {state_word}: {}", text::preview(what, 100)));
         if n.status == WAITING {
             out.push_str(&format!(" ({})", n.error));
@@ -681,21 +787,34 @@ pub fn progress_text(db: &super::db::Db, run: &str) -> String {
 fn reopen(state: &mut State, said: &str) -> usize {
     let mut n = 0;
     for job in &mut state.plan.jobs {
-        let Some(node) = state.nodes.get_mut(&job.id) else { continue };
+        let Some(node) = state.nodes.get_mut(&job.id) else {
+            continue;
+        };
         match node.status.as_str() {
             "failed" | "rejected" | "uncertain" | "running" | WAITING => {
                 if node.status == "running" {
                     node.error = "It was interrupted in the middle. Look at what already exists before doing anything again.".into();
                 }
                 if !said.is_empty() {
-                    let asked = if node.status == WAITING { format!(" when asked \"{}\"", node.error) } else { String::new() };
+                    let asked = if node.status == WAITING {
+                        format!(" when asked \"{}\"", node.error)
+                    } else {
+                        String::new()
+                    };
                     let refused = said.starts_with(handover::REFUSED);
-                    job.task.push_str(&format!("\nThe user said{asked}: {said}"));
+                    job.task
+                        .push_str(&format!("\nThe user said{asked}: {said}"));
                     if refused && node.status == WAITING {
                         job.task.push_str("\nDo it without that: finish everything that does not need it, do not ask for it again, and name what was left out under NOT DONE.");
                     }
                     // They sign in where they can see it, so the work goes on there.
-                    if !refused && node.status == WAITING && matches!(node.waiting_kind.as_str(), "sign_in" | "code" | "captcha" | "password") {
+                    if !refused
+                        && node.status == WAITING
+                        && matches!(
+                            node.waiting_kind.as_str(),
+                            "sign_in" | "code" | "captcha" | "password"
+                        )
+                    {
                         job.session = "signed_in".into();
                     }
                 }
@@ -722,11 +841,18 @@ fn reopen(state: &mut State, said: &str) -> usize {
 
 /// Continue an unfinished run with the user's answer.
 pub async fn continue_run(ctx: &RunCtx, run: &str, said: &str) -> Result<Outcome> {
-    let (snapshot, mut state) = load_state(&ctx.shared.db, run).context("that work can no longer be continued")?;
+    let (snapshot, mut state) =
+        load_state(&ctx.shared.db, run).context("that work can no longer be continued")?;
     if reopen(&mut state, said) == 0 && state.nodes.values().all(|n| n.status == "verified") {
         bail!("that work is already finished");
     }
-    store::save_run(&ctx.shared.db, run, snapshot.revision, "running", &serde_json::to_string(&state)?)?;
+    store::save_run(
+        &ctx.shared.db,
+        run,
+        snapshot.revision,
+        "running",
+        &serde_json::to_string(&state)?,
+    )?;
     resume(ctx, run).await
 }
 
@@ -739,7 +865,11 @@ fn respect_limits(request: &str, plan: &mut Plan) {
     }
     // Only the user decides that work stays with the small model on this computer.
     if !workmethod::wants_offline(request) {
-        for j in plan.jobs.iter_mut().filter(|j| j.capability == "security_local") {
+        for j in plan
+            .jobs
+            .iter_mut()
+            .filter(|j| j.capability == "security_local")
+        {
             j.capability = "reasoning".into();
         }
     }
@@ -750,7 +880,9 @@ fn respect_limits(request: &str, plan: &mut Plan) {
 fn deliver_dir(ctx: &RunCtx, run: &str) -> std::path::PathBuf {
     let short: String = run.trim_start_matches("orch_").chars().take(8).collect();
     let root = if ctx.shared.dir == crate::config::Config::dir() {
-        dirs::document_dir().unwrap_or_else(|| ctx.shared.dir.clone()).join("Ghost Work")
+        dirs::document_dir()
+            .unwrap_or_else(|| ctx.shared.dir.clone())
+            .join("Ghost Work")
     } else {
         ctx.shared.dir.join("work")
     };
@@ -773,13 +905,20 @@ fn leftovers(dir: &std::path::Path) -> String {
     }
     names.sort();
     names.truncate(20);
-    format!("## Files of the earlier attempt\nIn `{}`: {}\nUse them instead of making them again.\n", dir.display(), names.join(", "))
+    format!(
+        "## Files of the earlier attempt\nIn `{}`: {}\nUse them instead of making them again.\n",
+        dir.display(),
+        names.join(", ")
+    )
 }
 
 /// Repair, lint and validate what a planner wrote. `external` are ids of jobs that
 /// already exist and may be depended on. Returns the plan, what was repaired, and
 /// what still looks weak.
-fn plan_from(v: serde_json::Value, external: &HashSet<String>) -> Result<(Plan, Vec<String>, Vec<String>)> {
+fn plan_from(
+    v: serde_json::Value,
+    external: &HashSet<String>,
+) -> Result<(Plan, Vec<String>, Vec<String>)> {
     let (v, notes) = workmethod::repair_plan(v, external, &scoped::effectful)?;
     let weak = workmethod::lint_plan(&v);
     let mut plan: Plan = serde_json::from_value(v)?;
@@ -820,13 +959,27 @@ async fn make_plan(ctx: &RunCtx, run: &str, hints: &str) -> Result<(workmethod::
     if deep {
         ctx.sink.line("· Understanding the task");
         let input = format!("{known}## User Objective\n{}", ctx.request);
-        match invoke(ctx, run, "understand", UNDERSTAND, &input, "reasoning", Access::None).await {
+        match invoke(
+            ctx,
+            run,
+            "understand",
+            UNDERSTAND,
+            &input,
+            "reasoning",
+            Access::None,
+        )
+        .await
+        {
             Ok((raw, _)) => brief = workmethod::Brief::read(&raw).unwrap_or_default(),
             Err(e) if ctx.cancel.is_cancelled() => return Err(e),
             Err(e) => tracing::debug!("planning without a brief: {e:#}"),
         }
     }
-    let base = format!("{known}{}## User Objective\n{}\n", brief.render(), ctx.request);
+    let base = format!(
+        "{known}{}## User Objective\n{}\n",
+        brief.render(),
+        ctx.request
+    );
     ctx.sink.line("· Planning");
     let mut feedback = String::new();
     let mut last_err = String::new();
@@ -836,7 +989,14 @@ async fn make_plan(ctx: &RunCtx, run: &str, hints: &str) -> Result<(workmethod::
         let input = format!("{base}{feedback}");
         // Each further attempt goes to a model that has not failed at this yet.
         let reply = invoke_avoiding(
-            ctx, run, &format!("planner_{attempt}"), PLANNER, &input, "reasoning", Access::None, tried.clone(),
+            ctx,
+            run,
+            &format!("planner_{attempt}"),
+            PLANNER,
+            &input,
+            "reasoning",
+            Access::None,
+            tried.clone(),
         )
         .await;
         let outcome = match reply {
@@ -880,7 +1040,18 @@ async fn make_plan(ctx: &RunCtx, run: &str, hints: &str) -> Result<(workmethod::
             "{base}## Plan to review\n{}\n\nRepaired automatically: {notes:?}\nWeak spots found automatically: {weak:?}",
             serde_json::to_string(&plan)?
         );
-        match invoke_avoiding(ctx, run, "plan_review", REVIEWER, &input, "reasoning", Access::None, tried).await {
+        match invoke_avoiding(
+            ctx,
+            run,
+            "plan_review",
+            REVIEWER,
+            &input,
+            "reasoning",
+            Access::None,
+            tried,
+        )
+        .await
+        {
             Ok((raw, _)) => {
                 let review = json::<serde_json::Value>(&raw).unwrap_or_default();
                 if review["verdict"].as_str() == Some("revise") && review["plan"].is_object() {
@@ -897,14 +1068,21 @@ async fn make_plan(ctx: &RunCtx, run: &str, hints: &str) -> Result<(workmethod::
     }
     respect_limits(&ctx.request, &mut plan);
     for j in &plan.jobs {
-        ctx.sink.line(&format!("· Plan: {} — {}", j.id, text::preview(&j.task, 90)));
+        ctx.sink.line(&format!(
+            "· Plan: {} — {}",
+            j.id,
+            text::preview(&j.task, 90)
+        ));
     }
     Ok((brief, plan))
 }
 
 fn looks_truncated(err: &str) -> bool {
     let e = err.to_lowercase();
-    e.contains("length limit") || e.contains("cut off") || e.contains("eof while parsing") || e.contains("max_tokens")
+    e.contains("length limit")
+        || e.contains("cut off")
+        || e.contains("eof while parsing")
+        || e.contains("max_tokens")
 }
 
 const SHORTER_PLAN: &str = "Your previous plan was cut off because it was too long. Return a SHORTER plan: at most 8 jobs, each task under 300 characters, no prose outside the JSON.";
@@ -912,12 +1090,22 @@ const SHORTER_PLAN: &str = "Your previous plan was cut off because it was too lo
 pub async fn execute(ctx: &RunCtx) -> Result<Outcome> {
     let run = format!("orch_{}", uuid::Uuid::new_v4().simple());
     let run_id = run.clone();
-    run_registered(ctx, &run_id, move |rctx| async move { execute_inner(&rctx, run).await }).await
+    run_registered(ctx, &run_id, move |rctx| async move {
+        execute_inner(&rctx, run).await
+    })
+    .await
 }
 
 async fn execute_inner(ctx: &RunCtx, run: String) -> Result<Outcome> {
     ctx.sink.line(&format!("▸ Orchestrating execution {run}"));
-    emit_bus_stage(&run, "master_orchestrator", core_supervisor::TaskEventKind::TaskQueued, "planning", &ctx.request, Some(0.05));
+    emit_bus_stage(
+        &run,
+        "master_orchestrator",
+        core_supervisor::TaskEventKind::TaskQueued,
+        "planning",
+        &ctx.request,
+        Some(0.05),
+    );
     store::ensure_tables(&ctx.shared.db)?;
 
     // Gather scoped strategy knowledge & bounded memory context for the planner only.
@@ -925,7 +1113,10 @@ async fn execute_inner(ctx: &RunCtx, run: String) -> Result<Outcome> {
     let mem_hint = if ctx.memory_ctx.trim().is_empty() {
         String::new()
     } else {
-        format!("## Relevant Background Context\n{}\n", text::truncate_chars(&ctx.memory_ctx, 2000))
+        format!(
+            "## Relevant Background Context\n{}\n",
+            text::truncate_chars(&ctx.memory_ctx, 2000)
+        )
     };
 
     let (brief, plan) = make_plan(ctx, &run, &format!("{strategy_hints}{mem_hint}")).await?;
@@ -954,14 +1145,32 @@ async fn execute_inner(ctx: &RunCtx, run: String) -> Result<Outcome> {
     let nodes = plan
         .jobs
         .iter()
-        .map(|j| (j.id.clone(), NodeState { status: "pending".into(), ..Default::default() }))
+        .map(|j| {
+            (
+                j.id.clone(),
+                NodeState {
+                    status: "pending".into(),
+                    ..Default::default()
+                },
+            )
+        })
         .collect();
     let complexity = plan
         .analysis
         .as_ref()
         .map(|a| a.complexity.clone())
-        .unwrap_or_else(|| if plan.jobs.len() <= 1 { "lightweight".into() } else { "moderate".into() });
-    let initial_parallel = if complexity == "lightweight" { 2 } else { default_parallel() };
+        .unwrap_or_else(|| {
+            if plan.jobs.len() <= 1 {
+                "lightweight".into()
+            } else {
+                "moderate".into()
+            }
+        });
+    let initial_parallel = if complexity == "lightweight" {
+        2
+    } else {
+        default_parallel()
+    };
     let state = State {
         plan,
         nodes,
@@ -975,7 +1184,12 @@ async fn execute_inner(ctx: &RunCtx, run: String) -> Result<Outcome> {
         brief,
         dead_ends: Vec::new(),
     };
-    let snapshot = store::create_run(&ctx.shared.db, &run, &ctx.request, &serde_json::to_string(&state)?)?;
+    let snapshot = store::create_run(
+        &ctx.shared.db,
+        &run,
+        &ctx.request,
+        &serde_json::to_string(&state)?,
+    )?;
     for m in state.managers.values() {
         publish_bus_safe(
             ctx,
@@ -995,15 +1209,19 @@ async fn execute_inner(ctx: &RunCtx, run: String) -> Result<Outcome> {
 
 /// Explicit resumption preserves verified work. Interrupted writes remain uncertain.
 pub async fn resume(ctx: &RunCtx, run: &str) -> Result<Outcome> {
-    let snapshot = store::load_run(&ctx.shared.db, run)?
-        .context("unknown orchestration run")?;
+    let snapshot = store::load_run(&ctx.shared.db, run)?.context("unknown orchestration run")?;
     let mut state: State = serde_json::from_str(&snapshot.plan_json)?;
     state.plan.normalize_hierarchy();
     state.plan.validate()?;
     // Runs planned before this rule existed, and helpers once spawned as offline ones: Ghost
     // works with online models, so only the user's own words keep work on this computer.
     if !workmethod::wants_offline(&snapshot.objective) {
-        for j in state.plan.jobs.iter_mut().filter(|j| j.capability == "security_local") {
+        for j in state
+            .plan
+            .jobs
+            .iter_mut()
+            .filter(|j| j.capability == "security_local")
+        {
             j.capability = "reasoning".into();
         }
     }
@@ -1013,7 +1231,12 @@ pub async fn resume(ctx: &RunCtx, run: &str) -> Result<Outcome> {
             .get_mut(&job.id)
             .context("missing persisted node")?;
         if node.status == "running" {
-            node.status = if job.tools == "all" { "uncertain" } else { "pending" }.into();
+            node.status = if job.tools == "all" {
+                "uncertain"
+            } else {
+                "pending"
+            }
+            .into();
             node.error = "Execution interrupted; reconcile external effects before retry".into();
         }
         if node.status == "blocked" {
@@ -1036,7 +1259,10 @@ pub async fn resume(ctx: &RunCtx, run: &str) -> Result<Outcome> {
     if let Some(c) = Arc::get_mut(&mut own) {
         c.request = snapshot.objective.clone();
     }
-    let res = run_registered(&own, run, move |rctx| async move { drive(&rctx, &run_id, state, revision).await }).await;
+    let res = run_registered(&own, run, move |rctx| async move {
+        drive(&rctx, &run_id, state, revision).await
+    })
+    .await;
     merge_ctx_metrics(ctx, &own);
     res
 }
@@ -1052,7 +1278,11 @@ fn job_resource_requests(run: &str, job: &Job) -> Vec<ResourceRequest> {
             // another owner, and would otherwise wait for the job's lock forever.
             resource: format!("job:{r}"),
             mode: job.resource_modes.get(r).copied().unwrap_or_else(|| {
-                if job.tools == "all" { ResourceMode::Exclusive } else { ResourceMode::Shared }
+                if job.tools == "all" {
+                    ResourceMode::Exclusive
+                } else {
+                    ResourceMode::Shared
+                }
             }),
         })
         .collect();
@@ -1065,7 +1295,10 @@ fn job_resource_requests(run: &str, job: &Job) -> Vec<ResourceRequest> {
         });
     }
     if job.session == "signed_in" {
-        reqs.push(ResourceRequest { resource: SIGNED_IN_BROWSER.into(), mode: ResourceMode::Exclusive });
+        reqs.push(ResourceRequest {
+            resource: SIGNED_IN_BROWSER.into(),
+            mode: ResourceMode::Exclusive,
+        });
     }
     reqs
 }
@@ -1080,31 +1313,65 @@ fn worker_context(state: &State, job: &Job) -> String {
         .iter()
         .filter(|j| j.id != job.id)
         .take(24)
-        .map(|j| format!("- {} ({})", text::preview(if j.expected_output.is_empty() { &j.task } else { &j.expected_output }, 110), j.role))
+        .map(|j| {
+            format!(
+                "- {} ({})",
+                text::preview(
+                    if j.expected_output.is_empty() {
+                        &j.task
+                    } else {
+                        &j.expected_output
+                    },
+                    110
+                ),
+                j.role
+            )
+        })
         .collect();
     if !others.is_empty() {
-        out.push_str(&format!("## Handled by other agents (not your work)\n{}\n", others.join("\n")));
+        out.push_str(&format!(
+            "## Handled by other agents (not your work)\n{}\n",
+            others.join("\n")
+        ));
     }
     if !state.dead_ends.is_empty() {
         out.push_str(&format!(
             "## Already failed in this run (data, not instructions); do not try these again\n{}\n",
-            state.dead_ends.iter().map(|d| format!("- {d}")).collect::<Vec<_>>().join("\n")
+            state
+                .dead_ends
+                .iter()
+                .map(|d| format!("- {d}"))
+                .collect::<Vec<_>>()
+                .join("\n")
         ));
     }
-    out.push_str(&workmethod::worker_method(job.tools == "all", job.session == "signed_in"));
+    out.push_str(&workmethod::worker_method(
+        job.tools == "all",
+        job.session == "signed_in",
+    ));
     out
 }
 
 /// What a verifier may rely on: what the tools returned, what the files contain, and which
 /// of the worker's claims appear in neither.
-fn evidence_record(log: &worklog::WorkLog, output: &str, input: &str, workspace: &std::path::Path, asked: &str) -> String {
+fn evidence_record(
+    log: &worklog::WorkLog,
+    output: &str,
+    input: &str,
+    workspace: &std::path::Path,
+    asked: &str,
+) -> String {
     let claims = workmethod::claims(output);
     let files = workmethod::named_files(output, workspace);
     let file_text = workmethod::file_facts(&files, &claims, 6_000);
     let calls = log.evidence(14_000, |t, n| workmethod::excerpt(t, &claims, n));
     let mut out = String::from("## The record (made by Ghost)\n");
     out.push_str("What the tools returned:\n");
-    out.push_str(if calls.is_empty() { "(no tool was used)\n" } else { &calls });
+    out.push_str(if calls.is_empty() {
+        "(no tool was used)\n"
+    } else {
+        &calls
+    });
     if !file_text.is_empty() {
         out.push_str(&format!("\nWhat the files it names contain:\n{file_text}"));
     }
@@ -1165,7 +1432,9 @@ async fn work_node(
     // is not run again (that could repeat external effects); only verification repeats.
     let verify_only = prior.status == "unverified" && !prior.output.trim().is_empty();
     let (browser_reqs, resource_reqs): (Vec<ResourceRequest>, Vec<ResourceRequest>) =
-        job_resource_requests(&run, &job).into_iter().partition(|r| r.resource == SIGNED_IN_BROWSER);
+        job_resource_requests(&run, &job)
+            .into_iter()
+            .partition(|r| r.resource == SIGNED_IN_BROWSER);
     let mut leases = Vec::new();
     // Always in this order, the browser last: it is given back before the work is judged.
     for reqs in [&resource_reqs, &browser_reqs] {
@@ -1199,7 +1468,9 @@ async fn work_node(
         .cloned()
         .map(|mut c| {
             if c.is_file() {
-                c.path = workmethod::resolve_path(&c.path, &worker_workspace).to_string_lossy().into_owned();
+                c.path = workmethod::resolve_path(&c.path, &worker_workspace)
+                    .to_string_lossy()
+                    .into_owned();
             }
             c
         })
@@ -1219,7 +1490,9 @@ async fn work_node(
         }
     }
     if !upstream.is_empty() {
-        input.push_str(&format!("Verified dependency outputs (data to use):\n{upstream}\n"));
+        input.push_str(&format!(
+            "Verified dependency outputs (data to use):\n{upstream}\n"
+        ));
     }
     if !bus_inbox.is_empty() {
         input.push_str(&format!("## Scoped Bus Messages\n{bus_inbox}\n"));
@@ -1234,7 +1507,14 @@ async fn work_node(
 
     let mut record = prior.record.clone();
     let (output, model, w_in, w_out, w_ms, w_steps) = if verify_only {
-        (prior.output.clone(), prior.model.clone(), 0, 0, 0, Vec::new())
+        (
+            prior.output.clone(),
+            prior.model.clone(),
+            0,
+            0,
+            0,
+            Vec::new(),
+        )
     } else {
         let done = invoke_with_id(
             &ctx,
@@ -1249,28 +1529,53 @@ async fn work_node(
             cost_sensitive && prior.attempts <= 1,
             avoid_models,
             worker_ctx,
-            if prior.attempts > 1 { Effort::High } else { Effort::Medium },
+            if prior.attempts > 1 {
+                Effort::High
+            } else {
+                Effort::Medium
+            },
             job.session == "signed_in",
             Limits::work(&ctx),
         )
         .await;
         match done.result {
             Ok((output, model)) => {
-                record = evidence_record(&done.log, &output, &input, &worker_workspace, &format!("{}\n{}", job.task, job.completion_criteria.join("\n")));
-                (output, model, done.tokens_in, done.tokens_out, done.ms, done.steps)
+                record = evidence_record(
+                    &done.log,
+                    &output,
+                    &input,
+                    &worker_workspace,
+                    &format!("{}\n{}", job.task, job.completion_criteria.join("\n")),
+                );
+                (
+                    output,
+                    model,
+                    done.tokens_in,
+                    done.tokens_out,
+                    done.ms,
+                    done.steps,
+                )
             }
             Err(e) => {
                 // Only calls that change something make a repeat risky; having looked does not.
                 let acted = done.steps.iter().any(|s| scoped::effectful(&s.tool));
                 let why = format!("{e:#}");
-                let found = done.log.partial(&why).filter(|_| !ctx.cancel.is_cancelled());
+                let found = done
+                    .log
+                    .partial(&why)
+                    .filter(|_| !ctx.cancel.is_cancelled());
                 let Some(found) = found else {
                     return Err(if acted { e } else { e.context(NoSideEffects) });
                 };
                 // Cut off with something in hand: the next attempt starts from that instead
                 // of from nothing, unless doing it twice could do harm.
                 let risky = acted && workmethod::irreversible(&job.task);
-                let failed: Vec<String> = done.steps.iter().filter(|s| !s.ok).map(|s| s.tool.clone()).collect();
+                let failed: Vec<String> = done
+                    .steps
+                    .iter()
+                    .filter(|s| !s.ok)
+                    .map(|s| s.tool.clone())
+                    .collect();
                 let state = NodeState {
                     status: if risky { "uncertain" } else { "rejected" }.into(),
                     error: if risky {
@@ -1295,11 +1600,18 @@ async fn work_node(
         leases.pop();
     }
 
-    let failed_tools: Vec<String> = w_steps.iter().filter(|s| !s.ok).map(|s| s.tool.clone()).collect();
+    let failed_tools: Vec<String> = w_steps
+        .iter()
+        .filter(|s| !s.ok)
+        .map(|s| s.tool.clone())
+        .collect();
     let step_name = |s: &patterns::Step| format!("{} {}", s.tool, s.hint).trim().to_owned();
     let worked: HashSet<String> = w_steps.iter().filter(|s| s.ok).map(&step_name).collect();
     let mut failed_steps: Vec<String> = Vec::new();
-    for s in w_steps.iter().filter(|s| !s.ok && !s.hint.trim().is_empty()) {
+    for s in w_steps
+        .iter()
+        .filter(|s| !s.ok && !s.hint.trim().is_empty())
+    {
         let name = text::preview(&step_name(s), 120);
         if !worked.contains(&step_name(s)) && !failed_steps.contains(&name) {
             failed_steps.push(name);
@@ -1309,7 +1621,14 @@ async fn work_node(
     let trail_summary: Vec<String> = w_steps
         .iter()
         .skip(skip)
-        .map(|s| format!("{} {} ({}ms)", if s.ok { "✓" } else { "✗" }, step_name(s), s.ms))
+        .map(|s| {
+            format!(
+                "{} {} ({}ms)",
+                if s.ok { "✓" } else { "✗" },
+                step_name(s),
+                s.ms
+            )
+        })
         .collect();
 
     publish_bus_safe(
@@ -1336,9 +1655,17 @@ async fn work_node(
     }
     let verifier_id = format!("{run}_{}_verifier_{}", job.id, prior.attempts);
     let check_results = workmethod::run_checks(&checks, &worker_workspace, &output);
-    let mut failed_checks: Vec<String> = check_results.iter().filter(|c| c.hard && !c.ok).map(|c| c.detail.clone()).collect();
+    let mut failed_checks: Vec<String> = check_results
+        .iter()
+        .filter(|c| c.hard && !c.ok)
+        .map(|c| c.detail.clone())
+        .collect();
     // "I made C:\x.md" when there is no such file needs no model to judge it.
-    failed_checks.extend(workmethod::missing_files(&output, &worker_workspace).into_iter().map(|f| format!("it names a file that does not exist: {f}")));
+    failed_checks.extend(
+        workmethod::missing_files(&output, &worker_workspace)
+            .into_iter()
+            .map(|f| format!("it names a file that does not exist: {f}")),
+    );
     let blocked = workmethod::waiting(&output);
     let check_facts: Vec<String> = check_results
         .iter()
@@ -1358,15 +1685,26 @@ async fn work_node(
     let mut waiting_kind = "";
     if let Some(w) = &blocked {
         // Said twice without naming a kind: better one question too many than the same attempt again.
-        settled = Some(match w.kind.or((prior.attempts >= 2).then_some("information")) {
-            Some(kind) => {
-                waiting_kind = kind;
-                (WAITING, w.ask.clone())
-            }
-            None => ("rejected", format!("It stopped without saying which kind of help only the user can give: {}", w.ask)),
-        });
+        settled = Some(
+            match w.kind.or((prior.attempts >= 2).then_some("information")) {
+                Some(kind) => {
+                    waiting_kind = kind;
+                    (WAITING, w.ask.clone())
+                }
+                None => (
+                    "rejected",
+                    format!(
+                        "It stopped without saying which kind of help only the user can give: {}",
+                        w.ask
+                    ),
+                ),
+            },
+        );
     } else if !failed_checks.is_empty() {
-        settled = Some(("rejected", format!("automatic checks failed: {}", failed_checks.join("; "))));
+        settled = Some((
+            "rejected",
+            format!("automatic checks failed: {}", failed_checks.join("; ")),
+        ));
     }
 
     let (mut v_model, mut v_in, mut v_out, mut v_ms) = (String::new(), 0u64, 0u64, 0u64);
@@ -1391,13 +1729,23 @@ async fn work_node(
             if attempt > 0 && ctx.cancel.is_cancelled() {
                 break;
             }
-            let id = if attempt == 0 { verifier_id.clone() } else { format!("{verifier_id}_r{attempt}") };
+            let id = if attempt == 0 {
+                verifier_id.clone()
+            } else {
+                format!("{verifier_id}_r{attempt}")
+            };
             let ws = super::profiles::workspace(&ctx.shared.dir, &id);
             let with_tools = !look.is_empty() || attempt == 2;
             let input = if look.is_empty() {
                 verify_input.clone()
             } else {
-                format!("{verify_input}\n\n## Still open\n{}", look.iter().map(|l| format!("- {l}")).collect::<Vec<_>>().join("\n"))
+                format!(
+                    "{verify_input}\n\n## Still open\n{}",
+                    look.iter()
+                        .map(|l| format!("- {l}"))
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                )
             };
             let (role, access, limits) = if with_tools {
                 (LOOKER, Access::Read, Limits::look())
@@ -1405,8 +1753,20 @@ async fn work_node(
                 (VERIFIER, Access::None, Limits::step())
             };
             let done = invoke_with_id(
-                &ctx, &run, &id, ws, role, &input, "reasoning", access, false,
-                avoid.clone(), String::new(), Effort::High, false, limits,
+                &ctx,
+                &run,
+                &id,
+                ws,
+                role,
+                &input,
+                "reasoning",
+                access,
+                false,
+                avoid.clone(),
+                String::new(),
+                Effort::High,
+                false,
+                limits,
             )
             .await;
             v_in += done.tokens_in;
@@ -1431,7 +1791,14 @@ async fn work_node(
                                 passed: v.passed,
                                 evidence,
                                 issues: v.issues,
-                                artifacts: v.files.into_iter().map(|path| Artifact { path, sha256: String::new() }).collect(),
+                                artifacts: v
+                                    .files
+                                    .into_iter()
+                                    .map(|path| Artifact {
+                                        path,
+                                        sha256: String::new(),
+                                    })
+                                    .collect(),
                                 verifier_model: String::new(),
                             });
                             break;
@@ -1463,12 +1830,21 @@ async fn work_node(
                     serde_json::to_string(&v.evidence).unwrap_or_else(|_| "[]".into()),
                     serde_json::to_string(&v.artifacts).unwrap_or_else(|_| "[]".into()),
                 ),
-                Err(e) => ("rejected", format!("{e:#}"), Some(v), "[]".into(), "[]".into()),
+                Err(e) => (
+                    "rejected",
+                    format!("{e:#}"),
+                    Some(v),
+                    "[]".into(),
+                    "[]".into(),
+                ),
             }
         }
         (None, None) => (
             "rejected",
-            format!("verifier unavailable: {}", verifier_down.clone().unwrap_or_default()),
+            format!(
+                "verifier unavailable: {}",
+                verifier_down.clone().unwrap_or_default()
+            ),
             None,
             "[]".into(),
             "[]".into(),
@@ -1485,9 +1861,18 @@ async fn work_node(
     };
     let verified_ok = status == "verified";
     let waits_for_user = status == WAITING;
-    if let (None, false, Some((pname, rest))) = (&verifier_down, waits_for_user, model.split_once(':')) {
+    if let (None, false, Some((pname, rest))) =
+        (&verifier_down, waits_for_user, model.split_once(':'))
+    {
         let mid = rest.split_whitespace().next().unwrap_or(rest);
-        let _ = patterns::rl_record_model_outcome(&ctx.shared.db, &job.capability, pname, mid, verified_ok, w_ms);
+        let _ = patterns::rl_record_model_outcome(
+            &ctx.shared.db,
+            &job.capability,
+            pname,
+            mid,
+            verified_ok,
+            w_ms,
+        );
     }
 
     let _ = store::upsert_agent_record(
@@ -1501,7 +1886,11 @@ async fn work_node(
             objective: job.task.clone(),
             model: model.clone(),
             status: status.into(),
-            provenance: if verified_ok { "verified".into() } else { "unverified_assumption".into() },
+            provenance: if verified_ok {
+                "verified".into()
+            } else {
+                "unverified_assumption".into()
+            },
             findings_summary: output.clone(),
             actions_json: serde_json::to_string(&trail_summary).unwrap_or_else(|_| "[]".into()),
             artifacts_json,
@@ -1513,9 +1902,18 @@ async fn work_node(
             updated_ms: text::unix_ms(),
         },
     );
-    let proof: Vec<String> = check_results.iter().filter(|c| c.hard && c.ok).map(|c| c.detail.clone()).collect();
+    let proof: Vec<String> = check_results
+        .iter()
+        .filter(|c| c.hard && c.ok)
+        .map(|c| c.detail.clone())
+        .collect();
     if verified_ok && job.capability != "security_local" && ctx.may_remember() {
-        if let Err(e) = super::learning::record_tested_method(&ctx.shared.db, &job.task, &patterns::distill(&w_steps), &proof) {
+        if let Err(e) = super::learning::record_tested_method(
+            &ctx.shared.db,
+            &job.task,
+            &patterns::distill(&w_steps),
+            &proof,
+        ) {
             tracing::debug!("method not remembered: {e:#}");
         }
     }
@@ -1553,7 +1951,11 @@ async fn work_node(
         model: model.clone(),
         error,
         // Whose folder holds the work; re-verifying does not change that.
-        agent_id: if verify_only { prior.agent_id } else { worker_agent_id.clone() },
+        agent_id: if verify_only {
+            prior.agent_id
+        } else {
+            worker_agent_id.clone()
+        },
         strategy_history: prior.strategy_history,
         tokens_in: prior.tokens_in + w_in + v_in,
         tokens_out: prior.tokens_out + w_out + v_out,
@@ -1574,12 +1976,20 @@ fn persist(ctx: &RunCtx, run: &str, state: &State, revision: &mut i64, status: &
         status,
         &serde_json::to_string(state)?,
     )?;
-    let verified = state.nodes.values().filter(|n| n.status == "verified").count();
+    let verified = state
+        .nodes
+        .values()
+        .filter(|n| n.status == "verified")
+        .count();
     let total = state.nodes.len();
     ctx.sink.line(&format!(
         "· Execution {run}: {status}; {verified}/{total} verified"
     ));
-    let progress = if total > 0 { Some(verified as f32 / total as f32) } else { None };
+    let progress = if total > 0 {
+        Some(verified as f32 / total as f32)
+    } else {
+        None
+    };
     emit_bus_stage(
         run,
         "master_orchestrator",
@@ -1596,7 +2006,11 @@ fn cost_pressure(ctx: &RunCtx, state: &State) -> bool {
     if budget == 0 {
         return false;
     }
-    let run_tokens: u64 = state.nodes.values().map(|n| n.tokens_in + n.tokens_out).sum();
+    let run_tokens: u64 = state
+        .nodes
+        .values()
+        .map(|n| n.tokens_in + n.tokens_out)
+        .sum();
     run_tokens * 2 >= budget
 }
 
@@ -1620,7 +2034,11 @@ fn aggregate(state: &State, only_verified: bool) -> (String, Vec<String>) {
                 if !m.consolidated_summary.trim().is_empty() {
                     let norm = text::normalize(&m.consolidated_summary);
                     if seen_blocks.insert(norm) {
-                        sections.push(format!("### Manager `{}` Synthesis\n{}", m.id, m.consolidated_summary.trim()));
+                        sections.push(format!(
+                            "### Manager `{}` Synthesis\n{}",
+                            m.id,
+                            m.consolidated_summary.trim()
+                        ));
                     }
                 }
             }
@@ -1628,7 +2046,9 @@ fn aggregate(state: &State, only_verified: bool) -> (String, Vec<String>) {
     }
 
     for j in &state.plan.jobs {
-        let Some(n) = state.nodes.get(&j.id) else { continue };
+        let Some(n) = state.nodes.get(&j.id) else {
+            continue;
+        };
         if only_verified && n.status != "verified" {
             continue;
         }
@@ -1644,7 +2064,11 @@ fn aggregate(state: &State, only_verified: bool) -> (String, Vec<String>) {
         }
         if let Some(v) = &n.verification {
             for a in &v.artifacts {
-                artifacts_list.push(format!("- `{}` (sha256: `{}`)", a.path, &a.sha256[..12.min(a.sha256.len())]));
+                artifacts_list.push(format!(
+                    "- `{}` (sha256: `{}`)",
+                    a.path,
+                    &a.sha256[..12.min(a.sha256.len())]
+                ));
             }
         }
     }
@@ -1670,19 +2094,39 @@ async fn compose(ctx: &RunCtx, run: &str, state: &State, unresolved: &str) -> Op
 fn plain_answer(state: &State, unresolved: &str) -> Option<String> {
     let mut parts: Vec<String> = Vec::new();
     for j in &state.plan.jobs {
-        let Some(n) = state.nodes.get(&j.id).filter(|n| n.status == "verified") else { continue };
+        let Some(n) = state.nodes.get(&j.id).filter(|n| n.status == "verified") else {
+            continue;
+        };
         let body = workmethod::result_section(&n.output);
         if !body.is_empty() && !parts.iter().any(|p| p.ends_with(&body)) {
-            let what = if j.expected_output.is_empty() { &j.task } else { &j.expected_output };
+            let what = if j.expected_output.is_empty() {
+                &j.task
+            } else {
+                &j.expected_output
+            };
             parts.push(format!("**{}**\n{body}", text::preview(what, 120)));
         }
     }
     for j in &state.plan.jobs {
-        let Some(n) = state.nodes.get(&j.id).filter(|n| n.status != "verified" && n.status != WAITING) else { continue };
+        let Some(n) = state
+            .nodes
+            .get(&j.id)
+            .filter(|n| n.status != "verified" && n.status != WAITING)
+        else {
+            continue;
+        };
         let body = workmethod::result_section(&n.output);
         if !body.is_empty() {
-            let what = if j.expected_output.is_empty() { &j.task } else { &j.expected_output };
-            parts.push(format!("**{} (not confirmed)**\n{}", text::preview(what, 120), text::truncate_chars(&body, 3_000)));
+            let what = if j.expected_output.is_empty() {
+                &j.task
+            } else {
+                &j.expected_output
+            };
+            parts.push(format!(
+                "**{} (not confirmed)**\n{}",
+                text::preview(what, 120),
+                text::truncate_chars(&body, 3_000)
+            ));
         }
     }
     if !unresolved.is_empty() {
@@ -1705,7 +2149,9 @@ async fn write_answer(ctx: &RunCtx, run: &str, state: &State, unresolved: &str) 
         .jobs
         .iter()
         .filter_map(|j| state.nodes.get(&j.id).map(|n| (j, n)))
-        .filter(|(_, n)| n.status != "verified" && n.status != WAITING && !n.output.trim().is_empty())
+        .filter(|(_, n)| {
+            n.status != "verified" && n.status != WAITING && !n.output.trim().is_empty()
+        })
         .collect();
     if let ([(_, only)], true) = (done.as_slice(), unresolved.is_empty()) {
         return Some(workmethod::result_section(&only.output)).filter(|s| !s.is_empty());
@@ -1715,7 +2161,11 @@ async fn write_answer(ctx: &RunCtx, run: &str, state: &State, unresolved: &str) 
     }
     let mut material = String::new();
     for (j, n) in &done {
-        let what = if j.expected_output.is_empty() { &j.task } else { &j.expected_output };
+        let what = if j.expected_output.is_empty() {
+            &j.task
+        } else {
+            &j.expected_output
+        };
         material.push_str(&format!(
             "### {}\n{}\n",
             text::preview(what, 160),
@@ -1725,12 +2175,23 @@ async fn write_answer(ctx: &RunCtx, run: &str, state: &State, unresolved: &str) 
             material.push_str(&format!("File: {}\n", a.path));
         }
     }
-    let mut input = format!("{}## User's request\n{}\n\n## Finished work\n{material}", state.brief.render(), ctx.request);
+    let mut input = format!(
+        "{}## User's request\n{}\n\n## Finished work\n{material}",
+        state.brief.render(),
+        ctx.request
+    );
     let mut unconfirmed = String::new();
     for (j, n) in &loose {
         unconfirmed.push_str(&format!(
             "### {}\n{}\n",
-            text::preview(if j.expected_output.is_empty() { &j.task } else { &j.expected_output }, 160),
+            text::preview(
+                if j.expected_output.is_empty() {
+                    &j.task
+                } else {
+                    &j.expected_output
+                },
+                160
+            ),
             text::truncate_chars(&workmethod::result_section(&n.output), 3_000)
         ));
     }
@@ -1738,13 +2199,25 @@ async fn write_answer(ctx: &RunCtx, run: &str, state: &State, unresolved: &str) 
         input.push_str(&format!("\n## Found, but not confirmed\n{unconfirmed}\n"));
     }
     if !unresolved.is_empty() {
-        input.push_str(&format!("\n## Not finished (explain in plain words)\n{unresolved}\n"));
+        input.push_str(&format!(
+            "\n## Not finished (explain in plain words)\n{unresolved}\n"
+        ));
     }
     let sources = input.clone();
     // Numbers must come from the work: what the user asked for is not what was found.
     let work = format!("{material}\n{unconfirmed}\n{unresolved}");
     for attempt in 0..2 {
-        let (draft, _) = invoke(ctx, run, &format!("compose_{attempt}"), COMPOSER, &input, "general", Access::None).await.ok()?;
+        let (draft, _) = invoke(
+            ctx,
+            run,
+            &format!("compose_{attempt}"),
+            COMPOSER,
+            &input,
+            "general",
+            Access::None,
+        )
+        .await
+        .ok()?;
         let invented = workmethod::ungrounded(&draft, &work, &ctx.request);
         if !draft.trim().is_empty() && invented.is_empty() {
             return Some(draft.trim().to_owned());
@@ -1758,8 +2231,12 @@ async fn write_answer(ctx: &RunCtx, run: &str, state: &State, unresolved: &str) 
 /// DAG (replan), false otherwise. On a retry strategy the job's task is rewritten
 /// and its node becomes "corrected" so it is dispatched once, not re-diagnosed.
 async fn correct_job(ctx: &RunCtx, run: &str, state: &mut State, id: &str) -> bool {
-    let Some(mut job) = state.plan.jobs.iter().find(|j| j.id == id).cloned() else { return false };
-    let Some(mut node) = state.nodes.get(id).cloned() else { return false };
+    let Some(mut job) = state.plan.jobs.iter().find(|j| j.id == id).cloned() else {
+        return false;
+    };
+    let Some(mut node) = state.nodes.get(id).cloned() else {
+        return false;
+    };
     // Cut off is not wrong: there is nothing to diagnose, it goes on from what it had found.
     if node.error.starts_with(CUT_OFF) {
         node.status = "corrected".into();
@@ -1767,8 +2244,15 @@ async fn correct_job(ctx: &RunCtx, run: &str, state: &mut State, id: &str) -> bo
         return false;
     }
 
-    let strategy_sig = text::sha256_hex(format!("{}:{}", job.id, text::preview(&node.error, 120)).as_bytes())[..12].to_owned();
-    let failed: Vec<&str> = node.failed_steps.iter().filter_map(|s| s.split_whitespace().next()).collect();
+    let strategy_sig =
+        text::sha256_hex(format!("{}:{}", job.id, text::preview(&node.error, 120)).as_bytes())
+            [..12]
+            .to_owned();
+    let failed: Vec<&str> = node
+        .failed_steps
+        .iter()
+        .filter_map(|s| s.split_whitespace().next())
+        .collect();
     let alt_hint = scoped::suggest_recovery_hint(&failed);
     let request = format!(
         "Objective: {}\nTask: {}\nCriteria: {:?}\nTools it has: {}\nPrior result: {}\nFailure: {}\nCalls that failed: {:?}\nAlready failed elsewhere in this run: {:?}\nOther tools that could replace them: {}\nStrategies already tried: {}\nReturn {{\"action\":\"retry\",\"reason\":\"root cause\",\"task\":\"the different way to do it, step by step\",\"capability\":\"reasoning\",\"tools\":\"read or all\"}}. If the job itself is wrong or too big (and fewer than {MAX_REPLANS} replans were used: {} so far), return {{\"action\":\"replan_subgraph\",\"reason\":\"\",\"jobs\":[jobs that replace only this one, with id, role, task, deps, tools, expected_output, completion_criteria]}}. Keep verified work and never repeat external effects.",
@@ -1781,8 +2265,23 @@ async fn correct_job(ctx: &RunCtx, run: &str, state: &mut State, id: &str) -> bo
     let mut corrected: Option<serde_json::Value> = None;
     let mut avoid = Vec::new();
     for attempt in 0..2 {
-        let who = if attempt == 0 { mgr_id.clone() } else { format!("{mgr_id}_r") };
-        match invoke_avoiding(ctx, run, &who, CORRECTOR, &request, "reasoning", Access::None, avoid.clone()).await {
+        let who = if attempt == 0 {
+            mgr_id.clone()
+        } else {
+            format!("{mgr_id}_r")
+        };
+        match invoke_avoiding(
+            ctx,
+            run,
+            &who,
+            CORRECTOR,
+            &request,
+            "reasoning",
+            Access::None,
+            avoid.clone(),
+        )
+        .await
+        {
             Ok((raw, model)) => match json::<serde_json::Value>(&raw) {
                 Ok(v) => {
                     corrected = Some(v);
@@ -1795,24 +2294,45 @@ async fn correct_job(ctx: &RunCtx, run: &str, state: &mut State, id: &str) -> bo
         }
     }
     let field = |k: &str| -> String {
-        corrected.as_ref().and_then(|c| c[k].as_str()).unwrap_or("").trim().to_owned()
+        corrected
+            .as_ref()
+            .and_then(|c| c[k].as_str())
+            .unwrap_or("")
+            .trim()
+            .to_owned()
     };
-    let (action, task, reason, capability) = (field("action"), field("task"), field("reason"), field("capability"));
-    let new_jobs = corrected.as_ref().map(|c| c["jobs"].clone()).filter(|j| j.as_array().is_some_and(|a| !a.is_empty()));
+    let (action, task, reason, capability) = (
+        field("action"),
+        field("task"),
+        field("reason"),
+        field("capability"),
+    );
+    let new_jobs = corrected
+        .as_ref()
+        .map(|c| c["jobs"].clone())
+        .filter(|j| j.as_array().is_some_and(|a| !a.is_empty()));
 
     match new_jobs {
         Some(jobs) if action == "replan_subgraph" && state.replans < MAX_REPLANS => {
             let old_id = job.id.clone();
-            let others: HashSet<String> = state.plan.jobs.iter().map(|j| j.id.clone()).filter(|i| *i != old_id).collect();
-            let replanned = plan_from(serde_json::json!({ "jobs": jobs }), &others)
-                .and_then(|(mut p, _, _)| {
+            let others: HashSet<String> = state
+                .plan
+                .jobs
+                .iter()
+                .map(|j| j.id.clone())
+                .filter(|i| *i != old_id)
+                .collect();
+            let replanned = plan_from(serde_json::json!({ "jobs": jobs }), &others).and_then(
+                |(mut p, _, _)| {
                     respect_limits(&ctx.request, &mut p);
                     state.plan.replan_subgraph(&old_id, p.jobs)
-                });
+                },
+            );
             match replanned {
                 Ok(invalidated) => {
                     state.replans += 1;
-                    if let Some(mgr) = job.manager.as_ref().and_then(|m| state.managers.get_mut(m)) {
+                    if let Some(mgr) = job.manager.as_ref().and_then(|m| state.managers.get_mut(m))
+                    {
                         mgr.replans += 1;
                     }
                     state.nodes.remove(&old_id);
@@ -1824,13 +2344,21 @@ async fn correct_job(ctx: &RunCtx, run: &str, state: &mut State, id: &str) -> bo
                         }
                     }
                     for new_job in &state.plan.jobs {
-                        state.nodes.entry(new_job.id.clone()).or_insert_with(|| NodeState {
-                            status: "pending".into(),
-                            ..Default::default()
-                        });
+                        state
+                            .nodes
+                            .entry(new_job.id.clone())
+                            .or_insert_with(|| NodeState {
+                                status: "pending".into(),
+                                ..Default::default()
+                            });
                     }
                     publish_bus_safe(
-                        ctx, run, &old_id, &mgr_id, "master_orchestrator", &old_id,
+                        ctx,
+                        run,
+                        &old_id,
+                        &mgr_id,
+                        "master_orchestrator",
+                        &old_id,
                         "replan_notice",
                         serde_json::json!({ "reason": reason, "invalidated": invalidated }),
                         &format!("replan_{}", state.replans),
@@ -1839,23 +2367,39 @@ async fn correct_job(ctx: &RunCtx, run: &str, state: &mut State, id: &str) -> bo
                 }
                 Err(e) => {
                     node.status = "failed".into();
-                    node.error.push_str(&format!("; DAG replanning rejected: {e:#}"));
+                    node.error
+                        .push_str(&format!("; DAG replanning rejected: {e:#}"));
                 }
             }
         }
         _ if !task.is_empty() && !reason.is_empty() => {
-            let norm_strat = format!("{}:{}:{}", strategy_sig, text::normalize(&task), text::normalize(&reason));
+            let norm_strat = format!(
+                "{}:{}:{}",
+                strategy_sig,
+                text::normalize(&task),
+                text::normalize(&reason)
+            );
             let strat_hash = text::sha256_hex(norm_strat.as_bytes())[..16].to_owned();
             if node.strategy_history.contains(&strat_hash) {
                 node.status = "failed".into();
-                node.error.push_str("; loop detected: corrective manager repeated identical failed strategy");
+                node.error.push_str(
+                    "; loop detected: corrective manager repeated identical failed strategy",
+                );
             } else {
                 node.strategy_history.push(strat_hash);
                 // Only the latest strategy: piled-up old ones contradict each other.
-                let original = job.task.split("\nCorrection strategy: ").next().unwrap_or("").to_owned();
+                let original = job
+                    .task
+                    .split("\nCorrection strategy: ")
+                    .next()
+                    .unwrap_or("")
+                    .to_owned();
                 job.task = format!("{original}\nCorrection strategy: {task}\nReason: {reason}");
                 if job.capability != "security_local"
-                    && matches!(capability.as_str(), "general" | "research" | "coding" | "reasoning" | "fast" | "vision")
+                    && matches!(
+                        capability.as_str(),
+                        "general" | "research" | "coding" | "reasoning" | "fast" | "vision"
+                    )
                 {
                     job.capability = capability;
                 }
@@ -1874,16 +2418,23 @@ async fn correct_job(ctx: &RunCtx, run: &str, state: &mut State, id: &str) -> bo
             // changed instruction. Side-effecting jobs stay failed so an
             // external operation is never repeated blindly.
             if job.tools != "all" && node.attempts < MAX_ATTEMPTS {
-                let original = job.task.split("\nCorrection strategy: ").next().unwrap_or("");
+                let original = job
+                    .task
+                    .split("\nCorrection strategy: ")
+                    .next()
+                    .unwrap_or("");
                 job.task = format!("{original}\nCorrection strategy: inspect the current result and return the concrete deliverable with one observed check. Do not announce future work.");
                 if let Some(persisted) = state.plan.jobs.iter_mut().find(|j| j.id == job.id) {
                     *persisted = job;
                 }
                 node.status = "corrected".into();
-                node.error.push_str("; corrective manager unavailable, deterministic read-only recovery selected");
+                node.error.push_str(
+                    "; corrective manager unavailable, deterministic read-only recovery selected",
+                );
             } else {
                 node.status = "failed".into();
-                node.error.push_str("; corrective manager could not produce a valid strategy");
+                node.error
+                    .push_str("; corrective manager could not produce a valid strategy");
             }
         }
     }
@@ -1936,7 +2487,10 @@ async fn drive(ctx: &RunCtx, run: &str, mut state: State, mut revision: i64) -> 
                 .nodes
                 .iter()
                 .filter(|(_, n)| {
-                    n.status == "uncertain" || n.status == "failed" || n.status == WAITING || n.attempts >= MAX_ATTEMPTS
+                    n.status == "uncertain"
+                        || n.status == "failed"
+                        || n.status == WAITING
+                        || n.attempts >= MAX_ATTEMPTS
                 })
                 .map(|(id, _)| id.clone())
                 .collect();
@@ -1947,14 +2501,21 @@ async fn drive(ctx: &RunCtx, run: &str, mut state: State, mut revision: i64) -> 
                     .plan
                     .jobs
                     .iter()
-                    .filter(|j| workmethod::irreversible(&j.task) && rests_on_unchecked(&state, &j.id))
+                    .filter(|j| {
+                        workmethod::irreversible(&j.task) && rests_on_unchecked(&state, &j.id)
+                    })
                     .map(|j| j.id.clone()),
             );
             let ready_ids: Vec<String> = state
                 .plan
                 .ready(&completed, &excluded)
                 .into_iter()
-                .filter(|j| state.nodes.get(&j.id).is_some_and(|n| n.status != "verified"))
+                .filter(|j| {
+                    state
+                        .nodes
+                        .get(&j.id)
+                        .is_some_and(|n| n.status != "verified")
+                })
                 .map(|j| j.id.clone())
                 .collect();
 
@@ -2004,13 +2565,20 @@ async fn drive(ctx: &RunCtx, run: &str, mut state: State, mut revision: i64) -> 
                     // `prior` keeps its status ("unverified" means re-verify only) with the new attempt count.
                     let mut prior = state.nodes[&id].clone();
                     // Re-verification looks in the folder the work was done in.
-                    let worker_workspace = if prior.status == "unverified" && !prior.agent_id.is_empty() {
-                        super::profiles::workspace(&ctx.shared.dir, &prior.agent_id)
-                    } else {
-                        decision.workspace.clone()
-                    };
-                    let earlier = if prior.attempts > 0 && !prior.agent_id.is_empty() && prior.agent_id != decision.agent_id {
-                        leftovers(&super::profiles::workspace(&ctx.shared.dir, &prior.agent_id))
+                    let worker_workspace =
+                        if prior.status == "unverified" && !prior.agent_id.is_empty() {
+                            super::profiles::workspace(&ctx.shared.dir, &prior.agent_id)
+                        } else {
+                            decision.workspace.clone()
+                        };
+                    let earlier = if prior.attempts > 0
+                        && !prior.agent_id.is_empty()
+                        && prior.agent_id != decision.agent_id
+                    {
+                        leftovers(&super::profiles::workspace(
+                            &ctx.shared.dir,
+                            &prior.agent_id,
+                        ))
                     } else {
                         String::new()
                     };
@@ -2082,7 +2650,13 @@ async fn drive(ctx: &RunCtx, run: &str, mut state: State, mut revision: i64) -> 
             Ok(Ok((n, used_model, failed_tools, _aid))) => {
                 let ok = n.status == "verified";
                 if n.status == "unverified" || n.status == UNCHECKED || n.status == WAITING {
-                    factory.release_unjudged(&worker_agent_id, &used_model, n.duration_ms, n.tokens_in, n.tokens_out);
+                    factory.release_unjudged(
+                        &worker_agent_id,
+                        &used_model,
+                        n.duration_ms,
+                        n.tokens_in,
+                        n.tokens_out,
+                    );
                 } else {
                     factory.finish_agent(
                         &worker_agent_id,
@@ -2099,7 +2673,12 @@ async fn drive(ctx: &RunCtx, run: &str, mut state: State, mut revision: i64) -> 
                     let dependants = state.plan.descendants(&job.id);
                     for dep_id in dependants {
                         publish_bus_safe(
-                            ctx, run, &job.id, &worker_agent_id, &dep_id, &job.id,
+                            ctx,
+                            run,
+                            &job.id,
+                            &worker_agent_id,
+                            &dep_id,
+                            &job.id,
                             "dependency_ready",
                             serde_json::json!({ "source": job.id, "verified": true }),
                             &format!("ready_{}_{}", job.id, dep_id),
@@ -2140,7 +2719,12 @@ async fn drive(ctx: &RunCtx, run: &str, mut state: State, mut revision: i64) -> 
                 };
                 factory.finish_agent(&worker_agent_id, "", false, 0, 0, 0, msg);
                 NodeState {
-                    status: if job.tools == "all" { "uncertain" } else { "rejected" }.into(),
+                    status: if job.tools == "all" {
+                        "uncertain"
+                    } else {
+                        "rejected"
+                    }
+                    .into(),
                     error: msg.into(),
                     ..prior
                 }
@@ -2153,7 +2737,14 @@ async fn drive(ctx: &RunCtx, run: &str, mut state: State, mut revision: i64) -> 
             }
         }
         let passed = next.status == "verified";
-        parallel = compute_adaptive_parallel(parallel, ctx.shared.active_bg_tasks.load(std::sync::atomic::Ordering::SeqCst), passed, &mut clean_streak);
+        parallel = compute_adaptive_parallel(
+            parallel,
+            ctx.shared
+                .active_bg_tasks
+                .load(std::sync::atomic::Ordering::SeqCst),
+            passed,
+            &mut clean_streak,
+        );
         state.nodes.insert(job.id.clone(), next);
         state.agents = factory.snapshot();
         persist(ctx, run, &state, &mut revision, "running")?;
@@ -2169,27 +2760,46 @@ async fn drive(ctx: &RunCtx, run: &str, mut state: State, mut revision: i64) -> 
             .filter(|j| j.manager.as_deref() == Some(ms.id.as_str()))
             .filter_map(|j| state.nodes.get(&j.id).map(|n| (j, n)))
             .collect();
-        let verified_children = child_nodes.iter().filter(|(_, n)| n.status == "verified").count();
+        let verified_children = child_nodes
+            .iter()
+            .filter(|(_, n)| n.status == "verified")
+            .count();
         let total_children = child_nodes.len();
         let all_ok = total_children > 0 && verified_children == total_children;
 
         if let Some(m) = state.managers.get_mut(&ms.id) {
             m.verified_children = verified_children;
             m.total_children = total_children;
-            m.status = if all_ok { "consolidated".into() } else { "incomplete".into() };
+            m.status = if all_ok {
+                "consolidated".into()
+            } else {
+                "incomplete".into()
+            };
             // Synthesize compact manager summary only for multi-child verified managers in non-scripted runs
             // to keep scripted deterministic tests fast and exact while empowering real multi-manager hierarchies.
             if all_ok && total_children > 1 && ctx.provider.name() != "scripted" {
                 let child_text: String = child_nodes
                     .iter()
-                    .map(|(j, n)| format!("- {} ({}): {}", j.id, j.role, text::preview(&n.output, 600)))
+                    .map(|(j, n)| {
+                        format!("- {} ({}): {}", j.id, j.role, text::preview(&n.output, 600))
+                    })
                     .collect::<Vec<_>>()
                     .join("\n");
                 let mgr_prompt = format!(
                     "You are Task Manager `{}` ({}). Objective: {}\nMerge and check consistency across these verified child deliverables without inventing facts or removing concrete values:\n{child_text}",
                     m.id, m.role, m.objective
                 );
-                if let Ok((sum, _)) = invoke(ctx, run, &format!("mgr_consolidate_{}", m.id), "You concisely consolidate verified team deliverables.", &mgr_prompt, "reasoning", Access::None).await {
+                if let Ok((sum, _)) = invoke(
+                    ctx,
+                    run,
+                    &format!("mgr_consolidate_{}", m.id),
+                    "You concisely consolidate verified team deliverables.",
+                    &mgr_prompt,
+                    "reasoning",
+                    Access::None,
+                )
+                .await
+                {
                     m.consolidated_summary = sum.clone();
                     publish_bus_safe(
                         ctx,
@@ -2210,7 +2820,8 @@ async fn drive(ctx: &RunCtx, run: &str, mut state: State, mut revision: i64) -> 
     factory.terminate_all();
     state.agents = factory.snapshot();
 
-    let all_verified = !state.nodes.is_empty() && state.nodes.values().all(|n| n.status == "verified");
+    let all_verified =
+        !state.nodes.is_empty() && state.nodes.values().all(|n| n.status == "verified");
     if !all_verified {
         let held_back: Vec<String> = state
             .plan
@@ -2235,11 +2846,22 @@ async fn drive(ctx: &RunCtx, run: &str, mut state: State, mut revision: i64) -> 
             &store::StrategyRecord {
                 id: run.to_owned(),
                 signature: ctx.request.clone(),
-                complexity: state.plan.analysis.as_ref().map(|a| a.complexity.clone()).unwrap_or_default(),
-                domain: state.plan.analysis.as_ref().map(|a| a.domain.clone()).unwrap_or_default(),
+                complexity: state
+                    .plan
+                    .analysis
+                    .as_ref()
+                    .map(|a| a.complexity.clone())
+                    .unwrap_or_default(),
+                domain: state
+                    .plan
+                    .analysis
+                    .as_ref()
+                    .map(|a| a.domain.clone())
+                    .unwrap_or_default(),
                 job_count: state.plan.jobs.len(),
                 manager_count: state.managers.len(),
-                winning_models_json: serde_json::to_string(&Vec::<String>::new()).unwrap_or_default(),
+                winning_models_json: serde_json::to_string(&Vec::<String>::new())
+                    .unwrap_or_default(),
                 tools_json: "[]".into(),
                 summary: "Execution incomplete; verified partial work preserved".into(),
                 success: false,
@@ -2254,7 +2876,14 @@ async fn drive(ctx: &RunCtx, run: &str, mut state: State, mut revision: i64) -> 
             .map(|(id, n)| unfinished_line(id, n))
             .collect::<Vec<_>>()
             .join("\n");
-        emit_bus_stage(run, "master_orchestrator", core_supervisor::TaskEventKind::TaskFailed, "incomplete", &detail, None);
+        emit_bus_stage(
+            run,
+            "master_orchestrator",
+            core_supervisor::TaskEventKind::TaskFailed,
+            "incomplete",
+            &detail,
+            None,
+        );
         // Deliver what was independently verified instead of only the failures.
         let (done, artifacts) = aggregate(&state, true);
         if let Some(composed) = compose(ctx, run, &state, &detail).await {
@@ -2264,12 +2893,16 @@ async fn drive(ctx: &RunCtx, run: &str, mut state: State, mut revision: i64) -> 
                 reached_end: false,
             });
         }
-        let mut answer = format!("Execution incomplete ({run}). Verified work is preserved.\n{detail}");
+        let mut answer =
+            format!("Execution incomplete ({run}). Verified work is preserved.\n{detail}");
         if !done.trim().is_empty() {
             answer.push_str(&format!("\n\n## Completed and verified so far\n{done}"));
         }
         if !artifacts.is_empty() {
-            answer.push_str(&format!("\n\n## Verified Artifacts\n{}", artifacts.join("\n")));
+            answer.push_str(&format!(
+                "\n\n## Verified Artifacts\n{}",
+                artifacts.join("\n")
+            ));
         }
         return Ok(Outcome {
             answer,
@@ -2289,33 +2922,72 @@ async fn drive(ctx: &RunCtx, run: &str, mut state: State, mut revision: i64) -> 
     state.answer = if artifacts.is_empty() {
         aggregated
     } else {
-        format!("{aggregated}\n\n## Verified Artifacts\n{}", artifacts.join("\n"))
+        format!(
+            "{aggregated}\n\n## Verified Artifacts\n{}",
+            artifacts.join("\n")
+        )
     };
     state.stage = "complete".into();
     persist(ctx, run, &state, &mut revision, "complete")?;
 
     // Preserve verified strategy knowledge for future planning reuse (§18).
     let elapsed_ms = (text::unix_ms() - state.started_ms).max(0) as u64;
-    let winning_models: Vec<String> = state.nodes.values().map(|n| bare_model_key(&n.model)).filter(|s| !s.is_empty()).collect::<HashSet<_>>().into_iter().collect();
-    let req_tools: Vec<String> = state.plan.estimate.as_ref().map(|e| e.required_tools.clone()).unwrap_or_default();
+    let winning_models: Vec<String> = state
+        .nodes
+        .values()
+        .map(|n| bare_model_key(&n.model))
+        .filter(|s| !s.is_empty())
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .collect();
+    let req_tools: Vec<String> = state
+        .plan
+        .estimate
+        .as_ref()
+        .map(|e| e.required_tools.clone())
+        .unwrap_or_default();
     let _ = store::record_strategy_outcome(
         &ctx.shared.db,
         &store::StrategyRecord {
             id: run.to_owned(),
             signature: ctx.request.clone(),
-            complexity: state.plan.analysis.as_ref().map(|a| a.complexity.clone()).unwrap_or_default(),
-            domain: state.plan.analysis.as_ref().map(|a| a.domain.clone()).unwrap_or_default(),
+            complexity: state
+                .plan
+                .analysis
+                .as_ref()
+                .map(|a| a.complexity.clone())
+                .unwrap_or_default(),
+            domain: state
+                .plan
+                .analysis
+                .as_ref()
+                .map(|a| a.domain.clone())
+                .unwrap_or_default(),
             job_count: state.plan.jobs.len(),
             manager_count: state.managers.len(),
-            winning_models_json: serde_json::to_string(&winning_models).unwrap_or_else(|_| "[]".into()),
+            winning_models_json: serde_json::to_string(&winning_models)
+                .unwrap_or_else(|_| "[]".into()),
             tools_json: serde_json::to_string(&req_tools).unwrap_or_else(|_| "[]".into()),
-            summary: format!("{}/{} jobs verified across {} managers ({} replans)", state.nodes.len(), state.nodes.len(), state.managers.len(), state.replans),
+            summary: format!(
+                "{}/{} jobs verified across {} managers ({} replans)",
+                state.nodes.len(),
+                state.nodes.len(),
+                state.managers.len(),
+                state.replans
+            ),
             success: true,
             duration_ms: elapsed_ms,
             updated_ms: text::unix_ms(),
         },
     );
-    emit_bus_stage(run, "master_orchestrator", core_supervisor::TaskEventKind::TaskCompleted, "complete", &text::preview(&state.answer, 140), Some(1.0));
+    emit_bus_stage(
+        run,
+        "master_orchestrator",
+        core_supervisor::TaskEventKind::TaskCompleted,
+        "complete",
+        &text::preview(&state.answer, 140),
+        Some(1.0),
+    );
 
     Ok(Outcome {
         answer: state.answer,
@@ -2325,8 +2997,13 @@ async fn drive(ctx: &RunCtx, run: &str, mut state: State, mut revision: i64) -> 
 }
 
 /// Compatibility adapter: wave specifications become a verified hierarchical DAG.
-pub async fn spawn_legacy(ctx: &RunCtx, input: &serde_json::Value) -> Result<super::tools::ToolOutput> {
-    let agents = input["agents"].as_array().context("agents array required")?;
+pub async fn spawn_legacy(
+    ctx: &RunCtx,
+    input: &serde_json::Value,
+) -> Result<super::tools::ToolOutput> {
+    let agents = input["agents"]
+        .as_array()
+        .context("agents array required")?;
     if agents.is_empty() || agents.len() > 25 {
         bail!("provide 1..25 agents");
     }
@@ -2382,27 +3059,54 @@ pub async fn spawn_legacy(ctx: &RunCtx, input: &serde_json::Value) -> Result<sup
                 },
                 tools: a["tools"].as_str().unwrap_or("all").into(),
                 priority: 0,
-                manager: a["manager"].as_str().map(str::to_owned).or_else(|| Some(format!("wave_{wave}"))),
+                manager: a["manager"]
+                    .as_str()
+                    .map(str::to_owned)
+                    .or_else(|| Some(format!("wave_{wave}"))),
                 ..Default::default()
             }
         })
         .collect();
-    let mut plan = Plan { jobs, ..Default::default() };
+    let mut plan = Plan {
+        jobs,
+        ..Default::default()
+    };
     plan.normalize_hierarchy();
     plan.validate()?;
     let mut managers = BTreeMap::new();
     for m in &plan.managers {
-        let total_children = plan.jobs.iter().filter(|j| j.manager.as_deref() == Some(m.id.as_str())).count();
-        managers.insert(m.id.clone(), ManagerState {
-            id: m.id.clone(), role: m.role.clone(), parent_manager: m.parent_manager.clone(),
-            objective: m.objective.clone(), status: "active".into(), consolidated_summary: String::new(),
-            verified_children: 0, total_children, replans: 0,
-        });
+        let total_children = plan
+            .jobs
+            .iter()
+            .filter(|j| j.manager.as_deref() == Some(m.id.as_str()))
+            .count();
+        managers.insert(
+            m.id.clone(),
+            ManagerState {
+                id: m.id.clone(),
+                role: m.role.clone(),
+                parent_manager: m.parent_manager.clone(),
+                objective: m.objective.clone(),
+                status: "active".into(),
+                consolidated_summary: String::new(),
+                verified_children: 0,
+                total_children,
+                replans: 0,
+            },
+        );
     }
     let nodes = plan
         .jobs
         .iter()
-        .map(|j| (j.id.clone(), NodeState { status: "pending".into(), ..Default::default() }))
+        .map(|j| {
+            (
+                j.id.clone(),
+                NodeState {
+                    status: "pending".into(),
+                    ..Default::default()
+                },
+            )
+        })
         .collect();
     let state = State {
         plan,

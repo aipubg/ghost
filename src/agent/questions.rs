@@ -171,12 +171,25 @@ mod tests {
     #[test]
     fn parked_task_resumes_with_the_answer() {
         let db = Db::in_memory().unwrap();
-        let t = super::super::tasks::create(&db, "agent", "Book table", "Book a table for Friday", Some(3600), "{}").unwrap();
-        let claim = super::super::tasks::claim(&db, unix_ms() + 1, 60_000).unwrap().unwrap();
+        let t = super::super::tasks::create(
+            &db,
+            "agent",
+            "Book table",
+            "Book a table for Friday",
+            Some(3600),
+            "{}",
+        )
+        .unwrap();
+        let claim = super::super::tasks::claim(&db, unix_ms() + 1, 60_000)
+            .unwrap()
+            .unwrap();
         assert_eq!(claim.task.id, t.id);
         let q = park(&db, &t.id, "Which restaurant?").unwrap();
         assert!(block_task(&db, &t.id, &claim.lease, "Which restaurant?").unwrap());
-        assert_eq!(pending_for(&db, &t.id).as_deref(), Some("Which restaurant?"));
+        assert_eq!(
+            pending_for(&db, &t.id).as_deref(),
+            Some("Which restaurant?")
+        );
         assert_eq!(open(&db).len(), 1);
         answer(&db, &q, "Olive Garden").unwrap();
         let after = super::super::tasks::get(&db, &t.id).unwrap().unwrap();

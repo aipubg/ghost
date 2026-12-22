@@ -41,14 +41,15 @@ pub fn ensure_tables(db: &Db) -> Result<()> {
 }
 
 pub fn save(db: &Db, key: &str, node: &str, rounds: usize, summary: &str) {
-    let _ = db.with(|c| {
-        c.execute(
+    let _ =
+        db.with(|c| {
+            c.execute(
             "INSERT INTO checkpoints (key, node, ts, rounds, summary) VALUES (?1, ?2, ?3, ?4, ?5)
              ON CONFLICT(key, node) DO UPDATE SET ts = ?3, rounds = ?4, summary = ?5",
             params![key, node, unix_ms(), rounds as i64, preview_keep_lines(summary, 6000)],
         )?;
-        Ok(())
-    });
+            Ok(())
+        });
 }
 
 pub fn load(db: &Db, key: &str, node: &str) -> Option<(String, i64)> {
@@ -66,7 +67,10 @@ pub fn load(db: &Db, key: &str, node: &str) -> Option<(String, i64)> {
 
 pub fn clear(db: &Db, key: &str, node: &str) {
     let _ = db.with(|c| {
-        c.execute("DELETE FROM checkpoints WHERE key = ?1 AND node = ?2", params![key, node])?;
+        c.execute(
+            "DELETE FROM checkpoints WHERE key = ?1 AND node = ?2",
+            params![key, node],
+        )?;
         Ok(())
     });
 }
@@ -74,7 +78,10 @@ pub fn clear(db: &Db, key: &str, node: &str) {
 /// Drop checkpoints nobody will resume.
 pub fn prune(db: &Db) {
     let _ = db.with(|c| {
-        c.execute("DELETE FROM checkpoints WHERE ts < ?1", [unix_ms() - MAX_AGE_MS])?;
+        c.execute(
+            "DELETE FROM checkpoints WHERE ts < ?1",
+            [unix_ms() - MAX_AGE_MS],
+        )?;
         Ok(())
     });
 }
@@ -102,7 +109,11 @@ pub fn block_chars(b: &Block) -> usize {
 }
 
 pub fn total_chars(messages: &[Msg]) -> usize {
-    messages.iter().flat_map(|m| m.blocks.iter()).map(block_chars).sum()
+    messages
+        .iter()
+        .flat_map(|m| m.blocks.iter())
+        .map(block_chars)
+        .sum()
 }
 
 /// The steps taken so far, from the run's trail (no model call needed).
@@ -120,7 +131,11 @@ pub fn trail_note(trail: &[super::patterns::Step]) -> String {
             "{} {}{}\n",
             if st.ok { "✓" } else { "✗" },
             st.tool,
-            if st.hint.is_empty() { String::new() } else { format!(" ({})", preview(&st.hint, 80)) }
+            if st.hint.is_empty() {
+                String::new()
+            } else {
+                format!(" ({})", preview(&st.hint, 80))
+            }
         ));
     }
     s
@@ -130,7 +145,9 @@ pub fn trail_note(trail: &[super::patterns::Step]) -> String {
 /// user → assistant and every tool result keeps its tool call.
 fn cut_point(messages: &[Msg]) -> Option<usize> {
     let limit = messages.len().saturating_sub(KEEP_TAIL);
-    (2..limit).rev().find(|&i| messages[i].role == Role::Assistant)
+    (2..limit)
+        .rev()
+        .find(|&i| messages[i].role == Role::Assistant)
 }
 
 fn transcript(messages: &[Msg]) -> String {
@@ -140,12 +157,22 @@ fn transcript(messages: &[Msg]) -> String {
             let line = match b {
                 Block::Text(t) => format!(
                     "{}: {}",
-                    if m.role == Role::User { "User/context" } else { "Assistant" },
+                    if m.role == Role::User {
+                        "User/context"
+                    } else {
+                        "Assistant"
+                    },
                     preview(t, 1500)
                 ),
-                Block::ToolUse { name, input, .. } => format!("Called {name} {}", preview(&input.to_string(), 300)),
+                Block::ToolUse { name, input, .. } => {
+                    format!("Called {name} {}", preview(&input.to_string(), 300))
+                }
                 Block::ToolResult { text, is_error, .. } => {
-                    format!("{} {}", if *is_error { "Error:" } else { "Result:" }, preview(text, 700))
+                    format!(
+                        "{} {}",
+                        if *is_error { "Error:" } else { "Result:" },
+                        preview(text, 700)
+                    )
                 }
                 Block::Image(_) => "[screenshot]".to_owned(),
             };
@@ -171,15 +198,31 @@ Keep exact values; leave out chatter and anything already irrelevant. Plain text
 
 /// When trimming was not enough, replace the older middle with a model-written summary.
 /// Returns the summary when it compacted.
-pub async fn summarize_if_needed(ctx: &RunCtx, messages: &mut Vec<Msg>, budget_chars: usize) -> Result<Option<String>> {
+pub async fn summarize_if_needed(
+    ctx: &RunCtx,
+    messages: &mut Vec<Msg>,
+    budget_chars: usize,
+) -> Result<Option<String>> {
     if total_chars(messages) <= budget_chars {
         return Ok(None);
     }
-    let Some(cut) = cut_point(messages) else { return Ok(None) };
+    let Some(cut) = cut_point(messages) else {
+        return Ok(None);
+    };
     let history = transcript(&messages[1..cut]);
-    let prompt = format!("## Agent's task\n{}\n\n## History to compress\n{history}", preview(&ctx.request, 1500));
+    let prompt = format!(
+        "## Agent's task\n{}\n\n## History to compress\n{history}",
+        preview(&ctx.request, 1500)
+    );
     let msgs = [Msg::user_text(prompt)];
-    let req = Request { system: SUMMARY_PROMPT, messages: &msgs, tools: &[], max_tokens: 2_000, effort: Effort::Low, agent_model: false };
+    let req = Request {
+        system: SUMMARY_PROMPT,
+        messages: &msgs,
+        tools: &[],
+        max_tokens: 2_000,
+        effort: Effort::Low,
+        agent_model: false,
+    };
     let resp = super::complete(ctx, &req, false).await?;
     let summary = resp.text();
     if summary.trim().is_empty() {
@@ -215,7 +258,11 @@ mod tests {
     use super::*;
 
     fn asst() -> Msg {
-        Msg { role: Role::Assistant, blocks: vec![Block::Text("a".into())], raw: None }
+        Msg {
+            role: Role::Assistant,
+            blocks: vec![Block::Text("a".into())],
+            raw: None,
+        }
     }
 
     #[test]
@@ -228,7 +275,10 @@ mod tests {
         let cut = cut_point(&m).unwrap();
         assert_eq!(m[cut].role, Role::Assistant);
         assert!(m.len() - cut >= KEEP_TAIL);
-        assert!(cut_point(&m[..5]).is_none(), "short conversations are left alone");
+        assert!(
+            cut_point(&m[..5]).is_none(),
+            "short conversations are left alone"
+        );
     }
 
     #[test]

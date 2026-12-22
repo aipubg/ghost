@@ -62,15 +62,39 @@ pub fn ensure_tables(db: &Db) -> Result<()> {
 /// How the agent aimed this action — the thing that most often decides a hit or a miss.
 fn method(tool: &str, input: &Value) -> String {
     match tool {
-        "desktop" => match input["action"].as_str().unwrap_or("read").to_ascii_lowercase().as_str() {
+        "desktop" => match input["action"]
+            .as_str()
+            .unwrap_or("read")
+            .to_ascii_lowercase()
+            .as_str()
+        {
             "click_at" => "pixels".into(),
             "act" => {
                 let steps = input["steps"].as_array().cloned().unwrap_or_default();
-                let does = |d: &[&str]| steps.iter().any(|s| s["do"].as_str().is_some_and(|x| d.contains(&x)));
-                let win_key = steps.iter().any(|s| s["keys"].as_str().is_some_and(|k| k.to_ascii_lowercase().contains("win")));
+                let does = |d: &[&str]| {
+                    steps
+                        .iter()
+                        .any(|s| s["do"].as_str().is_some_and(|x| d.contains(&x)))
+                };
+                let win_key = steps.iter().any(|s| {
+                    s["keys"]
+                        .as_str()
+                        .is_some_and(|k| k.to_ascii_lowercase().contains("win"))
+                });
                 if win_key {
                     "windows-key".into()
-                } else if does(&["click", "double_click", "right_click", "fill", "focus", "toggle", "select", "expand", "collapse", "drag"]) {
+                } else if does(&[
+                    "click",
+                    "double_click",
+                    "right_click",
+                    "fill",
+                    "focus",
+                    "toggle",
+                    "select",
+                    "expand",
+                    "collapse",
+                    "drag",
+                ]) {
                     "numbered-control".into()
                 } else if does(&["key", "keys", "press"]) {
                     "shortcut".into()
@@ -88,7 +112,16 @@ fn method(tool: &str, input: &Value) -> String {
 }
 
 fn target_desc(tool: &str, input: &Value) -> String {
-    for key in ["cell", "target", "window", "app", "keys", "key", "placement", "title"] {
+    for key in [
+        "cell",
+        "target",
+        "window",
+        "app",
+        "keys",
+        "key",
+        "placement",
+        "title",
+    ] {
         if let Some(s) = input[key].as_str().filter(|s| !s.trim().is_empty()) {
             return format!("{key}={s}");
         }
@@ -161,7 +194,11 @@ pub fn env_facts() -> String {
         "bottom"
     };
     let (_, _, vw, vh) = crate::screen::virtual_screen_rect();
-    let multi = if vw > sw + 8 || vh > sh + 8 { " Multiple monitors are in use." } else { "" };
+    let multi = if vw > sw + 8 || vh > sh + 8 {
+        " Multiple monitors are in use."
+    } else {
+        ""
+    };
     format!(
         "This PC's taskbar is on the {edge} edge (primary screen {sw}x{sh}).{multi} \
          To open the Start menu press the Windows key — never hunt for the Start button with the mouse, \
@@ -179,7 +216,9 @@ pub fn context_block(db: &Db, app: &str) -> String {
                 "SELECT lesson FROM motor_lessons WHERE app = '' OR app = ?1 \
                  ORDER BY (app = ?1) DESC, hits DESC, ts DESC LIMIT ?2",
             )?;
-            let rows = st.query_map(params![app, CONTEXT_LESSONS as i64], |r| r.get::<_, String>(0))?;
+            let rows = st.query_map(params![app, CONTEXT_LESSONS as i64], |r| {
+                r.get::<_, String>(0)
+            })?;
             Ok(rows.filter_map(|r| r.ok()).collect())
         })
         .unwrap_or_default();
@@ -194,8 +233,14 @@ pub fn context_block(db: &Db, app: &str) -> String {
 }
 
 fn pending(db: &Db) -> i64 {
-    db.with(|c| Ok(c.query_row("SELECT COUNT(*) FROM motor_events WHERE refined = 0", [], |r| r.get(0))?))
-        .unwrap_or(0)
+    db.with(|c| {
+        Ok(c.query_row(
+            "SELECT COUNT(*) FROM motor_events WHERE refined = 0",
+            [],
+            |r| r.get(0),
+        )?)
+    })
+    .unwrap_or(0)
 }
 
 /// Refine raw actions into compact lessons if enough have piled up (or `force`).
@@ -237,10 +282,24 @@ async fn refine(db: &Db, provider: &dyn Provider) -> Result<()> {
         return Ok(());
     }
     let max_id = rows.iter().map(|(id, _)| *id).max().unwrap_or(0);
-    let log = rows.iter().map(|(_, l)| l.as_str()).collect::<Vec<_>>().join("\n");
-    let prompt = format!("Past desktop actions (newest first):\n{}", preview(&log, 12_000));
+    let log = rows
+        .iter()
+        .map(|(_, l)| l.as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let prompt = format!(
+        "Past desktop actions (newest first):\n{}",
+        preview(&log, 12_000)
+    );
     let msgs = [Msg::user_text(prompt)];
-    let req = Request { system: REFINE_SYSTEM, messages: &msgs, tools: &[], max_tokens: 1_500, effort: Effort::Low, agent_model: false };
+    let req = Request {
+        system: REFINE_SYSTEM,
+        messages: &msgs,
+        tools: &[],
+        max_tokens: 1_500,
+        effort: Effort::Low,
+        agent_model: false,
+    };
     let resp = provider.complete(&req).await?;
     let text = resp.text();
     let json = text
@@ -297,11 +356,38 @@ mod tests {
     #[test]
     fn method_names_match_how_the_action_aimed() {
         let act = |steps: serde_json::Value| serde_json::json!({"action": "act", "steps": steps});
-        assert_eq!(method("desktop", &act(serde_json::json!([{"do": "click", "id": 3}]))), "numbered-control");
-        assert_eq!(method("desktop", &act(serde_json::json!([{"do": "key", "keys": "win"}]))), "windows-key");
-        assert_eq!(method("desktop", &act(serde_json::json!([{"do": "key", "keys": "ctrl+s"}]))), "shortcut");
-        assert_eq!(method("desktop", &serde_json::json!({"action": "click_at", "x": 5, "y": 5})), "pixels");
-        assert_eq!(method("desktop", &serde_json::json!({"action": "read"})), "read");
+        assert_eq!(
+            method(
+                "desktop",
+                &act(serde_json::json!([{"do": "click", "id": 3}]))
+            ),
+            "numbered-control"
+        );
+        assert_eq!(
+            method(
+                "desktop",
+                &act(serde_json::json!([{"do": "key", "keys": "win"}]))
+            ),
+            "windows-key"
+        );
+        assert_eq!(
+            method(
+                "desktop",
+                &act(serde_json::json!([{"do": "key", "keys": "ctrl+s"}]))
+            ),
+            "shortcut"
+        );
+        assert_eq!(
+            method(
+                "desktop",
+                &serde_json::json!({"action": "click_at", "x": 5, "y": 5})
+            ),
+            "pixels"
+        );
+        assert_eq!(
+            method("desktop", &serde_json::json!({"action": "read"})),
+            "read"
+        );
     }
 
     #[test]
@@ -321,7 +407,13 @@ mod tests {
             .unwrap();
         }
         let hits: i64 = db
-            .with(|c| Ok(c.query_row("SELECT hits FROM motor_lessons WHERE hash = ?1", [&hash], |r| r.get(0))?))
+            .with(|c| {
+                Ok(c.query_row(
+                    "SELECT hits FROM motor_lessons WHERE hash = ?1",
+                    [&hash],
+                    |r| r.get(0),
+                )?)
+            })
             .unwrap();
         assert_eq!(hits, 3);
         assert!(context_block(&db, "explorer.exe").contains("Windows key"));

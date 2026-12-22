@@ -18,9 +18,9 @@ use std::sync::{Arc, Mutex, Once};
 
 use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, DispatchMessageW, GetMessageW, SetWindowsHookExW, TranslateMessage, KBDLLHOOKSTRUCT,
-    LLKHF_INJECTED, LLKHF_UP, LLMHF_INJECTED, MSG, MSLLHOOKSTRUCT, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_LBUTTONUP,
-    WM_MBUTTONUP, WM_RBUTTONUP, WM_XBUTTONUP,
+    CallNextHookEx, DispatchMessageW, GetMessageW, SetWindowsHookExW, TranslateMessage,
+    KBDLLHOOKSTRUCT, LLKHF_INJECTED, LLKHF_UP, LLMHF_INJECTED, MSG, MSLLHOOKSTRUCT, WH_KEYBOARD_LL,
+    WH_MOUSE_LL, WM_LBUTTONUP, WM_MBUTTONUP, WM_RBUTTONUP, WM_XBUTTONUP,
 };
 
 use super::text::unix_ms;
@@ -158,7 +158,12 @@ fn on_key(vk: u32, up: bool, now: u64) -> bool {
     }
     let Some(p) = period(now) else { return false };
     // Releases always pass (nothing sticks); Ghost's own hotkeys and the modifiers they need pass.
-    if up || MODIFIERS.contains(&vk) || vk == VK_LWIN || vk == VK_RWIN || crate::hotkey::is_ghost_key(vk) {
+    if up
+        || MODIFIERS.contains(&vk)
+        || vk == VK_LWIN
+        || vk == VK_RWIN
+        || crate::hotkey::is_ghost_key(vk)
+    {
         return false;
     }
     touched(p);
@@ -168,7 +173,10 @@ fn on_key(vk: u32, up: bool, now: u64) -> bool {
 /// What to do with one physical mouse event: true = hold it back.
 fn on_mouse(msg: u32, now: u64) -> bool {
     let Some(p) = period(now) else { return false };
-    if matches!(msg, WM_LBUTTONUP | WM_RBUTTONUP | WM_MBUTTONUP | WM_XBUTTONUP) {
+    if matches!(
+        msg,
+        WM_LBUTTONUP | WM_RBUTTONUP | WM_MBUTTONUP | WM_XBUTTONUP
+    ) {
         return false;
     }
     touched(p);
@@ -178,7 +186,8 @@ fn on_mouse(msg: u32, now: u64) -> bool {
 unsafe extern "system" fn key_hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code >= 0 {
         let kb = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
-        let injected = kb.flags.0 & LLKHF_INJECTED.0 != 0 || kb.dwExtraInfo == super::ghost_gui::GHOST_INPUT;
+        let injected =
+            kb.flags.0 & LLKHF_INJECTED.0 != 0 || kb.dwExtraInfo == super::ghost_gui::GHOST_INPUT;
         if !injected && on_key(kb.vkCode, kb.flags.0 & LLKHF_UP.0 != 0, unix_ms() as u64) {
             return LRESULT(1);
         }
@@ -189,7 +198,8 @@ unsafe extern "system" fn key_hook(code: i32, wparam: WPARAM, lparam: LPARAM) ->
 unsafe extern "system" fn mouse_hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code >= 0 {
         let m = &*(lparam.0 as *const MSLLHOOKSTRUCT);
-        let injected = m.flags & LLMHF_INJECTED != 0 || m.dwExtraInfo == super::ghost_gui::GHOST_INPUT;
+        let injected =
+            m.flags & LLMHF_INJECTED != 0 || m.dwExtraInfo == super::ghost_gui::GHOST_INPUT;
         if !injected && on_mouse(wparam.0 as u32, unix_ms() as u64) {
             return LRESULT(1);
         }
@@ -201,20 +211,24 @@ unsafe extern "system" fn mouse_hook(code: i32, wparam: WPARAM, lparam: LPARAM) 
 fn ensure_hooks() {
     static START: Once = Once::new();
     START.call_once(|| {
-        let started = std::thread::Builder::new().name("ghost-input-lock".into()).spawn(|| unsafe {
-            let keys = SetWindowsHookExW(WH_KEYBOARD_LL, Some(key_hook), None, 0);
-            let mouse = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook), None, 0);
-            if keys.is_err() || mouse.is_err() {
-                tracing::warn!("input lock: hooks could not be set; the user's input stays free");
-                ENABLED.store(false, Ordering::SeqCst);
-                return;
-            }
-            let mut msg = MSG::default();
-            while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
-                TranslateMessage(&msg);
-                DispatchMessageW(&msg);
-            }
-        });
+        let started = std::thread::Builder::new()
+            .name("ghost-input-lock".into())
+            .spawn(|| unsafe {
+                let keys = SetWindowsHookExW(WH_KEYBOARD_LL, Some(key_hook), None, 0);
+                let mouse = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook), None, 0);
+                if keys.is_err() || mouse.is_err() {
+                    tracing::warn!(
+                        "input lock: hooks could not be set; the user's input stays free"
+                    );
+                    ENABLED.store(false, Ordering::SeqCst);
+                    return;
+                }
+                let mut msg = MSG::default();
+                while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
+                    TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+            });
         if started.is_err() {
             ENABLED.store(false, Ordering::SeqCst);
         }
@@ -228,7 +242,11 @@ pub fn status() -> String {
     if super::takeover::held() {
         "The user has the mouse and keyboard; desktop actions wait until they give it back.".into()
     } else if now < hold {
-        format!("The user was asked not to touch for {} s more ({}).", (hold - now).div_ceil(1000), HOLD_REASON.lock().unwrap_or_else(|p| p.into_inner()))
+        format!(
+            "The user was asked not to touch for {} s more ({}).",
+            (hold - now).div_ceil(1000),
+            HOLD_REASON.lock().unwrap_or_else(|p| p.into_inner())
+        )
     } else if locked() {
         "Held back while Ghost's current action runs.".into()
     } else {
@@ -253,7 +271,9 @@ mod tests {
     /// One test: the lock is process-wide state, shared with takeover's test.
     #[test]
     fn the_lock_holds_back_touches_lets_releases_through_and_esc_twice_hands_over() {
-        let _one_at_a_time = super::super::takeover::TEST_SERIAL.lock().unwrap_or_else(|p| p.into_inner());
+        let _one_at_a_time = super::super::takeover::TEST_SERIAL
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
         reset();
         super::super::takeover::end();
         let t0 = 1_000_000u64;
@@ -264,11 +284,17 @@ mod tests {
         // While Ghost acts: moves, clicks and keys are held back; releases pass.
         ACTION_UNTIL.store(t0 + 5_000, Ordering::SeqCst);
         assert!(on_mouse(0x0200, t0 + 10), "a mouse move is held back");
-        assert!(on_mouse(0x0201, t0 + 10), "a left button press is held back");
+        assert!(
+            on_mouse(0x0201, t0 + 10),
+            "a left button press is held back"
+        );
         assert!(!on_mouse(WM_LBUTTONUP, t0 + 10), "its release passes");
         assert!(on_key(0x41, false, t0 + 10), "a letter is held back");
         assert!(!on_key(0x41, true, t0 + 10), "a key release passes");
-        assert!(!on_key(0x11, false, t0 + 10), "Ctrl passes, for Ghost's own hotkeys");
+        assert!(
+            !on_key(0x11, false, t0 + 10),
+            "Ctrl passes, for Ghost's own hotkeys"
+        );
 
         // The lock runs out by itself.
         assert!(!on_key(0x41, false, t0 + 6_000));
@@ -279,7 +305,10 @@ mod tests {
         assert!(!on_key(VK_ESCAPE, true, t0 + 7_050));
         assert!(on_key(VK_ESCAPE, false, t0 + 7_300));
         assert!(super::super::takeover::held(), "the user has control");
-        assert!(!on_key(0x41, false, t0 + 7_400), "and their keys go through");
+        assert!(
+            !on_key(0x41, false, t0 + 7_400),
+            "and their keys go through"
+        );
         super::super::takeover::end();
         reset();
 

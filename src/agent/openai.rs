@@ -17,8 +17,9 @@ use std::sync::{Mutex, OnceLock};
 
 use super::gateway::{self, GatewayProvider, Kind};
 use super::provider::{
-    api_error, call_limit, error_text, http, model_is_gone, model_sees_images, read_json, recorded, room_for, send_with_retry, Block,
-    Events, Image, Provider, Request, Response, Role, Stop, ToolSpec, Usage,
+    api_error, call_limit, error_text, http, model_is_gone, model_sees_images, read_json, recorded,
+    room_for, send_with_retry, Block, Events, Image, Provider, Request, Response, Role, Stop,
+    ToolSpec, Usage,
 };
 
 /// Google's own stand-in for a signature that was never given (the call came from another model).
@@ -77,7 +78,12 @@ fn known_quirks() -> &'static Mutex<HashMap<String, Quirks>> {
 }
 
 fn quirks_of(origin: &str) -> Quirks {
-    known_quirks().lock().unwrap_or_else(|p| p.into_inner()).get(origin).cloned().unwrap_or_default()
+    known_quirks()
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .get(origin)
+        .cloned()
+        .unwrap_or_default()
 }
 
 /// Where a reply came from: its notes are worth something only there.
@@ -106,7 +112,10 @@ fn numbers(text: &str) -> Vec<u64> {
                 n.push(b[i]);
                 i += 1;
             }
-            let thousands = b.get(i) == Some(&',') && n.len() <= 9 && (1..=3).all(|k| digit(i + k)) && !digit(i + 4);
+            let thousands = b.get(i) == Some(&',')
+                && n.len() <= 9
+                && (1..=3).all(|k| digit(i + k))
+                && !digit(i + 4);
             if !thousands {
                 break;
             }
@@ -122,20 +131,48 @@ fn numbers(text: &str) -> Vec<u64> {
 fn allowed_length(said: &str, asked: u32) -> Option<(u32, bool)> {
     let asked = u64::from(asked);
     let nums = numbers(said);
-    let after = |words: &[&str]| words.iter().find_map(|w| said.split(w).nth(1)).and_then(|rest| numbers(rest).first().copied());
-    let before = |words: &[&str]| words.iter().find_map(|w| said.find(w)).and_then(|at| numbers(&said[..at]).last().copied());
-    let context = after(&["context length is", "context length of", "context window of", "context window is", "must be <="]);
+    let after = |words: &[&str]| {
+        words
+            .iter()
+            .find_map(|w| said.split(w).nth(1))
+            .and_then(|rest| numbers(rest).first().copied())
+    };
+    let before = |words: &[&str]| {
+        words
+            .iter()
+            .find_map(|w| said.find(w))
+            .and_then(|at| numbers(&said[..at]).last().copied())
+    };
+    let context = after(&[
+        "context length is",
+        "context length of",
+        "context window of",
+        "context window is",
+        "must be <=",
+    ]);
     // "requested 16100 tokens (100 in the messages, 16000 in the completion)"
     let question = nums
         .iter()
         .find(|n| **n > asked && nums.contains(&(**n - asked)))
         .map(|total| total - asked)
-        .or_else(|| before(&[" input tokens", " `inputs` tokens", " in the messages", " of text input", " prompt tokens"]));
+        .or_else(|| {
+            before(&[
+                " input tokens",
+                " `inputs` tokens",
+                " in the messages",
+                " of text input",
+                " prompt tokens",
+            ])
+        });
     if let (Some(context), Some(question)) = (context, question) {
         let left = context.checked_sub(question + 32)?;
         return (256..asked).contains(&left).then_some((left as u32, true));
     }
-    let named = nums.iter().copied().filter(|n| (256..asked).contains(n)).max();
+    let named = nums
+        .iter()
+        .copied()
+        .filter(|n| (256..asked).contains(n))
+        .max();
     let length = match named {
         Some(n) => n - u64::from(said.contains("exclusive")),
         None if asked > 1024 => asked / 2,
@@ -171,20 +208,44 @@ impl Quirks {
         if says(&["'user' after role 'tool'", "\"user\" after role \"tool\""]) {
             return first(&mut self.reply_first);
         }
-        if says(&["system role", "role 'system'", "role \"system\"", "system message", "system instruction", "developer instruction"])
-            && says(&["not support", "unsupported", "not allowed", "not enabled", "invalid"])
-        {
+        if says(&[
+            "system role",
+            "role 'system'",
+            "role \"system\"",
+            "system message",
+            "system instruction",
+            "developer instruction",
+        ]) && says(&[
+            "not support",
+            "unsupported",
+            "not allowed",
+            "not enabled",
+            "invalid",
+        ]) {
             return first(&mut self.no_system);
         }
-        if says(&["max_completion_tokens"]) && sent.get("max_tokens").is_some() && says(&["unsupported", "not supported", "instead"]) {
+        if says(&["max_completion_tokens"])
+            && sent.get("max_tokens").is_some()
+            && says(&["unsupported", "not supported", "instead"])
+        {
             return first(&mut self.completion_tokens);
         }
-        let asked = ["max_tokens", "max_completion_tokens", "max_output_tokens"].iter().find_map(|k| sent[*k].as_u64());
+        let asked = ["max_tokens", "max_completion_tokens", "max_output_tokens"]
+            .iter()
+            .find_map(|k| sent[*k].as_u64());
         if says(&[
-            "max_tokens", "max_completion_tokens", "max_output_tokens", "maxoutputtokens", "max_new_tokens", "output tokens",
-            "context length", "context window",
+            "max_tokens",
+            "max_completion_tokens",
+            "max_output_tokens",
+            "maxoutputtokens",
+            "max_new_tokens",
+            "output tokens",
+            "context length",
+            "context window",
         ]) {
-            let Some((length, now_only)) = allowed_length(&said, asked.unwrap_or(0) as u32) else { return false };
+            let Some((length, now_only)) = allowed_length(&said, asked.unwrap_or(0) as u32) else {
+                return false;
+            };
             if now_only {
                 once.max_out = Some(length);
             } else {
@@ -194,21 +255,53 @@ impl Quirks {
         }
         if has_pictures(&sent["messages"]) || has_pictures(&sent["input"]) {
             // Something is wrong with this picture, or with how many there are.
-            if says(&["too large", "too big", "too many", "exceed", "process", "decode", "corrupt", "invalid image", "dimension"])
-                && says(&["image", "picture", "media", "payload", "request entity", "base64"])
-            {
+            if says(&[
+                "too large",
+                "too big",
+                "too many",
+                "exceed",
+                "process",
+                "decode",
+                "corrupt",
+                "invalid image",
+                "dimension",
+            ]) && says(&[
+                "image",
+                "picture",
+                "media",
+                "payload",
+                "request entity",
+                "base64",
+            ]) {
                 return first(&mut once.no_pictures);
             }
             if says(&[
-                "image", "vision", "multimodal", "multi-modal", "must be a string", "valid string", "expected a string",
-                "expected string", "expected `text`", "content type",
+                "image",
+                "vision",
+                "multimodal",
+                "multi-modal",
+                "must be a string",
+                "valid string",
+                "expected a string",
+                "expected string",
+                "expected `text`",
+                "content type",
             ]) {
                 return first(&mut self.blind);
             }
         }
         if says(&[
-            "reasoning", "extra_content", "extra inputs", "extra fields", "extra_forbidden", "additional propert", "unknown field",
-            "unknown name", "unrecognized", "unexpected keyword", "not persisted",
+            "reasoning",
+            "extra_content",
+            "extra inputs",
+            "extra fields",
+            "extra_forbidden",
+            "additional propert",
+            "unknown field",
+            "unknown name",
+            "unrecognized",
+            "unexpected keyword",
+            "not persisted",
         ]) {
             return first(&mut self.plain);
         }
@@ -228,7 +321,10 @@ fn has_pictures(body: &Value) -> bool {
 /// request or think it is a mistake, so only those known to take it are told.
 fn takes_effort(host: &str, model: &str) -> bool {
     let m = model.to_ascii_lowercase();
-    host.ends_with("googleapis.com") || host == "openrouter.ai" || m.contains("gpt-oss") || m.contains("minimax-m3")
+    host.ends_with("googleapis.com")
+        || host == "openrouter.ai"
+        || m.contains("gpt-oss")
+        || m.contains("minimax-m3")
 }
 
 // ── Writing a request ────────────────────────────────────────────────────────
@@ -244,7 +340,16 @@ fn data_url(i: &Image) -> String {
 }
 
 fn texts(blocks: &[Block]) -> String {
-    let t: Vec<&str> = blocks.iter().filter_map(|b| if let Block::Text(t) = b { Some(t.as_str()) } else { None }).collect();
+    let t: Vec<&str> = blocks
+        .iter()
+        .filter_map(|b| {
+            if let Block::Text(t) = b {
+                Some(t.as_str())
+            } else {
+                None
+            }
+        })
+        .collect();
     t.join("\n")
 }
 
@@ -282,14 +387,17 @@ impl Draft<'_> {
 
     /// The notes a message came with, if this very model wrote it.
     fn notes<'m>(&self, raw: &'m Option<Value>) -> Option<&'m Value> {
-        raw.as_ref().filter(|r| !self.quirks.plain && r["from"] == self.origin.as_str())
+        raw.as_ref()
+            .filter(|r| !self.quirks.plain && r["from"] == self.origin.as_str())
     }
 
     fn assistant(&self, blocks: &[Block], raw: &Option<Value>) -> Value {
         let notes = self.notes(raw);
         let mut calls: Vec<Value> = Vec::new();
         for b in blocks {
-            let Block::ToolUse { id, name, input } = b else { continue };
+            let Block::ToolUse { id, name, input } = b else {
+                continue;
+            };
             let mut call = json!({
                 "id": self.id(id), "type": "function",
                 "function": { "name": name, "arguments": input.to_string() }
@@ -301,7 +409,10 @@ impl Draft<'_> {
         }
         // Google checks the first call of each message.
         if self.quirks.signed || self.host.ends_with("googleapis.com") {
-            if let Some(call) = calls.first_mut().filter(|c| c["extra_content"]["google"]["thought_signature"].is_null()) {
+            if let Some(call) = calls
+                .first_mut()
+                .filter(|c| c["extra_content"]["google"]["thought_signature"].is_null())
+            {
                 call["extra_content"] = json!({ "google": { "thought_signature": NO_SIGNATURE } });
             }
         }
@@ -338,13 +449,21 @@ impl Draft<'_> {
             for b in &m.blocks {
                 match b {
                     Block::Text(t) => parts.push(json!({ "type": "text", "text": t })),
-                    Block::Image(i) => parts.push(json!({ "type": "image_url", "image_url": { "url": data_url(i) } })),
-                    Block::ToolResult { id, text, image, is_error } => {
+                    Block::Image(i) => parts
+                        .push(json!({ "type": "image_url", "image_url": { "url": data_url(i) } })),
+                    Block::ToolResult {
+                        id,
+                        text,
+                        image,
+                        is_error,
+                    } => {
                         out.push(json!({ "role": "tool", "tool_call_id": self.id(id), "content": result_text(text, *is_error) }));
                         // The result itself takes only text, so its picture follows it.
                         if let Some(i) = image {
                             shown.push(json!({ "type": "text", "text": "The picture from the tool result above:" }));
-                            shown.push(json!({ "type": "image_url", "image_url": { "url": data_url(i) } }));
+                            shown.push(
+                                json!({ "type": "image_url", "image_url": { "url": data_url(i) } }),
+                            );
                         }
                     }
                     Block::ToolUse { .. } => {}
@@ -358,10 +477,13 @@ impl Draft<'_> {
                 out.push(json!({ "role": "assistant", "content": "I have the result." }));
             }
             match self.no_pictures {
-                None if has_pictures(&json!(parts)) => out.push(json!({ "role": "user", "content": parts })),
+                None if has_pictures(&json!(parts)) => {
+                    out.push(json!({ "role": "user", "content": parts }))
+                }
                 // Plain text is what every server takes.
                 _ => {
-                    let mut lines: Vec<&str> = parts.iter().filter_map(|p| p["text"].as_str()).collect();
+                    let mut lines: Vec<&str> =
+                        parts.iter().filter_map(|p| p["text"].as_str()).collect();
                     if has_pictures(&json!(parts)) {
                         lines.extend(self.no_pictures);
                     }
@@ -375,12 +497,19 @@ impl Draft<'_> {
     fn chat(&self) -> Value {
         let q = self.quirks;
         let mut body = json!({ "model": self.model, "messages": self.chat_messages() });
-        body[if q.completion_tokens { "max_completion_tokens" } else { "max_tokens" }] = json!(self.room);
+        body[if q.completion_tokens {
+            "max_completion_tokens"
+        } else {
+            "max_tokens"
+        }] = json!(self.room);
         if !self.req.tools.is_empty() {
-            let function = |t: &ToolSpec| {
-                json!({ "name": t.name, "description": t.description, "parameters": super::catalog::schema_for_model(&t.input_schema) })
-            };
-            body["tools"] = self.req.tools.iter().map(|t| json!({ "type": "function", "function": function(t) })).collect();
+            let function = |t: &ToolSpec| json!({ "name": t.name, "description": t.description, "parameters": super::catalog::schema_for_model(&t.input_schema) });
+            body["tools"] = self
+                .req
+                .tools
+                .iter()
+                .map(|t| json!({ "type": "function", "function": function(t) }))
+                .collect();
         }
         if !q.no_effort && takes_effort(self.host, self.model) {
             body["reasoning_effort"] = json!(self.req.effort.as_str());
@@ -402,7 +531,10 @@ impl Draft<'_> {
     /// before, its sealed reasoning included, goes back as it came.
     fn responses(&self) -> Value {
         let picture = |i: &Image| json!({ "type": "input_image", "image_url": data_url(i) });
-        let left_out = || self.no_pictures.map(|why| json!({ "type": "input_text", "text": why }));
+        let left_out = || {
+            self.no_pictures
+                .map(|why| json!({ "type": "input_text", "text": why }))
+        };
         let mut input: Vec<Value> = Vec::new();
         for m in self.req.messages {
             if m.role == Role::Assistant {
@@ -415,7 +547,12 @@ impl Draft<'_> {
                     input.push(json!({ "role": "assistant", "content": text }));
                 }
                 for b in &m.blocks {
-                    if let Block::ToolUse { id, name, input: args } = b {
+                    if let Block::ToolUse {
+                        id,
+                        name,
+                        input: args,
+                    } = b
+                    {
                         input.push(json!({ "type": "function_call", "call_id": id, "name": name, "arguments": args.to_string() }));
                     }
                 }
@@ -426,10 +563,17 @@ impl Draft<'_> {
                 match b {
                     Block::Text(t) => parts.push(json!({ "type": "input_text", "text": t })),
                     Block::Image(i) => parts.push(left_out().unwrap_or_else(|| picture(i))),
-                    Block::ToolResult { id, text, image, is_error } => {
+                    Block::ToolResult {
+                        id,
+                        text,
+                        image,
+                        is_error,
+                    } => {
                         let text = result_text(text, *is_error);
                         let output = match image {
-                            Some(i) => json!([{ "type": "input_text", "text": text }, left_out().unwrap_or_else(|| picture(i))]),
+                            Some(i) => {
+                                json!([{ "type": "input_text", "text": text }, left_out().unwrap_or_else(|| picture(i))])
+                            }
                             None => json!(text),
                         };
                         input.push(json!({ "type": "function_call_output", "call_id": id, "output": output }));
@@ -480,7 +624,11 @@ pub fn parse_tool_arguments(raw_args: &str) -> Value {
         _ => {}
     }
     // Some servers send an empty object first and the real arguments after it.
-    let real = t.strip_prefix("{}").map(str::trim_start).filter(|r| r.starts_with('{')).unwrap_or(t);
+    let real = t
+        .strip_prefix("{}")
+        .map(str::trim_start)
+        .filter(|r| r.starts_with('{'))
+        .unwrap_or(t);
     super::ghost_claw::ToolCallRepair::repair_json(real)
         .ok()
         .filter(Value::is_object)
@@ -494,17 +642,27 @@ fn visible(raw: &str) -> &str {
     if !t.starts_with("<think") {
         return if "<think".starts_with(t) { "" } else { raw };
     }
-    let end = t.find("</think").and_then(|i| t[i..].find('>').map(|e| i + e + 1));
+    let end = t
+        .find("</think")
+        .and_then(|i| t[i..].find('>').map(|e| i + e + 1));
     end.map_or("", |e| t[e..].trim_start())
 }
 
 /// The text of a message: a string, or (Mistral) a list of pieces of which some are thinking.
 fn content_text(content: &Value) -> String {
     match content {
-        Value::String(s) if s.trim_start().starts_with("<think") && !s.contains("</think") => String::new(),
-        Value::String(s) if s.contains("</think") => super::workmethod::strip_thinking(s).trim_start().to_owned(),
+        Value::String(s) if s.trim_start().starts_with("<think") && !s.contains("</think") => {
+            String::new()
+        }
+        Value::String(s) if s.contains("</think") => {
+            super::workmethod::strip_thinking(s).trim_start().to_owned()
+        }
         Value::String(s) => s.clone(),
-        Value::Array(parts) => parts.iter().filter(|p| p["type"] == "text").filter_map(|p| p["text"].as_str()).collect(),
+        Value::Array(parts) => parts
+            .iter()
+            .filter(|p| p["type"] == "text")
+            .filter_map(|p| p["text"].as_str())
+            .collect(),
         _ => String::new(),
     }
 }
@@ -517,11 +675,21 @@ fn new_call_id(i: usize) -> String {
 /// so that usage still shows.
 fn usage_of(u: &Value, sent: usize, said: &[Block]) -> Usage {
     let count = |keys: &[&str]| keys.iter().find_map(|k| u[*k].as_u64()).unwrap_or(0);
-    let (input, output) = (count(&["prompt_tokens", "input_tokens"]), count(&["completion_tokens", "output_tokens"]));
+    let (input, output) = (
+        count(&["prompt_tokens", "input_tokens"]),
+        count(&["completion_tokens", "output_tokens"]),
+    );
     let details = [&u["prompt_tokens_details"], &u["input_tokens_details"]];
-    let cache_read = details.iter().find_map(|d| d["cached_tokens"].as_u64()).unwrap_or(0);
+    let cache_read = details
+        .iter()
+        .find_map(|d| d["cached_tokens"].as_u64())
+        .unwrap_or(0);
     if input + output > 0 || sent == 0 {
-        return Usage { input, output, cache_read };
+        return Usage {
+            input,
+            output,
+            cache_read,
+        };
     }
     let chars: usize = said
         .iter()
@@ -531,7 +699,11 @@ fn usage_of(u: &Value, sent: usize, said: &[Block]) -> Usage {
             _ => 0,
         })
         .sum();
-    Usage { input: sent as u64 / 4, output: (chars as u64 / 4).max(1), cache_read: 0 }
+    Usage {
+        input: sent as u64 / 4,
+        output: (chars as u64 / 4).max(1),
+        cache_read: 0,
+    }
 }
 
 /// A chat-completions reply. Tolerates arguments sent as an object and missing call ids.
@@ -540,9 +712,19 @@ fn parse_chat(val: &Value, label: &str, from: &str, sent: usize) -> Result<Respo
     let choice = &val["choices"][0];
     if choice.is_null() || choice["finish_reason"] == "error" || choice["error"].is_object() {
         // Some pass on the trouble of the service behind them as if it were an answer.
-        let said = if choice["error"].is_object() { choice } else { val };
-        let code = said["error"]["code"].as_u64().map(|c| format!(" {c}")).unwrap_or_default();
-        bail!("{label} API error{code}: no answer came back: {}", super::text::truncate_chars(&error_text(said), 500));
+        let said = if choice["error"].is_object() {
+            choice
+        } else {
+            val
+        };
+        let code = said["error"]["code"]
+            .as_u64()
+            .map(|c| format!(" {c}"))
+            .unwrap_or_default();
+        bail!(
+            "{label} API error{code}: no answer came back: {}",
+            super::text::truncate_chars(&error_text(said), 500)
+        );
     }
     let msg = &choice["message"];
     let mut blocks = Vec::new();
@@ -552,7 +734,12 @@ fn parse_chat(val: &Value, label: &str, from: &str, sent: usize) -> Result<Respo
     }
     // The service's own notes on the message and on each call; it may want them back.
     let (mut kept, mut kept_calls) = (Map::new(), Map::new());
-    for key in ["reasoning_content", "reasoning", "reasoning_details", "extra_content"] {
+    for key in [
+        "reasoning_content",
+        "reasoning",
+        "reasoning_details",
+        "extra_content",
+    ] {
         if !msg[key].is_null() {
             kept.insert(key.into(), msg[key].clone());
         }
@@ -560,8 +747,17 @@ fn parse_chat(val: &Value, label: &str, from: &str, sent: usize) -> Result<Respo
     if msg["content"].as_str().is_some_and(|c| c != text) || msg["content"].is_array() {
         kept.insert("content".into(), msg["content"].clone());
     }
-    for (i, tc) in msg["tool_calls"].as_array().into_iter().flatten().enumerate() {
-        let id = tc["id"].as_str().filter(|s| !s.is_empty()).map(str::to_owned).unwrap_or_else(|| new_call_id(i));
+    for (i, tc) in msg["tool_calls"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .enumerate()
+    {
+        let id = tc["id"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(|| new_call_id(i));
         let input = match &tc["function"]["arguments"] {
             Value::String(s) => parse_tool_arguments(s),
             other => other.clone(),
@@ -570,13 +766,22 @@ fn parse_chat(val: &Value, label: &str, from: &str, sent: usize) -> Result<Respo
             .as_object()
             .into_iter()
             .flatten()
-            .filter(|(k, v)| !matches!(k.as_str(), "id" | "type" | "index" | "function") && !v.is_null())
+            .filter(|(k, v)| {
+                !matches!(k.as_str(), "id" | "type" | "index" | "function") && !v.is_null()
+            })
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
         if !extra.is_empty() {
             kept_calls.insert(id.clone(), Value::Object(extra));
         }
-        blocks.push(Block::ToolUse { id, name: tc["function"]["name"].as_str().unwrap_or_default().to_owned(), input });
+        blocks.push(Block::ToolUse {
+            id,
+            name: tc["function"]["name"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned(),
+            input,
+        });
     }
     let has_calls = blocks.iter().any(|b| matches!(b, Block::ToolUse { .. }));
     let refusal = msg["refusal"].as_str().filter(|r| !r.trim().is_empty());
@@ -588,7 +793,10 @@ fn parse_chat(val: &Value, label: &str, from: &str, sent: usize) -> Result<Respo
     };
     // Some servers hand over the whole reply of a reasoning model as its reasoning.
     if blocks.is_empty() && stop == Stop::EndTurn {
-        let thought = msg["reasoning_content"].as_str().or(msg["reasoning"].as_str()).unwrap_or_default();
+        let thought = msg["reasoning_content"]
+            .as_str()
+            .or(msg["reasoning"].as_str())
+            .unwrap_or_default();
         if !thought.trim().is_empty() {
             blocks.push(Block::Text(thought.trim().to_owned()));
             kept.clear();
@@ -596,11 +804,15 @@ fn parse_chat(val: &Value, label: &str, from: &str, sent: usize) -> Result<Respo
     }
     let usage = usage_of(&val["usage"], sent, &blocks);
     Ok(Response {
-        raw: (!kept.is_empty() || !kept_calls.is_empty()).then(|| json!({ "from": from, "message": kept, "calls": kept_calls })),
+        raw: (!kept.is_empty() || !kept_calls.is_empty())
+            .then(|| json!({ "from": from, "message": kept, "calls": kept_calls })),
         blocks,
         stop,
         usage,
-        model: val["model"].as_str().filter(|m| !m.is_empty()).map_or_else(|| model_of(from), str::to_owned),
+        model: val["model"]
+            .as_str()
+            .filter(|m| !m.is_empty())
+            .map_or_else(|| model_of(from), str::to_owned),
         provider: String::new(),
     })
 }
@@ -613,9 +825,14 @@ fn model_of(from: &str) -> String {
 /// A reply of OpenAI's Responses API.
 fn parse_responses(val: &Value, label: &str, from: &str) -> Result<Response> {
     if val["status"] == "failed" || val["error"].is_object() {
-        bail!("{label} API error: {}", super::text::truncate_chars(&error_text(val), 500));
+        bail!(
+            "{label} API error: {}",
+            super::text::truncate_chars(&error_text(val), 500)
+        );
     }
-    let output = val["output"].as_array().with_context(|| format!("{label} sent no answer"))?;
+    let output = val["output"]
+        .as_array()
+        .with_context(|| format!("{label} sent no answer"))?;
     let (mut blocks, mut refusal) = (Vec::new(), String::new());
     for (i, item) in output.iter().enumerate() {
         match item["type"].as_str() {
@@ -628,7 +845,11 @@ fn parse_responses(val: &Value, label: &str, from: &str) -> Result<Response> {
                 }
             }
             Some("function_call") => blocks.push(Block::ToolUse {
-                id: item["call_id"].as_str().filter(|s| !s.is_empty()).map(str::to_owned).unwrap_or_else(|| new_call_id(i)),
+                id: item["call_id"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| new_call_id(i)),
                 name: item["name"].as_str().unwrap_or_default().to_owned(),
                 input: parse_tool_arguments(item["arguments"].as_str().unwrap_or_default()),
             }),
@@ -647,7 +868,9 @@ fn parse_responses(val: &Value, label: &str, from: &str) -> Result<Response> {
         usage: usage_of(&val["usage"], 0, &blocks),
         blocks,
         stop,
-        model: val["model"].as_str().map_or_else(|| model_of(from), str::to_owned),
+        model: val["model"]
+            .as_str()
+            .map_or_else(|| model_of(from), str::to_owned),
         provider: String::new(),
     })
 }
@@ -658,16 +881,26 @@ fn with_written_calls(mut r: Response, req: &Request<'_>) -> Response {
         return r;
     }
     let known = |n: &str| req.tools.iter().any(|t| t.name == n);
-    let Some((before, calls)) = super::workmethod::written_tool_calls(&r.text(), &known) else { return r };
+    let Some((before, calls)) = super::workmethod::written_tool_calls(&r.text(), &known) else {
+        return r;
+    };
     r.blocks.clear();
     if !before.is_empty() {
         r.blocks.push(Block::Text(before));
     }
     for (i, (name, input)) in calls.into_iter().enumerate() {
-        r.blocks.push(Block::ToolUse { id: new_call_id(i), name, input });
+        r.blocks.push(Block::ToolUse {
+            id: new_call_id(i),
+            name,
+            input,
+        });
     }
     // The calls are sent back as calls; the text they were written in would repeat them.
-    if let Some(message) = r.raw.as_mut().and_then(|raw| raw["message"].as_object_mut()) {
+    if let Some(message) = r
+        .raw
+        .as_mut()
+        .and_then(|raw| raw["message"].as_object_mut())
+    {
         message.remove("content");
     }
     r.stop = Stop::ToolUse;
@@ -702,7 +935,12 @@ impl Streamed {
             self.finish = Some(f.to_owned());
         }
         let delta = &choice["delta"];
-        for key in ["reasoning_content", "reasoning", "reasoning_details", "extra_content"] {
+        for key in [
+            "reasoning_content",
+            "reasoning",
+            "reasoning_details",
+            "extra_content",
+        ] {
             let new = &delta[key];
             match (self.notes.get_mut(key), new) {
                 (_, Value::Null) => {}
@@ -730,10 +968,18 @@ impl Streamed {
         let name = tc["function"]["name"].as_str().unwrap_or_default();
         // A named call under another id is a new call, even if its index was used before.
         let same = |c: &Value| name.is_empty() || id.is_empty() || c["id"] == "" || c["id"] == id;
-        let at = match self.calls.iter().rposition(|(i, _)| *i == index).filter(|at| same(&self.calls[*at].1)) {
+        let at = match self
+            .calls
+            .iter()
+            .rposition(|(i, _)| *i == index)
+            .filter(|at| same(&self.calls[*at].1))
+        {
             Some(at) => at,
             None => {
-                self.calls.push((index, json!({ "id": "", "function": { "name": "", "arguments": "" } })));
+                self.calls.push((
+                    index,
+                    json!({ "id": "", "function": { "name": "", "arguments": "" } }),
+                ));
                 self.calls.len() - 1
             }
         };
@@ -748,7 +994,10 @@ impl Streamed {
         }
         // Sent once by most, in every piece by some.
         if call["function"]["name"] != name {
-            call["function"]["name"] = json!(format!("{}{name}", call["function"]["name"].as_str().unwrap_or_default()));
+            call["function"]["name"] = json!(format!(
+                "{}{name}",
+                call["function"]["name"].as_str().unwrap_or_default()
+            ));
         }
         match &tc["function"]["arguments"] {
             Value::String(a) => {
@@ -764,21 +1013,28 @@ impl Streamed {
         let mut message = Value::Object(self.notes);
         message["content"] = json!(self.text);
         let calls = self.calls.into_iter().map(|(_, c)| c);
-        message["tool_calls"] = calls.filter(|c| c["function"]["name"] != "" || c["function"]["arguments"] != "").collect();
+        message["tool_calls"] = calls
+            .filter(|c| c["function"]["name"] != "" || c["function"]["arguments"] != "")
+            .collect();
         json!({ "model": self.model, "usage": self.usage, "choices": [{ "finish_reason": self.finish, "message": message }] })
     }
 }
 
 /// The text in one piece of a stream.
 fn content_piece(content: &Value) -> String {
-    content.as_str().map_or_else(|| content_text(content), str::to_owned)
+    content
+        .as_str()
+        .map_or_else(|| content_text(content), str::to_owned)
 }
 
 // ── The client ───────────────────────────────────────────────────────────────
 
 impl OpenAi {
     pub fn new(p: &GatewayProvider, model: String, key: String) -> Self {
-        let host = reqwest::Url::parse(&p.base_url).ok().and_then(|u| u.host_str().map(str::to_ascii_lowercase)).unwrap_or_default();
+        let host = reqwest::Url::parse(&p.base_url)
+            .ok()
+            .and_then(|u| u.host_str().map(str::to_ascii_lowercase))
+            .unwrap_or_default();
         Self {
             client: http(),
             name: p.id.clone(),
@@ -805,7 +1061,14 @@ impl OpenAi {
         !quirks.blind && self.vision.unwrap_or_else(|| model_sees_images(model))
     }
 
-    fn body(&self, req: &Request<'_>, model: &str, quirks: &Quirks, once: &Once, stream: bool) -> Value {
+    fn body(
+        &self,
+        req: &Request<'_>,
+        model: &str,
+        quirks: &Quirks,
+        once: &Once,
+        stream: bool,
+    ) -> Value {
         let limits = [Some(self.max_out), quirks.max_out, once.max_out];
         let no_pictures = if once.no_pictures {
             Some("[An image was attached here, but it could not be sent.]")
@@ -832,7 +1095,11 @@ impl OpenAi {
     }
 
     fn post(&self, body: &Value) -> reqwest::RequestBuilder {
-        let path = if self.speaks_responses() { "responses" } else { "chat/completions" };
+        let path = if self.speaks_responses() {
+            "responses"
+        } else {
+            "chat/completions"
+        };
         let rb = self.client.post(format!("{}/{path}", self.base)).json(body);
         if self.key.is_empty() {
             rb
@@ -844,7 +1111,11 @@ impl OpenAi {
     /// Sends the request until the server takes it: written its way after a refusal, for the
     /// model that took its place when the one asked for is gone. Returns the model that
     /// answers, how many characters were sent, and the reply.
-    async fn exchange(&self, req: &Request<'_>, stream: bool) -> Result<(String, usize, reqwest::Response)> {
+    async fn exchange(
+        &self,
+        req: &Request<'_>,
+        stream: bool,
+    ) -> Result<(String, usize, reqwest::Response)> {
         let mut model = self.current();
         let mut quirks = quirks_of(&origin(&self.base, &model));
         let (mut once, mut replaced) = (Once::default(), false);
@@ -852,7 +1123,14 @@ impl OpenAi {
             let body = self.body(req, &model, &quirks, &once, stream);
             let limit = call_limit(req);
             // A stream ends by itself, or by falling silent.
-            let resp = send_with_retry(|| if stream { self.post(&body) } else { self.post(&body).timeout(limit) }).await?;
+            let resp = send_with_retry(|| {
+                if stream {
+                    self.post(&body)
+                } else {
+                    self.post(&body).timeout(limit)
+                }
+            })
+            .await?;
             let status = resp.status();
             if status.is_success() {
                 return Ok((model, body.to_string().len(), resp));
@@ -862,16 +1140,26 @@ impl OpenAi {
             if !replaced && model_is_gone(status, &text) {
                 replaced = true;
                 let key = Some(self.key.as_str()).filter(|k| !k.is_empty());
-                if let Some(new) = gateway::stand_in(&self.name, Kind::Openai, &self.base, key, &model).await {
+                if let Some(new) =
+                    gateway::stand_in(&self.name, Kind::Openai, &self.base, key, &model).await
+                {
                     quirks = quirks_of(&origin(&self.base, &new));
                     model = new;
                     continue;
                 }
             }
-            let refused = status.is_client_error() && !matches!(status.as_u16(), 401 | 403 | 408 | 429);
+            let refused =
+                status.is_client_error() && !matches!(status.as_u16(), 401 | 403 | 408 | 429);
             if refused && tries < 8 && quirks.learn(&text, &body, &mut once) {
-                tracing::info!("{}: {}; asking again its way", self.label, super::text::preview(&text, 200));
-                known_quirks().lock().unwrap_or_else(|p| p.into_inner()).insert(origin(&self.base, &model), quirks.clone());
+                tracing::info!(
+                    "{}: {}; asking again its way",
+                    self.label,
+                    super::text::preview(&text, 200)
+                );
+                known_quirks()
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .insert(origin(&self.base, &model), quirks.clone());
                 continue;
             }
             return Err(api_error(&self.label, status, &said));
@@ -893,9 +1181,17 @@ impl OpenAi {
         self.parse(&read_json(resp).await?, &model, sent)
     }
 
-    async fn as_it_comes(&self, req: &Request<'_>, on_delta: &(dyn for<'d> Fn(&'d str) + Send + Sync)) -> Result<Response> {
+    async fn as_it_comes(
+        &self,
+        req: &Request<'_>,
+        on_delta: &(dyn for<'d> Fn(&'d str) + Send + Sync),
+    ) -> Result<Response> {
         let (model, sent, resp) = self.exchange(req, true).await?;
-        let kind = resp.headers().get(reqwest::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or_default();
+        let kind = resp
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default();
         if !kind.to_ascii_lowercase().contains("event-stream") {
             let r = self.parse(&read_json(resp).await?, &model, sent)?;
             let t = r.text();
@@ -913,10 +1209,19 @@ impl OpenAi {
                 so_far.finish.get_or_insert_with(|| "stop".into());
                 break;
             }
-            let Ok(event) = serde_json::from_str::<Value>(&data) else { continue };
+            let Ok(event) = serde_json::from_str::<Value>(&data) else {
+                continue;
+            };
             if event["error"].is_object() || event["type"] == "error" {
-                let code = event["error"]["code"].as_u64().map(|c| format!(" {c}")).unwrap_or_default();
-                bail!("{} API error{code}: {}", self.label, super::text::truncate_chars(&error_text(&event), 500));
+                let code = event["error"]["code"]
+                    .as_u64()
+                    .map(|c| format!(" {c}"))
+                    .unwrap_or_default();
+                bail!(
+                    "{} API error{code}: {}",
+                    self.label,
+                    super::text::truncate_chars(&error_text(&event), 500)
+                );
             }
             match event["type"].as_str() {
                 Some("response.output_text.delta") => {
@@ -924,7 +1229,9 @@ impl OpenAi {
                         on_delta(t);
                     }
                 }
-                Some("response.completed" | "response.incomplete" | "response.failed") => finished = Some(event["response"].clone()),
+                Some("response.completed" | "response.incomplete" | "response.failed") => {
+                    finished = Some(event["response"].clone())
+                }
                 _ => {
                     if let Some(t) = so_far.take(&event) {
                         on_delta(&t);
@@ -936,7 +1243,10 @@ impl OpenAi {
             return self.parse(&reply, &model, sent);
         }
         if so_far.finish.is_none() {
-            bail!("{}: connection closed before the answer was complete", self.label);
+            bail!(
+                "{}: connection closed before the answer was complete",
+                self.label
+            );
         }
         self.parse(&so_far.whole(), &model, sent)
     }
@@ -958,11 +1268,21 @@ impl Provider for OpenAi {
     }
 
     async fn complete(&self, req: &Request<'_>) -> Result<Response> {
-        Ok(with_written_calls(recorded(&self.name, &self.current(), self.in_one_piece(req)).await?, req))
+        Ok(with_written_calls(
+            recorded(&self.name, &self.current(), self.in_one_piece(req)).await?,
+            req,
+        ))
     }
 
-    async fn stream_complete(&self, req: &Request<'_>, on_delta: &(dyn for<'d> Fn(&'d str) + Send + Sync)) -> Result<Response> {
-        Ok(with_written_calls(recorded(&self.name, &self.current(), self.as_it_comes(req, on_delta)).await?, req))
+    async fn stream_complete(
+        &self,
+        req: &Request<'_>,
+        on_delta: &(dyn for<'d> Fn(&'d str) + Send + Sync),
+    ) -> Result<Response> {
+        Ok(with_written_calls(
+            recorded(&self.name, &self.current(), self.as_it_comes(req, on_delta)).await?,
+            req,
+        ))
     }
 }
 
@@ -972,7 +1292,14 @@ mod tests {
     use super::*;
 
     fn request<'a>(messages: &'a [Msg], tools: &'a [ToolSpec]) -> Request<'a> {
-        Request { system: "be brief", messages, tools, max_tokens: 16_000, effort: Effort::Low, agent_model: false }
+        Request {
+            system: "be brief",
+            messages,
+            tools,
+            max_tokens: 16_000,
+            effort: Effort::Low,
+            agent_model: false,
+        }
     }
 
     fn client(base: &str, model: &str) -> OpenAi {
@@ -982,11 +1309,18 @@ mod tests {
     }
 
     fn list_dir() -> Vec<ToolSpec> {
-        vec![ToolSpec { name: "list_dir".into(), description: "d".into(), input_schema: json!({ "type": "object" }) }]
+        vec![ToolSpec {
+            name: "list_dir".into(),
+            description: "d".into(),
+            input_schema: json!({ "type": "object" }),
+        }]
     }
 
     fn picture() -> Image {
-        Image { media_type: "image/png".into(), data_b64: "AA".into() }
+        Image {
+            media_type: "image/png".into(),
+            data_b64: "AA".into(),
+        }
     }
 
     #[test]
@@ -1007,16 +1341,27 @@ mod tests {
         ] {
             assert_eq!(p(said), want, "{said}");
         }
-        assert_eq!(p("{\"content\": \"line one\nline \"two\" here\", \"append\": True}"), json!({"content": "line one\nline \"two\" here", "append": true}));
+        assert_eq!(
+            p("{\"content\": \"line one\nline \"two\" here\", \"append\": True}"),
+            json!({"content": "line one\nline \"two\" here", "append": true})
+        );
         assert_eq!(p(r#"{"a": [{"b": 1"#), json!({"a": [{"b": 1}]}));
         // Python's spelling, which some models answer in.
         assert_eq!(
             p("{'path': 'C:/Users/me/x.txt', 'append': True, 'note': None}"),
             json!({"path": "C:/Users/me/x.txt", "append": true, "note": null})
         );
-        assert_eq!(p("{path: 'it\\'s \"here\"',}"), json!({"path": "it's \"here\""}));
+        assert_eq!(
+            p("{path: 'it\\'s \"here\"',}"),
+            json!({"path": "it's \"here\""})
+        );
         // Cut off in the middle of a text, or two different calls in one: nothing is guessed.
-        for bad in [r#"{"path":"a.txt","content":"half of it"#, r#"{"path":"a"}{"path":"b"}"#, "just words", "null"] {
+        for bad in [
+            r#"{"path":"a.txt","content":"half of it"#,
+            r#"{"path":"a"}{"path":"b"}"#,
+            "just words",
+            "null",
+        ] {
             assert!(!p(bad).is_object(), "{bad} -> {}", p(bad));
         }
     }
@@ -1028,7 +1373,10 @@ mod tests {
                 "tool_calls": [{"id": "bad", "function": {"name": "run_shell", "arguments": invalid}}]
             }}]});
             let r = parse_chat(&reply, "Test", "b m", 0).unwrap();
-            assert!(!r.tool_uses()[0].2.is_object(), "malformed arguments cannot become executable defaults");
+            assert!(
+                !r.tool_uses()[0].2.is_object(),
+                "malformed arguments cannot become executable defaults"
+            );
         }
         let reply = json!({
             "model": "maker/model",
@@ -1044,89 +1392,197 @@ mod tests {
         assert_eq!(calls[0].2["path"], "E:\\", "object-style arguments kept");
         assert!(calls[0].0.starts_with("call_0_"), "missing id generated");
         assert_eq!(calls[1].0, "c2");
-        assert_eq!((r.stop, r.model.as_str(), r.usage.cache_read), (Stop::ToolUse, "maker/model", 4));
+        assert_eq!(
+            (r.stop, r.model.as_str(), r.usage.cache_read),
+            (Stop::ToolUse, "maker/model", 4)
+        );
         assert!(r.raw.is_none(), "nothing to keep");
     }
 
     #[test]
     fn thinking_is_kept_out_of_the_answer() {
         let say = |content: Value| {
-            let reply = json!({"choices": [{"finish_reason": "stop", "message": { "content": content }}]});
+            let reply =
+                json!({"choices": [{"finish_reason": "stop", "message": { "content": content }}]});
             parse_chat(&reply, "Test", "b m", 0).unwrap()
         };
         let r = say(json!("<think>should I? yes</think>\n\nYes."));
         assert_eq!(r.text(), "Yes.");
-        assert_eq!(r.raw.unwrap()["message"]["content"], "<think>should I? yes</think>\n\nYes.", "the model gets its own words back");
+        assert_eq!(
+            r.raw.unwrap()["message"]["content"],
+            "<think>should I? yes</think>\n\nYes.",
+            "the model gets its own words back"
+        );
         assert_eq!(say(json!("<think>never finished")).text(), "");
-        assert_eq!(say(json!([{"type": "thinking", "thinking": []}, {"type": "text", "text": "Yes."}])).text(), "Yes.");
+        assert_eq!(
+            say(json!([{"type": "thinking", "thinking": []}, {"type": "text", "text": "Yes."}]))
+                .text(),
+            "Yes."
+        );
         assert_eq!(say(json!("plain")).text(), "plain");
-        assert_eq!((visible("<thi"), visible("<think>a"), visible("<think>a</think> b"), visible("a < b")), ("", "", "b", "a < b"));
+        assert_eq!(
+            (
+                visible("<thi"),
+                visible("<think>a"),
+                visible("<think>a</think> b"),
+                visible("a < b")
+            ),
+            ("", "", "b", "a < b")
+        );
     }
 
     #[test]
     fn an_error_dressed_as_an_answer_is_an_error() {
         let err = |v: Value| format!("{:#}", parse_chat(&v, "Router", "b m", 0).unwrap_err());
         let down = err(json!({"error": {"code": 502, "message": "Provider returned error"}}));
-        assert!(down.contains("Router API error 502") && down.contains("Provider returned error"), "{down}");
-        assert_eq!(super::super::failover::classify(&down), Some(super::super::failover::Why::Down));
+        assert!(
+            down.contains("Router API error 502") && down.contains("Provider returned error"),
+            "{down}"
+        );
+        assert_eq!(
+            super::super::failover::classify(&down),
+            Some(super::super::failover::Why::Down)
+        );
         assert!(err(json!({"choices": []})).contains("no answer"));
     }
 
     /// What a service attached to its reply goes back to it with the next request, and to nobody else.
     #[test]
     fn notes_go_back_to_where_they_came_from() {
-        let gemini = client("https://generativelanguage.googleapis.com/v1beta/openai", "gemini-x");
+        let gemini = client(
+            "https://generativelanguage.googleapis.com/v1beta/openai",
+            "gemini-x",
+        );
         let home = origin(&gemini.base, "gemini-x");
         let reply = json!({"choices": [{"finish_reason": "tool_calls", "message": {
-            "content": null, "reasoning_content": "look first",
-            "tool_calls": [
-                {"id": "c1", "type": "function", "function": {"name": "list_dir", "arguments": "{}"},
-                 "extra_content": {"google": {"thought_signature": "sig-1"}}},
-                {"id": "c2", "type": "function", "function": {"name": "list_dir", "arguments": "{}"}}
-            ]}}]});
+        "content": null, "reasoning_content": "look first",
+        "tool_calls": [
+            {"id": "c1", "type": "function", "function": {"name": "list_dir", "arguments": "{}"},
+             "extra_content": {"google": {"thought_signature": "sig-1"}}},
+            {"id": "c2", "type": "function", "function": {"name": "list_dir", "arguments": "{}"}}
+        ]}}]});
         let r = parse_chat(&reply, "Gemini", &home, 0).unwrap();
         let mut messages = vec![Msg::user_text("look"), r.as_msg()];
         let tools = list_dir();
-        let write = |c: &OpenAi, messages: &[Msg], q: &Quirks| c.body(&request(messages, &tools), &c.model, q, &Once::default(), false);
+        let write = |c: &OpenAi, messages: &[Msg], q: &Quirks| {
+            c.body(
+                &request(messages, &tools),
+                &c.model,
+                q,
+                &Once::default(),
+                false,
+            )
+        };
 
         let body = write(&gemini, &messages, &Quirks::default());
         let said = &body["messages"][2];
-        assert_eq!(said["tool_calls"][0]["extra_content"]["google"]["thought_signature"], "sig-1");
-        assert!(said["tool_calls"][1].get("extra_content").is_none(), "only what was sent");
+        assert_eq!(
+            said["tool_calls"][0]["extra_content"]["google"]["thought_signature"],
+            "sig-1"
+        );
+        assert!(
+            said["tool_calls"][1].get("extra_content").is_none(),
+            "only what was sent"
+        );
         assert_eq!(said["reasoning_content"], "look first");
-        assert_eq!((body["max_tokens"].as_u64(), body["reasoning_effort"].as_str()), (Some(16_000), Some("low")));
+        assert_eq!(
+            (
+                body["max_tokens"].as_u64(),
+                body["reasoning_effort"].as_str()
+            ),
+            (Some(16_000), Some("low"))
+        );
 
         // Another service gets the words alone.
-        let other = write(&client("https://api.example.com/v1", "m"), &messages, &Quirks::default());
+        let other = write(
+            &client("https://api.example.com/v1", "m"),
+            &messages,
+            &Quirks::default(),
+        );
         assert!(other["messages"][2].get("reasoning_content").is_none());
-        assert!(other["messages"][2]["tool_calls"][0].get("extra_content").is_none());
-        assert!(other.get("reasoning_effort").is_none(), "not a word it is known to understand");
+        assert!(other["messages"][2]["tool_calls"][0]
+            .get("extra_content")
+            .is_none());
+        assert!(
+            other.get("reasoning_effort").is_none(),
+            "not a word it is known to understand"
+        );
 
         // A call that another model made has no signature, and Google insists on one.
         messages[1].raw = None;
         let body = write(&gemini, &messages, &Quirks::default());
-        assert_eq!(body["messages"][2]["tool_calls"][0]["extra_content"]["google"]["thought_signature"], NO_SIGNATURE);
-        assert!(body["messages"][2]["tool_calls"][1].get("extra_content").is_none());
+        assert_eq!(
+            body["messages"][2]["tool_calls"][0]["extra_content"]["google"]["thought_signature"],
+            NO_SIGNATURE
+        );
+        assert!(body["messages"][2]["tool_calls"][1]
+            .get("extra_content")
+            .is_none());
     }
 
     #[test]
     fn pictures_are_sent_or_said_to_be_missing() {
         let messages = vec![
-            Msg { role: Role::User, blocks: vec![Block::Text("look".into()), Block::Image(picture())], raw: None },
             Msg {
                 role: Role::User,
-                blocks: vec![Block::ToolResult { id: "t".into(), text: String::new(), image: Some(picture()), is_error: false }],
+                blocks: vec![Block::Text("look".into()), Block::Image(picture())],
+                raw: None,
+            },
+            Msg {
+                role: Role::User,
+                blocks: vec![Block::ToolResult {
+                    id: "t".into(),
+                    text: String::new(),
+                    image: Some(picture()),
+                    is_error: false,
+                }],
                 raw: None,
             },
         ];
-        let body = |c: &OpenAi, q: &Quirks| c.body(&request(&messages, &[]), &c.model, q, &Once::default(), false)["messages"].clone();
+        let body = |c: &OpenAi, q: &Quirks| {
+            c.body(
+                &request(&messages, &[]),
+                &c.model,
+                q,
+                &Once::default(),
+                false,
+            )["messages"]
+                .clone()
+        };
         let seeing = client("https://api.example.com/v1", "gemini-9-flash");
         let m = body(&seeing, &Quirks::default());
-        assert_eq!(m[1]["content"][1]["image_url"]["url"], "data:image/png;base64,AA");
-        assert_eq!((m[2]["role"].as_str(), m[2]["content"].as_str()), (Some("tool"), Some("(no output)")));
-        assert_eq!(m[3]["content"][1]["type"], "image_url", "a tool's picture follows its result");
-        for m in [body(&client("https://api.example.com/v1", "gpt-oss-120b"), &Quirks::default()), body(&seeing, &Quirks { blind: true, ..Default::default() })] {
-            assert!(m[1]["content"].as_str().unwrap().contains("can't see images"), "text-only models are told an image was omitted");
+        assert_eq!(
+            m[1]["content"][1]["image_url"]["url"],
+            "data:image/png;base64,AA"
+        );
+        assert_eq!(
+            (m[2]["role"].as_str(), m[2]["content"].as_str()),
+            (Some("tool"), Some("(no output)"))
+        );
+        assert_eq!(
+            m[3]["content"][1]["type"], "image_url",
+            "a tool's picture follows its result"
+        );
+        for m in [
+            body(
+                &client("https://api.example.com/v1", "gpt-oss-120b"),
+                &Quirks::default(),
+            ),
+            body(
+                &seeing,
+                &Quirks {
+                    blind: true,
+                    ..Default::default()
+                },
+            ),
+        ] {
+            assert!(
+                m[1]["content"]
+                    .as_str()
+                    .unwrap()
+                    .contains("can't see images"),
+                "text-only models are told an image was omitted"
+            );
             assert!(!has_pictures(&m));
         }
     }
@@ -1146,9 +1602,16 @@ mod tests {
             ("This model's maximum context length is 8192 tokens, and your request has 9000 input tokens.", None),
         ];
         for (said, want) in cases {
-            assert_eq!(allowed_length(&said.to_ascii_lowercase(), 16_000), want, "{said}");
+            assert_eq!(
+                allowed_length(&said.to_ascii_lowercase(), 16_000),
+                want,
+                "{said}"
+            );
         }
-        assert_eq!(numbers("1,048,576 and [1,8192] or 12.5"), [1_048_576, 1, 8192, 12, 5]);
+        assert_eq!(
+            numbers("1,048,576 and [1,8192] or 12.5"),
+            [1_048_576, 1, 8192, 12, 5]
+        );
     }
 
     #[test]
@@ -1159,23 +1622,70 @@ mod tests {
             assert!(q.learn(said, &sent, &mut once), "{said}");
             (q, once)
         };
-        assert!(learned("Function call is missing a thought_signature in functionCall parts.").0.signed);
-        assert_eq!(learned("The `reasoning_content` in the thinking mode must be passed back to the API.").0.reasoning, 1);
-        assert!(learned("messages.1.reasoning_content: Extra inputs are not permitted").0.plain);
+        assert!(
+            learned("Function call is missing a thought_signature in functionCall parts.")
+                .0
+                .signed
+        );
+        assert_eq!(
+            learned("The `reasoning_content` in the thinking mode must be passed back to the API.")
+                .0
+                .reasoning,
+            1
+        );
+        assert!(
+            learned("messages.1.reasoning_content: Extra inputs are not permitted")
+                .0
+                .plain
+        );
         assert!(learned("Unsupported parameter: 'max_tokens' is not supported with this model. Use 'max_completion_tokens' instead.").0.completion_tokens);
-        assert!(learned("Unsupported parameter: 'reasoning_effort' is not supported with this model").0.no_effort);
-        assert!(learned("Unknown parameter: stream_options").0.no_stream_options);
+        assert!(
+            learned("Unsupported parameter: 'reasoning_effort' is not supported with this model")
+                .0
+                .no_effort
+        );
+        assert!(
+            learned("Unknown parameter: stream_options")
+                .0
+                .no_stream_options
+        );
         assert!(learned("System role not supported").0.no_system);
-        assert!(learned("Unexpected role 'user' after role 'tool'").0.reply_first);
-        assert!(learned("Tool call id was call_0_1 but must be a-z, A-Z, 0-9, with a length of 9.").0.short_ids);
-        assert!(learned("No endpoints found that support image input").0.blind);
-        assert!(learned("unknown variant `image_url`, expected `text`").0.blind);
+        assert!(
+            learned("Unexpected role 'user' after role 'tool'")
+                .0
+                .reply_first
+        );
+        assert!(
+            learned("Tool call id was call_0_1 but must be a-z, A-Z, 0-9, with a length of 9.")
+                .0
+                .short_ids
+        );
+        assert!(
+            learned("No endpoints found that support image input")
+                .0
+                .blind
+        );
+        assert!(
+            learned("unknown variant `image_url`, expected `text`")
+                .0
+                .blind
+        );
         let (q, once) = learned("messages.0: image exceeds 5 MB maximum");
-        assert!(once.no_pictures && !q.blind, "this picture, not every picture");
+        assert!(
+            once.no_pictures && !q.blind,
+            "this picture, not every picture"
+        );
 
         let (mut q, mut once) = learned("stream_options is not supported");
-        assert!(!q.learn("stream_options is not supported", &sent, &mut once), "it has been tried");
-        assert!(!q.learn("messages: at least one message is required", &json!({}), &mut once));
+        assert!(
+            !q.learn("stream_options is not supported", &sent, &mut once),
+            "it has been tried"
+        );
+        assert!(!q.learn(
+            "messages: at least one message is required",
+            &json!({}),
+            &mut once
+        ));
     }
 
     #[test]
@@ -1191,28 +1701,92 @@ mod tests {
             "usage": { "input_tokens": 10, "output_tokens": 5, "input_tokens_details": { "cached_tokens": 2 } }
         });
         let r = c.parse(&reply, "gpt-6-luna", 0).unwrap();
-        assert_eq!((r.text().as_str(), &r.stop, r.usage.cache_read), ("Looking.", &Stop::ToolUse, 2));
-        assert_eq!(r.tool_uses(), [("call_1".to_owned(), "list_dir".to_owned(), json!({ "path": "E:\\" }))]);
-        let result = Block::ToolResult { id: "call_1".into(), text: "a.txt".into(), image: Some(picture()), is_error: false };
-        let mut messages = vec![Msg::user_text("look"), r.as_msg(), Msg { role: Role::User, blocks: vec![result], raw: None }];
+        assert_eq!(
+            (r.text().as_str(), &r.stop, r.usage.cache_read),
+            ("Looking.", &Stop::ToolUse, 2)
+        );
+        assert_eq!(
+            r.tool_uses(),
+            [(
+                "call_1".to_owned(),
+                "list_dir".to_owned(),
+                json!({ "path": "E:\\" })
+            )]
+        );
+        let result = Block::ToolResult {
+            id: "call_1".into(),
+            text: "a.txt".into(),
+            image: Some(picture()),
+            is_error: false,
+        };
+        let mut messages = vec![
+            Msg::user_text("look"),
+            r.as_msg(),
+            Msg {
+                role: Role::User,
+                blocks: vec![result],
+                raw: None,
+            },
+        ];
         let tools = list_dir();
-        let write = |messages: &[Msg]| c.body(&request(messages, &tools), "gpt-6-luna", &Quirks::default(), &Once::default(), false);
+        let write = |messages: &[Msg]| {
+            c.body(
+                &request(messages, &tools),
+                "gpt-6-luna",
+                &Quirks::default(),
+                &Once::default(),
+                false,
+            )
+        };
         let body = write(&messages);
-        assert_eq!((body["instructions"].as_str(), body["store"].as_bool()), (Some("be brief"), Some(false)));
-        assert_eq!((body["max_output_tokens"].as_u64(), body["reasoning"]["effort"].as_str()), (Some(16_000), Some("low")));
-        assert_eq!((body["tools"][0]["name"].as_str(), body["tools"][0]["strict"].as_bool()), (Some("list_dir"), Some(false)));
-        assert_eq!(body["input"][1]["encrypted_content"], "sealed", "its reasoning goes back unopened");
+        assert_eq!(
+            (body["instructions"].as_str(), body["store"].as_bool()),
+            (Some("be brief"), Some(false))
+        );
+        assert_eq!(
+            (
+                body["max_output_tokens"].as_u64(),
+                body["reasoning"]["effort"].as_str()
+            ),
+            (Some(16_000), Some("low"))
+        );
+        assert_eq!(
+            (
+                body["tools"][0]["name"].as_str(),
+                body["tools"][0]["strict"].as_bool()
+            ),
+            (Some("list_dir"), Some(false))
+        );
+        assert_eq!(
+            body["input"][1]["encrypted_content"], "sealed",
+            "its reasoning goes back unopened"
+        );
         assert_eq!(body["input"][4]["type"], "function_call_output");
         assert_eq!(body["input"][4]["output"][1]["type"], "input_image");
         // Written by another model: the words and the call, nothing more.
         messages[1].raw = None;
         let body = write(&messages);
-        assert_eq!(body["input"][1], json!({ "role": "assistant", "content": "Looking." }));
-        assert_eq!((body["input"][2]["type"].as_str(), body["input"][2]["call_id"].as_str()), (Some("function_call"), Some("call_1")));
+        assert_eq!(
+            body["input"][1],
+            json!({ "role": "assistant", "content": "Looking." })
+        );
+        assert_eq!(
+            (
+                body["input"][2]["type"].as_str(),
+                body["input"][2]["call_id"].as_str()
+            ),
+            (Some("function_call"), Some("call_1"))
+        );
 
         let cut = json!({ "status": "incomplete", "incomplete_details": { "reason": "max_output_tokens" }, "output": [] });
         assert_eq!(c.parse(&cut, "m", 0).unwrap().stop, Stop::MaxTokens);
-        assert!(c.parse(&json!({ "status": "failed", "error": { "message": "server had an error" } }), "m", 0).is_err());
+        assert!(c
+            .parse(
+                &json!({ "status": "failed", "error": { "message": "server had an error" } }),
+                "m",
+                0
+            )
+            .is_err());
     }
 
     #[test]
@@ -1237,9 +1811,21 @@ mod tests {
         assert_eq!(r.text(), "Hello");
         let calls = r.tool_uses();
         assert_eq!(calls.len(), 2);
-        assert_eq!((calls[0].0.as_str(), calls[1].1.as_str(), &calls[1].2), ("x", "list_dir", &json!({ "path": "E:" })));
+        assert_eq!(
+            (calls[0].0.as_str(), calls[1].1.as_str(), &calls[1].2),
+            ("x", "list_dir", &json!({ "path": "E:" }))
+        );
         let raw = r.raw.unwrap();
-        assert_eq!((raw["message"]["reasoning_content"].as_str(), raw["calls"]["x"]["extra_content"]["google"]["thought_signature"].as_str()), (Some("ab"), Some("s")));
-        assert_eq!((r.usage.input, r.usage.output, r.model.as_str()), (7, 2, "m1"));
+        assert_eq!(
+            (
+                raw["message"]["reasoning_content"].as_str(),
+                raw["calls"]["x"]["extra_content"]["google"]["thought_signature"].as_str()
+            ),
+            (Some("ab"), Some("s"))
+        );
+        assert_eq!(
+            (r.usage.input, r.usage.output, r.model.as_str()),
+            (7, 2, "m1")
+        );
     }
 }

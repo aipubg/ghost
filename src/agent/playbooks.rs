@@ -126,8 +126,12 @@ pub fn steps_from_trail(trail: &[Step]) -> Vec<String> {
     let mut last_tool = String::new();
     for s in trail.iter().filter(|s| s.ok) {
         // Looking is not a step of the way: reading a window or a screenshot is folded in.
-        let look = s.tool == "desktop" && (s.hint.starts_with("read") || s.hint.starts_with("find") || s.hint.starts_with("windows"));
-        if look || s.tool == "search_tools" || s.tool == "screen_capture" || s.tool == "see_screen" {
+        let look = s.tool == "desktop"
+            && (s.hint.starts_with("read")
+                || s.hint.starts_with("find")
+                || s.hint.starts_with("windows"));
+        if look || s.tool == "search_tools" || s.tool == "screen_capture" || s.tool == "see_screen"
+        {
             continue;
         }
         let line = if s.hint.trim().is_empty() {
@@ -159,7 +163,13 @@ fn tools_from_trail(trail: &[Step]) -> Vec<String> {
 }
 
 /// Save (or strengthen) a playbook for `request` done with `trail`.
-pub fn save(db: &Db, request: &str, trail: &[Step], title: Option<&str>, notes: &str) -> Result<Playbook> {
+pub fn save(
+    db: &Db,
+    request: &str,
+    trail: &[Step],
+    title: Option<&str>,
+    notes: &str,
+) -> Result<Playbook> {
     let request = super::shield::redact(request.trim());
     let steps = steps_from_trail(trail);
     if steps.is_empty() {
@@ -193,7 +203,11 @@ pub fn save(db: &Db, request: &str, trail: &[Step], title: Option<&str>, notes: 
         .unwrap_or_else(|| preview(&request, 80));
     let mut sorted: Vec<&String> = terms.iter().collect();
     sorted.sort();
-    let terms_s = sorted.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(" ");
+    let terms_s = sorted
+        .iter()
+        .map(|s| s.as_str())
+        .collect::<Vec<_>>()
+        .join(" ");
     db.with(|c| {
         c.execute(
             "INSERT INTO playbooks (id, ts, updated, title, request, terms, steps, tools, notes) \
@@ -221,9 +235,13 @@ pub fn save(db: &Db, request: &str, trail: &[Step], title: Option<&str>, notes: 
 
 pub fn get(db: &Db, id: &str) -> Result<Option<Playbook>> {
     db.with(|c| {
-        Ok(c.query_row(&format!("SELECT {COLS} FROM playbooks WHERE id = ?1"), [id], row)
-            .optional()?
-            .map(|(p, _)| p))
+        Ok(c.query_row(
+            &format!("SELECT {COLS} FROM playbooks WHERE id = ?1"),
+            [id],
+            row,
+        )
+        .optional()?
+        .map(|(p, _)| p))
     })
 }
 
@@ -243,9 +261,11 @@ fn latest_run(db: &Db, max_age_ms: i64) -> Result<Option<(String, Vec<Step>)>> {
 
 fn run_by_id(db: &Db, id: &str) -> Result<Option<(String, Vec<Step>)>> {
     db.with(|c| {
-        Ok(c.query_row("SELECT request, trail FROM learning_observations WHERE id = ?1", [id], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
-        })
+        Ok(c.query_row(
+            "SELECT request, trail FROM learning_observations WHERE id = ?1",
+            [id],
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+        )
         .optional()?
         .map(|(req, t)| (req, serde_json::from_str(&t).unwrap_or_default())))
     })
@@ -254,12 +274,13 @@ fn run_by_id(db: &Db, id: &str) -> Result<Option<(String, Vec<Step>)>> {
 /// "Save this way": keep the run behind the last answer as a playbook.
 pub fn save_last(db: &Db, title: Option<&str>, notes: &str) -> Result<Playbook> {
     const AGE: i64 = 6 * 60 * 60 * 1000;
-    let answered = super::patterns::last_replied_run(db, AGE).and_then(|id| run_by_id(db, &id).ok().flatten());
+    let answered =
+        super::patterns::last_replied_run(db, AGE).and_then(|id| run_by_id(db, &id).ok().flatten());
     let (request, trail) = match answered {
         Some(run) => Some(run),
         None => latest_run(db, AGE)?,
     }
-        .context("no recent task with steps to save; do the task first")?;
+    .context("no recent task with steps to save; do the task first")?;
     save(db, &request, &trail, title, notes)
 }
 
@@ -282,11 +303,15 @@ pub fn on_feedback(db: &Db, id: &str, positive: bool) {
             .iter()
             .filter(|p| p.enabled && p.last_used > unix_ms() - 20 * 60 * 1000)
             .max_by(|a, b| {
-                jaccard(&terms, &terms_of(&a.request)).total_cmp(&jaccard(&terms, &terms_of(&b.request)))
+                jaccard(&terms, &terms_of(&a.request))
+                    .total_cmp(&jaccard(&terms, &terms_of(&b.request)))
             })
         {
             let _ = db.with(|c| {
-                c.execute("UPDATE playbooks SET losses = losses + 1 WHERE id = ?1", [&p.id])?;
+                c.execute(
+                    "UPDATE playbooks SET losses = losses + 1 WHERE id = ?1",
+                    [&p.id],
+                )?;
                 Ok(())
             });
         }
@@ -372,7 +397,11 @@ pub fn find_text(db: &Db, query: &str) -> Result<String> {
     if hits.is_empty() {
         return Ok("No saved playbook matches. Work it out, and if the user likes the result it will be saved.".into());
     }
-    Ok(hits.iter().map(|(p, _)| render(p)).collect::<Vec<_>>().join("\n"))
+    Ok(hits
+        .iter()
+        .map(|(p, _)| render(p))
+        .collect::<Vec<_>>()
+        .join("\n"))
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -525,7 +554,13 @@ mod tests {
     use super::*;
 
     fn step(tool: &str, hint: &str, ok: bool) -> Step {
-        Step { tool: tool.into(), hint: hint.into(), ok, ms: 5, why: String::new() }
+        Step {
+            tool: tool.into(),
+            hint: hint.into(),
+            ok,
+            ms: 5,
+            why: String::new(),
+        }
     }
 
     #[test]
@@ -539,17 +574,51 @@ mod tests {
             step("desktop", "act notepad: key", true),
             step("run_shell", "dir", false),
         ];
-        let p = save(&db, "write a shopping list in notepad and save it", &trail, None, "").unwrap();
-        assert_eq!(p.steps, vec!["app_launch: notepad", "desktop: act notepad: fill", "desktop: act notepad: key"]);
+        let p = save(
+            &db,
+            "write a shopping list in notepad and save it",
+            &trail,
+            None,
+            "",
+        )
+        .unwrap();
+        assert_eq!(
+            p.steps,
+            vec![
+                "app_launch: notepad",
+                "desktop: act notepad: fill",
+                "desktop: act notepad: key"
+            ]
+        );
         assert!(!p.tools.contains(&"run_shell".to_owned()));
-        let again = save(&db, "write a todo list in notepad and save it", &trail, None, "").unwrap();
+        let again = save(
+            &db,
+            "write a todo list in notepad and save it",
+            &trail,
+            None,
+            "",
+        )
+        .unwrap();
         assert_eq!(again.id, p.id);
         assert_eq!(again.wins, 2);
         let hits = find(&db, "notepad list save", 3).unwrap();
         assert_eq!(hits.len(), 1);
-        assert!(context_block(&db, "make a list in notepad and save").contains("app_launch: notepad"));
-        assert_eq!(tools_for(&db, "make a list in notepad and save")[0], "app_launch");
-        let off = update(&db, &p.id, Edit { enabled: Some(false), ..Default::default() }).unwrap();
+        assert!(
+            context_block(&db, "make a list in notepad and save").contains("app_launch: notepad")
+        );
+        assert_eq!(
+            tools_for(&db, "make a list in notepad and save")[0],
+            "app_launch"
+        );
+        let off = update(
+            &db,
+            &p.id,
+            Edit {
+                enabled: Some(false),
+                ..Default::default()
+            },
+        )
+        .unwrap();
         assert!(!off.enabled);
         assert!(find(&db, "notepad list save", 3).unwrap().is_empty());
         assert!(delete(&db, &p.id).unwrap());

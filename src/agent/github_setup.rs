@@ -137,7 +137,12 @@ fn collect_skill_dirs(root: &Path) -> Vec<PathBuf> {
     if root.join("SKILL.md").is_file() {
         out.push(root.to_path_buf());
     }
-    for sub in ["skills", ".agents/skills", "codex-skill", "cli-anything-plugin"] {
+    for sub in [
+        "skills",
+        ".agents/skills",
+        "codex-skill",
+        "cli-anything-plugin",
+    ] {
         let base = root.join(sub);
         if base.join("SKILL.md").is_file() && !out.contains(&base) {
             out.push(base.clone());
@@ -156,23 +161,40 @@ fn collect_skill_dirs(root: &Path) -> Vec<PathBuf> {
 
 /// The words of a README line: no pictures, badges, HTML or marks, and links by their name.
 fn plain_line(line: &str) -> String {
-    let drop = |text: &str, what: &str, with: &str| regex::Regex::new(what).map(|r| r.replace_all(text, with).into_owned()).unwrap_or_else(|_| text.to_owned());
+    let drop = |text: &str, what: &str, with: &str| {
+        regex::Regex::new(what)
+            .map(|r| r.replace_all(text, with).into_owned())
+            .unwrap_or_else(|_| text.to_owned())
+    };
     let t = drop(line, r"!\[[^\]]*\]\([^)]*\)", "");
     let t = drop(&t, r"\[([^\]]*)\]\([^)]*\)", "$1");
     let t = drop(&t, r"<!--.*?(-->|$)|</?[A-Za-z][^>]*(>|$)", "");
-    t.replace(['`', '*', '[', ']'], "").trim_start_matches(['>', ' ']).trim().to_owned()
+    t.replace(['`', '*', '[', ']'], "")
+        .trim_start_matches(['>', ' '])
+        .trim()
+        .to_owned()
 }
 
 /// A folder as a skill names it: through %APPDATA% when it is in there, so the text holds for
 /// any user name and PC. PowerShell and Ghost's file tools both read that form.
 fn folder_for_text(p: &Path) -> String {
     dirs::config_dir()
-        .and_then(|base| p.strip_prefix(base).ok().map(|rest| format!(r"$env:APPDATA\{}", rest.display())))
+        .and_then(|base| {
+            p.strip_prefix(base)
+                .ok()
+                .map(|rest| format!(r"$env:APPDATA\{}", rest.display()))
+        })
         .unwrap_or_else(|| p.display().to_string())
 }
 
 fn read_readme_summary(root: &Path) -> (bool, String, String) {
-    let candidates = ["README.md", "readme.md", "README.MD", "README.rst", "README.txt"];
+    let candidates = [
+        "README.md",
+        "readme.md",
+        "README.MD",
+        "README.rst",
+        "README.txt",
+    ];
     for name in candidates {
         let p = root.join(name);
         if let Ok(txt) = std::fs::read_to_string(&p) {
@@ -234,7 +256,10 @@ fn collect_key_files(root: &Path) -> (Vec<String>, Vec<String>) {
             if nm.starts_with('.') && nm != ".agents" && nm != ".mcp.json" {
                 continue;
             }
-            if matches!(nm.as_str(), "node_modules" | "target" | "__pycache__" | ".venv" | "venv") {
+            if matches!(
+                nm.as_str(),
+                "node_modules" | "target" | "__pycache__" | ".venv" | "venv"
+            ) {
                 continue;
             }
             let p = e.path();
@@ -363,7 +388,11 @@ pub fn inspect_repo_dir(dir: &Path, fallback_name: &str) -> RepoInspection {
             {
                 let entry = v["bin"]
                     .as_str()
-                    .or_else(|| v["bin"].as_object().and_then(|o| o.values().next()?.as_str()))
+                    .or_else(|| {
+                        v["bin"]
+                            .as_object()
+                            .and_then(|o| o.values().next()?.as_str())
+                    })
                     .or_else(|| v["main"].as_str())
                     .unwrap_or("index.js");
                 cli_cand = Some(CliCandidate {
@@ -630,11 +659,16 @@ fn project_python(checkout_dir: &Path, base_py: &str) -> (String, Option<String>
     {
         Ok(o) if o.status.success() && venv_py.is_file() => (
             venv_py.display().to_string(),
-            Some(format!("Made it a Python environment of its own: {}", venv.display())),
+            Some(format!(
+                "Made it a Python environment of its own: {}",
+                venv.display()
+            )),
         ),
         Ok(o) => (
             venv_py.display().to_string(),
-            Some(not_made(String::from_utf8_lossy(&o.stderr).trim().to_owned())),
+            Some(not_made(
+                String::from_utf8_lossy(&o.stderr).trim().to_owned(),
+            )),
         ),
         Err(e) => (venv_py.display().to_string(), Some(not_made(e.to_string()))),
     }
@@ -659,15 +693,23 @@ fn install_plugin_bundle(
     .find(|p| p.is_file());
     if let Some(mpath) = manifest {
         if let Ok(txt) = std::fs::read_to_string(&mpath) {
-            if let Ok(v) = serde_json::from_str::<serde_json::Value>(txt.trim_start_matches('\u{feff}')) {
+            if let Ok(v) =
+                serde_json::from_str::<serde_json::Value>(txt.trim_start_matches('\u{feff}'))
+            {
                 let root = checkout_dir.display().to_string();
                 if let Some(servers) = v["mcpServers"].as_object() {
                     let mut mf = mcp::McpFile::load(ghost_dir).unwrap_or_default();
                     let mut changed = false;
                     for (name, s) in servers {
-                        let sub = |raw: &str| raw.replace("${CLAUDE_PLUGIN_ROOT}", &root).replace("{CLAUDE_PLUGIN_ROOT}", &root);
+                        let sub = |raw: &str| {
+                            raw.replace("${CLAUDE_PLUGIN_ROOT}", &root)
+                                .replace("{CLAUDE_PLUGIN_ROOT}", &root)
+                        };
                         let command = s["command"].as_str().map(sub);
-                        let args: Vec<String> = s["args"].as_array().map(|a| a.iter().filter_map(|x| x.as_str()).map(sub).collect()).unwrap_or_default();
+                        let args: Vec<String> = s["args"]
+                            .as_array()
+                            .map(|a| a.iter().filter_map(|x| x.as_str()).map(sub).collect())
+                            .unwrap_or_default();
                         let mut env = BTreeMap::new();
                         if let Some(e) = s["env"].as_object() {
                             for (k, val) in e {
@@ -677,7 +719,9 @@ fn install_plugin_bundle(
                             }
                         }
                         // Needs config the user hasn't given yet → register disabled so nothing breaks.
-                        let needs_cfg = v["userConfig"].as_object().is_some_and(|c| c.values().any(|f| f["required"].as_bool().unwrap_or(false)));
+                        let needs_cfg = v["userConfig"].as_object().is_some_and(|c| {
+                            c.values().any(|f| f["required"].as_bool().unwrap_or(false))
+                        });
                         let name = sanitize_slug(name);
                         let cfg = mcp::ServerCfg {
                             command,
@@ -685,7 +729,13 @@ fn install_plugin_bundle(
                             env,
                             cwd: Some(root.clone()),
                             disabled: needs_cfg,
-                            description: format!("From plugin {}", checkout_dir.file_name().and_then(|n| n.to_str()).unwrap_or("repo")),
+                            description: format!(
+                                "From plugin {}",
+                                checkout_dir
+                                    .file_name()
+                                    .and_then(|n| n.to_str())
+                                    .unwrap_or("repo")
+                            ),
                             ..Default::default()
                         };
                         if mf.upsert(&name, cfg).is_ok() {
@@ -708,8 +758,14 @@ fn install_plugin_bundle(
         let _ = std::fs::create_dir_all(&cmd_dst);
         for e in std::fs::read_dir(&cmd_src).into_iter().flatten().flatten() {
             let p = e.path();
-            let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
-            if p.extension().and_then(|x| x.to_str()) != Some("md") || !super::commands::valid_name(&stem) {
+            let stem = p
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("")
+                .to_lowercase();
+            if p.extension().and_then(|x| x.to_str()) != Some("md")
+                || !super::commands::valid_name(&stem)
+            {
                 continue;
             }
             // Never shadow a built-in command, and don't clobber one the user already has.
@@ -726,7 +782,10 @@ fn install_plugin_bundle(
     }
 
     if !mcp_added.is_empty() {
-        notes.push(format!("Registered MCP server(s) from the plugin: {}", mcp_added.join(", ")));
+        notes.push(format!(
+            "Registered MCP server(s) from the plugin: {}",
+            mcp_added.join(", ")
+        ));
     }
     if !cmds_added.is_empty() {
         notes.push(format!("Added slash command(s): {}", cmds_added.join(", ")));
@@ -756,8 +815,9 @@ fn build_synthesized_skill_markdown(
         "read_file".to_owned(),
         "list_dir".to_owned(),
     ];
-    if info.dep_manifests.iter().any(|m| m.ends_with(".py") || m == "requirements.txt" || m == "pyproject.toml" || m == "setup.py")
-        || info.key_files.iter().any(|f| f.ends_with(".py"))
+    if info.dep_manifests.iter().any(|m| {
+        m.ends_with(".py") || m == "requirements.txt" || m == "pyproject.toml" || m == "setup.py"
+    }) || info.key_files.iter().any(|f| f.ends_with(".py"))
     {
         allowed.push("run_python".into());
     }
@@ -767,11 +827,7 @@ fn build_synthesized_skill_markdown(
         }
     }
 
-    let tags = vec![
-        "github".to_owned(),
-        slug.to_owned(),
-        info.kind.clone(),
-    ];
+    let tags = vec!["github".to_owned(), slug.to_owned(), info.kind.clone()];
 
     let mut body = format!(
         "# {}\n\nSource repository: `{}`\nLocal checkout: `{}`\n",
@@ -784,10 +840,24 @@ fn build_synthesized_skill_markdown(
         body.push_str(&format!("\n## MCP Integration\nConnected MCP server: `{mcp_name}` (use its `mcp_{mcp_name}_*` tools via `search_tools`).\n"));
     }
     if !installed_tools.is_empty() {
-        body.push_str(&format!("\n## Registered CLI Tools\nInvoke directly via tool(s): {}\n", installed_tools.iter().map(|t| format!("`{t}`")).collect::<Vec<_>>().join(", ")));
+        body.push_str(&format!(
+            "\n## Registered CLI Tools\nInvoke directly via tool(s): {}\n",
+            installed_tools
+                .iter()
+                .map(|t| format!("`{t}`"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
     }
     if !deps_installed.is_empty() {
-        body.push_str(&format!("\n## Installed Dependencies\n{}\n", deps_installed.iter().map(|d| format!("- {d}")).collect::<Vec<_>>().join("\n")));
+        body.push_str(&format!(
+            "\n## Installed Dependencies\n{}\n",
+            deps_installed
+                .iter()
+                .map(|d| format!("- {d}"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        ));
     }
     if !info.key_files.is_empty() {
         body.push_str(&format!(
@@ -803,7 +873,10 @@ fn build_synthesized_skill_markdown(
     if !info.readme_excerpt.is_empty() {
         body.push_str(&format!("\n## README Overview\n{}\n", info.readme_excerpt));
     }
-    let venv_py = checkout_dir.join(".venv").join("Scripts").join("python.exe");
+    let venv_py = checkout_dir
+        .join(".venv")
+        .join("Scripts")
+        .join("python.exe");
     if venv_py.is_file() {
         body.push_str(&format!(
             "\n## Python\nThis repository has a Python environment of its own. Run its scripts and modules with `& \"{0}\"` (not plain `python`), and install anything more with `& \"{0}\" -m pip install ...`, never into Ghost's own Python.\n",
@@ -830,7 +903,12 @@ fn build_synthesized_skill_markdown(
     Ok(format!("{text}\n"))
 }
 
-fn write_or_update_skill(skills_dir: &Path, slug: &str, markdown: &str, reason: &str) -> Result<PathBuf> {
+fn write_or_update_skill(
+    skills_dir: &Path,
+    slug: &str,
+    markdown: &str,
+    reason: &str,
+) -> Result<PathBuf> {
     let dst_dir = skills_dir.join(slug);
     let file = dst_dir.join("SKILL.md");
     if file.is_file() {
@@ -843,17 +921,17 @@ fn write_or_update_skill(skills_dir: &Path, slug: &str, markdown: &str, reason: 
     Ok(file)
 }
 
-fn verify_setup(
-    skill_files: &[PathBuf],
-    info: &RepoInspection,
-    py: &str,
-) -> (bool, Vec<String>) {
+fn verify_setup(skill_files: &[PathBuf], info: &RepoInspection, py: &str) -> (bool, Vec<String>) {
     let mut checks = Vec::new();
     let mut all_ok = !skill_files.is_empty() || info.mcp.is_some() || info.cli.is_some();
 
     for sf in skill_files {
         match skills::parse_skill_file(sf) {
-            Ok(parsed) => checks.push(format!("SKILL.md valid: `{}` ({})", parsed.name, sf.display())),
+            Ok(parsed) => checks.push(format!(
+                "SKILL.md valid: `{}` ({})",
+                parsed.name,
+                sf.display()
+            )),
             Err(e) => {
                 all_ok = false;
                 checks.push(format!("SKILL.md invalid ({}): {e:#}", sf.display()));
@@ -869,8 +947,14 @@ fn verify_setup(
                     .args(["-m", &mod_name, "--help"])
                     .output();
                 match out {
-                    Ok(o) if o.status.success() => checks.push(format!("Python CLI `{mod_name} --help` passed")),
-                    Ok(o) => checks.push(format!("Python CLI `{mod_name} --help` exited {}: {}", o.status, String::from_utf8_lossy(&o.stderr).trim())),
+                    Ok(o) if o.status.success() => {
+                        checks.push(format!("Python CLI `{mod_name} --help` passed"))
+                    }
+                    Ok(o) => checks.push(format!(
+                        "Python CLI `{mod_name} --help` exited {}: {}",
+                        o.status,
+                        String::from_utf8_lossy(&o.stderr).trim()
+                    )),
                     Err(e) => checks.push(format!("Python CLI probe failed: {e}")),
                 }
             }
@@ -954,7 +1038,10 @@ pub fn install_github_url(
     // Step 3: Install dependencies across Python/Node manifests before registering skills/tools.
     let (deps_installed, dep_errors) = install_dependencies(&checkout_dir, &py);
     if !deps_installed.is_empty() {
-        notes.push(format!("Installed dependencies: {}", deps_installed.join(", ")));
+        notes.push(format!(
+            "Installed dependencies: {}",
+            deps_installed.join(", ")
+        ));
     }
     if !dep_errors.is_empty() {
         notes.push(format!("Dependency warnings: {}", dep_errors.join("; ")));
@@ -966,7 +1053,9 @@ pub fn install_github_url(
             let mut missing_secrets = Vec::new();
             let mut env_map = BTreeMap::new();
             for var in &mc.required_env {
-                let in_env = std::env::var(var).ok().is_some_and(|v| !v.trim().is_empty());
+                let in_env = std::env::var(var)
+                    .ok()
+                    .is_some_and(|v| !v.trim().is_empty());
                 let in_vault = vault::get(ghost_dir, var).ok().flatten().is_some();
                 if in_vault {
                     env_map.insert(var.clone(), format!("vault:{var}"));
@@ -981,7 +1070,11 @@ pub fn install_github_url(
                 .unwrap_or_else(|| mc.name.clone());
             let srv_cfg = mcp::ServerCfg {
                 // `python -m <module>` has to run in the environment the module was installed in.
-                command: Some(if mc.command == "python" { py.clone() } else { mc.command.clone() }),
+                command: Some(if mc.command == "python" {
+                    py.clone()
+                } else {
+                    mc.command.clone()
+                }),
                 args: mc.args.clone(),
                 env: env_map,
                 cwd: Some(checkout_dir.display().to_string()),
@@ -1000,7 +1093,9 @@ pub fn install_github_url(
                         missing_secrets.join(", ")
                     )];
                 } else {
-                    notes.push(format!("Registered & enabled MCP `{srv_name}` in mcp.json."));
+                    notes.push(format!(
+                        "Registered & enabled MCP `{srv_name}` in mcp.json."
+                    ));
                 }
             }
         }
@@ -1105,11 +1200,12 @@ pub fn install_github_url(
     }
 
     // Step 4d: Claude-plugin bundle — register all declared MCP servers and slash commands.
-    let (bundle_mcp, bundle_cmds, bundle_notes) = if wants_skill || m == "auto" || m.is_empty() || m == "hybrid" {
-        install_plugin_bundle(ghost_dir, &checkout_dir)
-    } else {
-        (Vec::new(), Vec::new(), Vec::new())
-    };
+    let (bundle_mcp, bundle_cmds, bundle_notes) =
+        if wants_skill || m == "auto" || m.is_empty() || m == "hybrid" {
+            install_plugin_bundle(ghost_dir, &checkout_dir)
+        } else {
+            (Vec::new(), Vec::new(), Vec::new())
+        };
     notes.extend(bundle_notes);
     if installed_mcp.is_none() {
         installed_mcp = bundle_mcp.first().cloned();
@@ -1190,10 +1286,20 @@ mod tests {
     #[test]
     fn a_readme_is_described_by_its_words() {
         assert_eq!(plain_line(r#"<a href="https://semgrep.dev">"#), "");
-        assert_eq!(plain_line("[![build](https://x/b.svg)](https://x) ![logo](l.png)"), "");
-        assert_eq!(plain_line("> **Pa11y** is [your pal](https://pa11y.org) for `a11y`, if a < b"), "Pa11y is your pal for a11y, if a < b");
+        assert_eq!(
+            plain_line("[![build](https://x/b.svg)](https://x) ![logo](l.png)"),
+            ""
+        );
+        assert_eq!(
+            plain_line("> **Pa11y** is [your pal](https://pa11y.org) for `a11y`, if a < b"),
+            "Pa11y is your pal for a11y, if a < b"
+        );
         assert_eq!(folder_for_text(Path::new(r"Q:\tools\x")), r"Q:\tools\x");
-        let inside = dirs::config_dir().unwrap().join("Ghost").join("extensions").join("x");
+        let inside = dirs::config_dir()
+            .unwrap()
+            .join("Ghost")
+            .join("extensions")
+            .join("x");
         assert_eq!(folder_for_text(&inside), r"$env:APPDATA\Ghost\extensions\x");
     }
 
@@ -1229,7 +1335,9 @@ mod tests {
         assert!(skill_md.is_file());
         let parsed = skills::parse_skill_file(&skill_md).unwrap();
         assert_eq!(parsed.name, "cool-helper");
-        assert!(parsed.description.contains("Automates daily file organization"));
+        assert!(parsed
+            .description
+            .contains("Automates daily file organization"));
         let _ = std::fs::remove_dir_all(&root);
     }
 }
