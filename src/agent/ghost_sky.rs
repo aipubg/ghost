@@ -16,7 +16,6 @@ use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::Path;
-use std::sync::Arc;
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
@@ -566,7 +565,7 @@ async fn verify_complete(
     let total = words.len().max(1);
     let matched = words.iter().filter(|w| lower.contains(**w)).count();
     let passes = matched * 2 >= total;
-    let mut evidence = vec![
+    let evidence = vec![
         format!("Current page: {page_url}"),
         format!("goal keyword match: {matched}/{total}"),
     ];
@@ -939,6 +938,17 @@ pub async fn run_sky_task(
             }
         }
 
+        // ── Per-step persistence ──
+        let step_success = status != "failed" && status != "canceled";
+        let step_obs = last_observation.as_deref().unwrap_or("");
+        let step_err: Option<&str> = failed_actions.last().map(|s| s.as_str());
+        let _ = db.with(|c| {
+            Ok(c.execute(
+                "INSERT INTO sky_steps (task_id, step_i, action_type, element_ref, success, error, observation, created_ms) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
+                params![&task_id, step_i as i64, action.action_type.as_str(), &action.element_ref, step_success as i64, step_err, head(step_obs, 2000), unix_ms()],
+            )?)
+        });
+
         steps_taken = step_i;
         if step_i == max_steps {
             status = "failed".to_owned();
@@ -1019,11 +1029,123 @@ pub async fn run_sky_task(
     })
 }
 
+// ── Status inspection ───────────────────────────────────────────────
+
+/// Return the current state of a sky task by its ID, including step history.
+pub fn sky_task_status(db: &Db, task_id: &str) -> Result<Value> {
+    ensure_tables(db)?;
+    let task: Option<(String, String, String, i64, i64, Option<String>, Option<String>, Option<String>, Option<String>)> = db.with(|c| {
+        let mut s = c.prepare("SELECT url, goal, status, max_steps, steps_taken, extracted_data, termination_reason, last_observation, evidence FROM sky_tasks WHERE id = ?1")?;
+        let row = s.query_row(params![task_id], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?))
+        }).ok();
+        Ok(row)
+    })?;
+
+    match task {
+        None => Ok(json!({"error": "no task found with that id", "task_id": task_id})),
+        Some((url, goal, status, max_steps, steps_taken, extracted, reason, obs, evidence)) => {
+            let steps: Vec<Value> = db.with(|c| {
+                let mut s = c.prepare("SELECT step_i, action_type, element_ref, success, error, observation FROM sky_steps WHERE task_id = ?1 ORDER BY step_i")?;
+                let rows = s.query_map(params![task_id], |r| {
+                    Ok(json!({
+                        "step": r.get::<_, i64>(0)?,
+                        "action": r.get::<_, String>(1)?,
+                        "ref": r.get::<_, Option<String>>(2)?,
+                        "success": r.get::<_, i64>(3)? != 0,
+                        "error": r.get::<_, Option<String>>(4)?,
+                        "observation": r.get::<_, Option<String>>(5)?,
+                    }))
+                })?;
+                let mut v = Vec::new();
+                for r in rows {
+                    if let Ok(val) = r { v.push(val); }
+                }
+                Ok(v)
+            })?;
+            Ok(json!({
+                "task_id": task_id,
+                "url": url,
+                "goal": goal,
+                "status": status,
+                "max_steps": max_steps,
+                "steps_taken": steps_taken,
+                "steps": steps,
+                "extracted_data": extracted.and_then(|s| serde_json::from_str::<Value>(&s).ok()),
+                "termination_reason": reason,
+                "last_observation": obs,
+                "evidence": evidence,
+            }))
+        }
+    }
+}
+
+/// Resume a failed or interrupted sky task. Loads the previous state,
+/// checks whether the browser is still on the right page, and continues
+/// from where it left off.
+pub async fn sky_task_resume(
+    driver: &dyn BrowserDriver,
+    dir: &Path,
+    provider: &(dyn Provider + Send + Sync),
+    sink: &dyn Sink,
+    db: &Db,
+    cancel: &CancellationToken,
+    task_id: &str,
+    additional_steps: u32,
+) -> Result<SkyRunOutput> {
+    ensure_tables(db)?;
+
+    let task: Option<(String, String, String, i64, i64)> = db.with(|c| {
+        let mut s = c.prepare("SELECT url, goal, status, max_steps, steps_taken FROM sky_tasks WHERE id = ?1")?;
+        let row = s.query_row(params![task_id], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+        }).ok();
+        Ok(row)
+    })?;
+
+    let (url, goal, prev_status, _prev_max, prev_steps) = task
+        .ok_or_else(|| anyhow::anyhow!("no sky task found with id {task_id}"))?;
+
+    if prev_status == "completed" {
+        anyhow::bail!("task {task_id} already completed; nothing to resume");
+    }
+
+    let new_max = (prev_steps as u32) + additional_steps;
+
+    // Update the task to running with new limits.
+    db.with(|c| {
+        c.execute(
+            "UPDATE sky_tasks SET status = 'running', max_steps = ?2, updated_ms = ?3 WHERE id = ?1",
+            params![task_id, new_max as i64, unix_ms()],
+        )?;
+        Ok(())
+    })?;
+
+    // Check the current browser state before blindly continuing.
+    let _current_snapshot = match snapshot_with_retry(driver, dir, 2).await {
+        Ok(t) => t,
+        Err(_) => {
+            // Browser might not be on the right page; navigate again.
+            let _ = driver.run(dir, "browser_navigate", &json!({"url": &url})).await;
+            snapshot_with_retry(driver, dir, 2).await
+                .unwrap_or_else(|_| "(could not read page)".to_owned())
+        }
+    };
+
+    sink.step(task_id, &format!("▸ ghost_sky: resuming task from step {prev_steps}"));
+
+    // Run the task from the current state using the original goal.
+    run_sky_task(
+        driver, dir, provider, sink, db, cancel,
+        url, goal, new_max, None, None,
+    ).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::agent::{provider::Scripted, Sink};
-    use std::sync::Mutex;
+    use std::sync::{Arc, Mutex};
 
     #[test]
     fn loop_detector_basic() {

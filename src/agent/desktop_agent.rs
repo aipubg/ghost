@@ -280,22 +280,53 @@ pub async fn run_desktop_goal(
 }
 
 /// Heuristic: did the observation change in a way consistent with expect?
-/// Matches key words from `expect` against the new visible text / control
-/// values. A blank expect is treated as verified.
-fn transition_happened(_before: &Option<Observation>, after: &Observation, expect: &str) -> bool {
+///
+/// A blank expectation is NOT automatic success — the before/after observations
+/// must differ for us to believe anything happened. When an expectation is
+/// given, we match its keywords against the *new* visible text *and* require
+/// the observation to have changed from before the action.
+fn transition_happened(before: &Option<Observation>, after: &Observation, expect: &str) -> bool {
     let expect = expect.trim();
+
+    // Check whether something actually changed between before and after.
+    let changed = match before {
+        Some(b) => b.visible_text != after.visible_text || b.title != after.title,
+        None => true, // no before → first observation, treat as changed
+    };
+
     if expect.is_empty() {
-        return true;
+        // No expectation given: require *some* observable change.
+        return changed;
     }
+
     let e = expect.to_ascii_lowercase();
     let words: Vec<&str> = e.split_whitespace().collect();
     if words.is_empty() {
-        return true;
+        return changed;
     }
     let hay = format!("{} {}", after.visible_text, after.title);
     let hay = hay.to_ascii_lowercase();
-    let matched = words.iter().filter(|w| hay.contains(**w)).count();
-    matched * 2 >= words.len()
+
+    // Check the expectation keywords appear in the *new* observation
+    // but NOT already in the *before* observation (prevents stale text match).
+    let before_hay = before
+        .as_ref()
+        .map(|b| format!("{} {}", b.visible_text, b.title).to_ascii_lowercase())
+        .unwrap_or_default();
+
+    let newly_matched = words
+        .iter()
+        .filter(|w| hay.contains(**w) && !before_hay.contains(**w))
+        .count();
+    let still_matched = words.iter().filter(|w| hay.contains(**w)).count();
+
+    // If new keywords appeared that weren't in before, that's strong evidence.
+    // Otherwise fall back to requiring at least 50% keyword match AND a change.
+    if newly_matched > 0 {
+        (newly_matched + still_matched) * 2 >= words.len() * 2
+    } else {
+        changed && still_matched * 2 >= words.len()
+    }
 }
 
 // ── Production driver over hands (UIA-first) ────────────────────────────────
@@ -303,17 +334,47 @@ fn transition_happened(_before: &Option<Observation>, after: &Observation, expec
 #[async_trait]
 impl DesktopDriver for HandsDriver {
     async fn observe(&self, window: &str) -> Result<Observation> {
-        read_window(window)
+        let obs = read_window(window)?;
+        // If UIA returned very little information, attempt a screenshot fallback
+        // so the caller at least gets visible_text from OCR / screen content.
+        if obs.controls.is_empty() && obs.visible_text.trim().is_empty() {
+            if let Ok(look) = crate::agent::sight::look(None, 0) {
+                return Ok(Observation {
+                    window: window.to_owned(),
+                    process: obs.process,
+                    title: obs.title,
+                    controls: vec![],
+                    focused: None,
+                    visible_text: look.text,
+                });
+            }
+        }
+        Ok(obs)
     }
     async fn act(&self, action: &Action) -> Result<StepResult> {
         let input = action_to_value(action);
         let out = super_hands_run(&input)?;
+        // Detect failure indicators in hands output — an Ok(String) from hands
+        // that describes a failure should not be reported as Succeeded.
+        let lower = out.to_ascii_lowercase();
+        let failed = lower.contains("error:") || lower.contains("failed:")
+            || lower.contains("not found") || lower.contains("no such")
+            || lower.contains("cannot find") || lower.contains("timed out");
+        let status = if failed {
+            StepStatus::Failed
+        } else {
+            StepStatus::Succeeded
+        };
         Ok(StepResult {
-            status: StepStatus::Succeeded,
+            status,
             action: action.label().to_owned(),
             summary: out.clone(),
             evidence: out,
-            next_action: None,
+            next_action: if failed {
+                Some("re-observe and try a different approach".to_owned())
+            } else {
+                None
+            },
         })
     }
 }
@@ -604,5 +665,136 @@ mod tests {
         let out = run_desktop_goal(&driver, goal).await.unwrap();
         assert_eq!(out.status, "failed");
         assert_eq!(out.steps_taken, 1); // stopped after first failure
+    }
+
+    #[tokio::test]
+    async fn blank_expect_requires_observable_change() {
+        // Before and after are identical → blank expect should NOT pass.
+        let driver = FakeDriver::new()
+            .with_observation(obs("notepad"))
+            .with_observation(obs("notepad")); // same text
+        let goal = DesktopGoal {
+            window: "notepad".to_owned(),
+            goal: "do something".to_owned(),
+            steps: vec![PlannedStep {
+                action: Action::Click { id: 1 },
+                expect: "".to_owned(), // blank
+            }],
+            max_steps: 5,
+        };
+        let out = run_desktop_goal(&driver, goal).await.unwrap();
+        assert_eq!(out.status, "failed", "blank expect with no change must fail");
+    }
+
+    #[tokio::test]
+    async fn stale_text_does_not_pass_keyword_verification() {
+        // The word "saved" is already in the before observation.
+        let driver = FakeDriver::new()
+            .with_observation(obs("file saved indicator"))
+            .with_observation(obs("file saved indicator")); // unchanged
+        let goal = DesktopGoal {
+            window: "notepad".to_owned(),
+            goal: "save file".to_owned(),
+            steps: vec![PlannedStep {
+                action: Action::Key {
+                    keys: "ctrl+s".to_owned(),
+                },
+                expect: "saved".to_owned(),
+            }],
+            max_steps: 5,
+        };
+        let out = run_desktop_goal(&driver, goal).await.unwrap();
+        // "saved" was already there before the action — not newly appeared.
+        assert_eq!(out.status, "failed", "stale text that was already present must not verify");
+    }
+
+    #[tokio::test]
+    async fn empty_action_plan_reports_completed_zero_steps() {
+        let driver = FakeDriver::new().with_observation(obs("notepad"));
+        let goal = DesktopGoal {
+            window: "notepad".to_owned(),
+            goal: "nothing to do".to_owned(),
+            steps: vec![],
+            max_steps: 5,
+        };
+        let out = run_desktop_goal(&driver, goal).await.unwrap();
+        assert_eq!(out.steps_taken, 0);
+        assert_eq!(out.status, "completed");
+    }
+
+    #[tokio::test]
+    async fn invalid_action_propagates_error() {
+        // Using unsupported action string is caught at tools.rs level (bail!),
+        // but test that an action that errors at driver level is properly failed.
+        let driver = FakeDriver::new()
+            .with_observation(obs("notepad"))
+            .fail_act(true);
+        let goal = DesktopGoal {
+            window: "notepad".to_owned(),
+            goal: "click".to_owned(),
+            steps: vec![PlannedStep {
+                action: Action::Click { id: 99999 },
+                expect: "clicked".to_owned(),
+            }],
+            max_steps: 5,
+        };
+        let out = run_desktop_goal(&driver, goal).await.unwrap();
+        assert_eq!(out.status, "failed");
+        assert!(out.step_results[0].evidence.contains("act failed"));
+    }
+
+    #[tokio::test]
+    async fn multi_step_success_requires_all_verified() {
+        let driver = FakeDriver::new()
+            .with_observation(obs("start"))
+            .with_observation(obs("step one done"))
+            .with_observation(obs("step two done"));
+        let goal = DesktopGoal {
+            window: "notepad".to_owned(),
+            goal: "two steps".to_owned(),
+            steps: vec![
+                PlannedStep {
+                    action: Action::Click { id: 1 },
+                    expect: "step one done".to_owned(),
+                },
+                PlannedStep {
+                    action: Action::Click { id: 2 },
+                    expect: "step two done".to_owned(),
+                },
+            ],
+            max_steps: 10,
+        };
+        let out = run_desktop_goal(&driver, goal).await.unwrap();
+        assert_eq!(out.status, "completed");
+        assert_eq!(out.steps_taken, 2);
+        assert!(out.step_results.iter().all(|r| r.status == StepStatus::Succeeded));
+    }
+
+    #[test]
+    fn transition_happened_blank_expect_no_change() {
+        let before = obs("same text");
+        let after = obs("same text");
+        assert!(!transition_happened(&Some(before), &after, ""));
+    }
+
+    #[test]
+    fn transition_happened_blank_expect_with_change() {
+        let before = obs("old text");
+        let after = obs("new text");
+        assert!(transition_happened(&Some(before), &after, ""));
+    }
+
+    #[test]
+    fn transition_happened_stale_keyword_no_change() {
+        let before = obs("file saved");
+        let after = obs("file saved");
+        assert!(!transition_happened(&Some(before), &after, "saved"));
+    }
+
+    #[test]
+    fn transition_happened_new_keyword_appears() {
+        let before = obs("untitled");
+        let after = obs("document saved");
+        assert!(transition_happened(&Some(before), &after, "saved"));
     }
 }

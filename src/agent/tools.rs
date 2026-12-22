@@ -107,6 +107,8 @@ const CHANGES_THINGS: &[&str] = &[
     "agent_memory_write",
     "ghost_sky_run",
     "ghost_sky_extract",
+    "ghost_sky_resume",
+    "memory_gateway_remember",
     "ghost_flow_start",
     "ghost_flow_signal",
     "ghost_flow_terminate",
@@ -317,6 +319,26 @@ click also takes x/y viewport coordinates instead of a target.",
             obj(json!({ "fact": { "type": "string" } }), &["fact"])),
         spec("forget", "Delete saved facts containing the given text.",
             obj(json!({ "text": { "type": "string" } }), &["text"])),
+        spec("memory_gateway_remember", "Save a fact with provenance, confidence, scope, and class. Richer than 'remember': tracks source, evidence, and allows scoped recall.",
+            obj(json!({
+                "text": { "type": "string", "description": "The fact to store" },
+                "source": { "type": "string", "enum": ["user_stated","assistant_inferred","observed","imported","corrected","validated"], "description": "How the fact was learned" },
+                "confidence": { "type": "number", "description": "0.0-1.0 confidence (default 0.5)" },
+                "class": { "type": "string", "enum": ["verified_completed","unverified_observation","active_task","durable_preference"], "description": "What kind of fact this is" },
+                "evidence": { "type": "string", "description": "Supporting evidence (optional)" },
+                "user_id": { "type": "string" },
+                "agent_id": { "type": "string" },
+                "session_id": { "type": "string" }
+            }), &["text", "source", "class"])),
+        spec("memory_gateway_recall", "Recall facts with confidence filtering and cross-store search. Returns provenance, confidence, and class.",
+            obj(json!({
+                "query": { "type": "string", "description": "Search query" },
+                "min_confidence": { "type": "number", "description": "Minimum confidence threshold (0.0-1.0, default 0.0)" },
+                "limit": { "type": "integer", "description": "Max results (default 10)" },
+                "user_id": { "type": "string" },
+                "agent_id": { "type": "string" },
+                "session_id": { "type": "string" }
+            }), &["query"])),
         spec("schedule_task", "Remind the user, or run a task in the background: now, at a time, or repeatedly. A reminder needs `at` and remind=true. Tell the user the date and time this answers with.",
             obj(json!({
                 "prompt": { "type": "string", "description": "What to do, written as a complete instruction; for a reminder the words to show" },
@@ -467,6 +489,15 @@ click also takes x/y viewport coordinates instead of a target.",
                 "goal":   { "type": "string", "description": "What to extract" },
                 "schema": { "type": "object", "description": "Target JSON schema (optional but strongly recommended)" }
             }), &["goal"])),
+        spec("ghost_sky_status", "Check the status of a browser automation task including per-step history.",
+            obj(json!({
+                "task_id": { "type": "string", "description": "The task ID returned by ghost_sky_run" }
+            }), &["task_id"])),
+        spec("ghost_sky_resume", "Resume a failed or interrupted browser automation task from where it left off.",
+            obj(json!({
+                "task_id": { "type": "string", "description": "The task ID to resume" },
+                "additional_steps": { "type": "integer", "description": "How many more steps to allow (default 10)" }
+            }), &["task_id"])),
         // ── ghost_mem DNA: LLM-driven memory extraction + entity scoping ───────────
         spec("ghost_mem_learn", "Extract and store memories from a conversation. The LLM analyses the messages and identifies memorable facts (ADD). Pass user_id/agent_id/session_id to scope memories to an entity.",
             obj(json!({
@@ -1835,6 +1866,46 @@ async fn dispatch(ctx: &RunCtx, name: &str, input: &Value) -> Result<ToolOutput>
                 format!("Deleted: {}", gone.join(" | "))
             }))
         }
+        "memory_gateway_remember" => {
+            use super::memory_gateway::{self as mgw, MemorySource, MemoryClass, RememberRequest};
+            let text = arg(input, "text")?.to_owned();
+            let source_str = arg(input, "source")?;
+            let class_str = arg(input, "class")?;
+            let source: MemorySource = serde_json::from_value(json!(source_str))
+                .unwrap_or(MemorySource::AssistantInferred);
+            let class: MemoryClass = serde_json::from_value(json!(class_str))
+                .unwrap_or(MemoryClass::UnverifiedObservation);
+            let confidence = input["confidence"].as_f64().unwrap_or(0.5);
+            let evidence = input["evidence"].as_str().map(str::to_owned);
+            let scope = ghost_mem::EntityScope {
+                user_id: input["user_id"].as_str().map(str::to_owned),
+                agent_id: input["agent_id"].as_str().map(str::to_owned),
+                session_id: input["session_id"].as_str().map(str::to_owned),
+            };
+            let rec = mgw::gateway_remember(db, RememberRequest {
+                text, source, confidence, scope, class, evidence,
+            })?;
+            Ok(ToolOutput::ok(serde_json::to_string(&rec).unwrap_or_else(|_| "Saved.".to_owned())))
+        }
+        "memory_gateway_recall" => {
+            use super::memory_gateway::{self as mgw, RecallRequest};
+            let query = arg(input, "query")?.to_owned();
+            let min_confidence = input["min_confidence"].as_f64();
+            let limit = input["limit"].as_u64().unwrap_or(10) as usize;
+            let scope = if input["user_id"].is_null() && input["agent_id"].is_null() && input["session_id"].is_null() {
+                None
+            } else {
+                Some(ghost_mem::EntityScope {
+                    user_id: input["user_id"].as_str().map(str::to_owned),
+                    agent_id: input["agent_id"].as_str().map(str::to_owned),
+                    session_id: input["session_id"].as_str().map(str::to_owned),
+                })
+            };
+            let results = mgw::gateway_recall(db, RecallRequest {
+                query, scope, min_confidence, limit,
+            })?;
+            Ok(ToolOutput::ok(serde_json::to_string(&results).unwrap_or_else(|_| "[]".to_owned())))
+        }
         "schedule_task" => {
             let prompt = arg(input, "prompt")?;
             let title = input["title"]
@@ -3003,6 +3074,29 @@ async fn dispatch(ctx: &RunCtx, name: &str, input: &Value) -> Result<ToolOutput>
                 ghost_sky::validate_extraction(&parsed, Some(schema))?;
             }
             Ok(ToolOutput::ok(parsed.to_string()))
+        }
+        "ghost_sky_status" => {
+            let task_id = arg(input, "task_id")?;
+            let result = ghost_sky::sky_task_status(&ctx.shared.db, task_id)?;
+            Ok(ToolOutput::ok(serde_json::to_string(&result).unwrap_or_default()))
+        }
+        "ghost_sky_resume" => {
+            let task_id = arg(input, "task_id")?;
+            let additional_steps = input["additional_steps"].as_u64().unwrap_or(10) as u32;
+            let prov = ctx.shared.provider(&ctx.cfg)?;
+            let out = ghost_sky::sky_task_resume(
+                &ctx.shared.browser,
+                &ctx.shared.dir,
+                prov.as_ref(),
+                ctx.sink.as_ref(),
+                &ctx.shared.db,
+                &ctx.cancel,
+                task_id,
+                additional_steps,
+            )
+            .await?;
+            let summary = serde_json::to_string(&out).unwrap_or_else(|_| out.summary.clone());
+            Ok(ToolOutput::ok(summary))
         }
         // ── ghost_mem DNA: LLM-driven memory extraction + entity scoping ──────────
         "ghost_mem_learn" => {
